@@ -29,7 +29,7 @@ function building(x,z,w,d,h,typ,name,front=1){
   function q(lx,ly,lz,ww,hh,dd,c,solid=false,g=0,kind='furniture',round=0){const xx=x+lx,zz=z+lz;if(round>0)modertonFurnitureShape((a,b,c)=>[xx+a,y+ly+b,zz+c],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,g,mesh):tri(a,b,c,n,col,g,mesh),0,0,0,ww,hh,dd,c,round);else box(xx,y+ly,zz,ww,hh,dd,c,g,mesh);level.opaqueBoxes.push({x:xx,y:y+ly,z:zz,w:ww/2,h:hh/2,d:dd/2,kind});if(kind==='wall'&&!round)registerOccludingWall(b,level,xx,y+ly,zz,ww,hh,dd);if(solid&&ly-hh/2<1.82&&ly+hh/2>.10){const o={x:xx,z:zz,w:ww/2,d:dd/2};solids.push(o);shapes.push({...o,color:`rgb(${c.map(v=>Math.round(v*255)).join(',')})`,kind})}}
   function wallX(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,len,2.8,.16,c,true,.18,'wall')}
   function wallZ(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,.16,2.8,len,c,true,.18,'wall')}
-  function obj(label,lx,lz,actions,description){const o={name:label,x:x+lx,z:z+lz,building:b,f,actions,description};objects.push(o);roomObjects.push(o)}
+  function obj(label,lx,lz,actions,description){const o={name:label,x:x+lx,z:z+lz,building:b,f,actions,description};objects.push(o);roomObjects.push(o);return o}
   function lampIn(lx,lz){if(panoramic||civic){const W=panoramic?1.32:.74,D=.38;q(lx,2.768,lz,W,.060,D,metal,false,0,'detail',.012);for(const s of [-1,1])q(lx,2.73,lz+s*(D/2-.04),W-.04,.026,.065,dark);q(lx,2.729,lz,W-.10,.024,D-.15,white,false,1.2);}else{const pt=(a,b,c)=>[x+lx+a,y+b,z+lz+c],emit=(glow)=>(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,mesh):tri(a,b,c,n,col,glow,mesh);modertonLathe(pt,emit(0),0,2.72,0,[[0,.255],[.022,.29],[.065,.30],[.08,.27]],metal,16);modertonLathe(pt,emit(1.2),0,2.675,0,[[0,.205],[.018,.247],[.045,.25]],rgb('fff4de'),16);}}
   function plant(lx,lz){q(lx,.22,lz,.32,.44,.32,wood,true);q(lx,.62,lz,.5,.46,.5,green);q(lx,.86,lz,.32,.25,.32,rgb('79a375'))}
   function table(lx,lz,ww=1.4,dd=.8){q(lx,.77,lz,ww,.10,dd,wood,true,0,'furniture',.024);q(lx,.685,lz,ww-.16,.07,dd-.16,dark);for(const a of[-1,1])for(const k of[-1,1])q(lx+a*(ww/2-.1),.38,lz+k*(dd/2-.1),.07,.75,.07,dark)}
@@ -196,7 +196,7 @@ function building(x,z,w,d,h,typ,name,front=1){
       const solid={x:x+wx(o.u),z:z+wz(o.v),w:o.w/2,d:o.d/2};solids.push(solid);
       (room.furniture||(room.furniture=[])).push({name:label,...solid,fx:side*o.fu,fz:o.fv,yaw:Math.atan2(side*o.fu,o.fv),width:ww,depth:dd});
       if(label==='Кресло'&&o.linkedTo==='Рабочий стол'){const sx=solid.x,sz=solid.z,dx=x+wx(o.deskU)-sx,dz=z+wz(o.deskV)-sz,L=Math.hypot(dx,dz)||1;level.workstations.push({id:`${b.id}:${f}:${level.workstations.length}`,x:sx,z:sz,fx:dx/L,fz:dz/L,yaw:Math.atan2(dx,dz),deskX:sx+dx,deskZ:sz+dz,room,chair:solid,approaches:[]});}shapes.push({...solid,color:`rgb(${timber.map(v=>Math.round(v*255)).join(',')})`,kind:'furniture'});
-      if(actions){const reach=dd/2+.34,au=o.u+o.fu*reach,av=o.v+o.fv*reach;obj(label,wx(clamp(au,.21,U-.21)),wz(clamp(av,-V/2+.21,V/2-.21)),actions,description||label);}
+      if(actions){const reach=dd/2+.34,au=o.u+o.fu*reach,av=o.v+o.fv*reach;const object=obj(label,wx(clamp(au,.21,U-.21)),wz(clamp(av,-V/2+.21,V/2-.21)),actions,description||label);object.room=room;object.fixture=room.furniture[room.furniture.length-1];}
       return true;
     }
     const near=V/2-.14, farU=U-.6;

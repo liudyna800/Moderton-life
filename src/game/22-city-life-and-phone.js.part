@@ -222,6 +222,12 @@ cityLife=(()=>{
    if(unit){const p=get('b'+unit.b.id);if(p)return routeTo({...p,name:housingName(unit)+' · этаж '+(unit.f+1),housing:unit});}
    return false;
   }
+  if(action==='housingSleep'){
+   if(!unit||unit!==current)return false;
+   const bed=unit.b.floors[unit.f].objects.find(o=>nearbyBed(o,unit.b,unit.f));
+   if(!bed){notify('Подойдите к кровати в своей квартире');return false;}
+   const action=bed.actions.find(a=>a[2]===-1);if(!action)return false;doAction(action,{type:'object',building:unit.b});return true;
+  }
   if(action==='housingMortgage')return takeMortgage(unit,current);
   if(action==='housingBuy'||action==='housingRent'){
    if(!unit||current&&current!==unit||record?.mode==='own')return false;
@@ -278,13 +284,14 @@ cityLife=(()=>{
  const housingName=unit=>unit.b.name+' · квартира №'+unit.number;
  function housingMarkup(){
   const unit=activeHousing(),record=s.housing;
-  if(!unit)return '<h3>Свободные квартиры</h3>'+
+  if(!unit)return '<h3>У вас нет купленной или арендованной квартиры</h3><p>Свободные квартиры пустуют. Для сна приобретите или снимите жильё.</p><h3>Свободные квартиры</h3>'+
    (record?.mode==='rent'?'<p>Срок аренды истёк. Квартиру можно снять снова.</p>':'')+
    housingListings.map(h=>line(housingName(h),'Этаж '+(h.f+1)+' · купить ₴ '+h.price+' · 3 дня аренды ₴ '+h.rent,
     btn('Маршрут','housingRoute',h.id)+btn('Снять','housingRent',h.id,cash<h.rent)+btn('Купить','housingBuy',h.id,cash<h.price)+btn('Ипотека · взнос ₴ '+Math.ceil(h.price*.25),'housingMortgage',h.id,cash+bankBalance<Math.ceil(h.price*.25)))).join('');
-  const guestRows=Object.keys(s.contacts).map(Number).filter(id=>npcs.some(n=>n.id===id)).sort((a,b)=>Number(record.guests.includes(b))-Number(record.guests.includes(a))).slice(0,60);
+  const bed=unit.b.floors[unit.f].objects.find(o=>nearbyBed(o,unit.b,unit.f));
+ const guestRows=Object.keys(s.contacts).map(Number).filter(id=>npcs.some(n=>n.id===id)).sort((a,b)=>Number(record.guests.includes(b))-Number(record.guests.includes(a))).slice(0,60);
   return '<h3>Моя квартира</h3>'+line(housingName(unit),'Этаж '+(unit.f+1)+' · '+(record.mode==='own'?'Собственность':'Аренда до начала дня '+record.until),
-   btn('Маршрут','housingRoute',unit.id)+(record.mode==='rent'?btn('Продлить · ₴ '+unit.rent,'housingRent',unit.id,cash<unit.rent)+btn('Выкупить · ₴ '+unit.price,'housingBuy',unit.id,cash<unit.price)+btn('В ипотеку','housingMortgage',unit.id,cash+bankBalance<Math.ceil(unit.price*.25)):''))+
+   btn('Маршрут','housingRoute',unit.id)+(bed?btn('Поспать до утра','housingSleep',unit.id):'')+(record.mode==='rent'?btn('Продлить · ₴ '+unit.rent,'housingRent',unit.id,cash<unit.rent)+btn('Выкупить · ₴ '+unit.price,'housingBuy',unit.id,cash<unit.price)+btn('В ипотеку','housingMortgage',unit.id,cash+bankBalance<Math.ceil(unit.price*.25)):''))+
    howTo(['Дойди до дома по маршруту. Если квартира выше первого этажа, вызови лифт.','Найди дверь «Квартира №'+unit.number+'» и нажми E или «Действие».','Разреши доступ знакомому ниже. Кнопка «Пригласить» отправит его в гости, если он свободен.'],'','Как попасть домой')+
    '<h3>Гости · '+record.guests.length+'/8</h3>'+
    (guestRows.length?guestRows.map(id=>{const allowed=record.guests.includes(id),n=npcs.find(o=>o.id===id);return line(n.name,allowed?'Есть доступ':'Доступ закрыт',allowed?btn('Пригласить','housingInvite',id,!!housingGuest)+btn('Отозвать доступ','housingRevoke',id):btn('Разрешить','housingAllow',id,record.guests.length>=8));}).join(''):'<p>Сначала поговори с жителем, чтобы добавить его в знакомые.</p>')+
