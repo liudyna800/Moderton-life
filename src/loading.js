@@ -26,8 +26,30 @@ function createBootSound(media){
 const bootSound=createBootSound(document.getElementById('mlBootAudio'));
 const intro=document.getElementById('mlBootIntro');
 
+// Measure unscaled content and reserve the safe-area padding. Scale only if necessary.
+// offset/scroll dimensions are unaffected by CSS scale, so repeated resizes cannot compound.
+function fitRatio(w,h,contentW,contentH){return Math.min(1,Math.max(0,w)/Math.max(1,contentW),Math.max(0,h)/Math.max(1,contentH));}
+const bootLayout=document.getElementById('mlBootLayout'),introLockup=intro.querySelector('.ml-intro-lockup');
+let fitScheduled=false;
+function fitBoot(){
+ fitScheduled=false;
+ if(screen.hidden)return;
+ const style=getComputedStyle(screen),number=v=>parseFloat(v)||0;
+ const w=Math.max(1,screen.clientWidth-number(style.paddingLeft)-number(style.paddingRight));
+ const h=Math.max(1,screen.clientHeight-number(style.paddingTop)-number(style.paddingBottom));
+ bootLayout.style.minHeight=h+'px';
+ bootLayout.style.setProperty('--ml-fit',String(fitRatio(w,h,Math.max(bootLayout.scrollWidth,bootLayout.offsetWidth),Math.max(bootLayout.scrollHeight,bootLayout.offsetHeight))));
+ if(!intro.hidden)introLockup.style.setProperty('--ml-intro-fit',String(fitRatio(Math.max(1,intro.clientWidth-16),Math.max(1,intro.clientHeight-16),Math.max(introLockup.offsetWidth,introLockup.scrollWidth),Math.max(introLockup.offsetHeight,introLockup.scrollHeight))));
+}
+function scheduleFit(){if(fitScheduled||screen.hidden)return;fitScheduled=true;requestAnimationFrame(fitBoot);}
+window.addEventListener('resize',scheduleFit);
+window.visualViewport?.addEventListener('resize',scheduleFit);
+if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(scheduleFit);observer.observe(screen);observer.observe(bootLayout);observer.observe(introLockup);}
+fitBoot();
+
+
 function stage(n,label,description){if(finished||failed)return;phase=Math.max(phase,n);const p=Math.round(phase/14*100);status.textContent=phase===14?'Город готов':phase>=12?'Завершаем подготовку':'Загрузка мира';percent.firstChild.nodeValue=String(p).padStart(2,'0');fill.style.width=p+'%';track.setAttribute('aria-valuenow',String(p));step.textContent=phase===14?'Город готов':'Подготовка города';detail.textContent='';}
-function fail(message){if(finished||failed)return;failed=true;screen.classList.remove('ml-await-play');intro.hidden=true;bootSound.fade();screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;}
+function fail(message){if(finished||failed)return;failed=true;screen.classList.remove('ml-await-play');intro.hidden=true;bootSound.fade();screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;scheduleFit();}
 document.getElementById('mlBootRetry').addEventListener('click',()=>location.reload());
 window.modertonBoot={stage,fail,ready(){if(finished||failed)return;stage(14,'Город готов','Первый кадр отрисован');finished=true;bootSound.fade();screen.setAttribute('aria-busy','false');screen.classList.add('ml-boot-out');setTimeout(()=>{screen.hidden=true;},450);}};
 window.addEventListener('error',e=>{if(finished||failed)return;if(e.target instanceof HTMLScriptElement||e instanceof ErrorEvent)fail('Не удалось загрузить или выполнить компонент игры. Попробуйте перезапуск.');},true);
@@ -40,7 +62,7 @@ let started=false;
 intro.classList.add('ml-intro-active');
 playButton.addEventListener('click',()=>{
  if(started||failed)return;
- started=true;playButton.disabled=true;screen.setAttribute('aria-busy','true');screen.classList.remove('ml-await-play');
+ started=true;playButton.disabled=true;screen.setAttribute('aria-busy','true');screen.classList.remove('ml-await-play');scheduleFit();
  // Do not await play() before invoking it; the trusted activation must be preserved.
  void bootSound.play();
  intro.classList.add('ml-intro-finish');
