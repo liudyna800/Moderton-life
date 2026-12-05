@@ -21,9 +21,17 @@ function modertonDialogueAI(request=fetch){
   ambient=background===true;
   backoff=0;status='';lastAmbient=-Infinity;
  }
+ const storageKey='moderton-dialogue-credential-v1';
+ function readCredential(){try{const v=JSON.parse(localStorage.getItem(storageKey)||'null');return v&&Object.hasOwn(providers,v.provider)&&typeof v.key==='string'?v:null;}catch{return null;}}
+ function forgetKey(){try{localStorage.removeItem(storageKey);}catch{}configure(choice,'',ambient);}
+ function applySettings(provider,secret,background,remember){
+  const old=readCredential(),next=secret.trim()||(provider===choice?key:old?.provider===provider?old.key:'');
+  configure(provider,next,background);
+  try{if(remember&&key&&choice!=='off')localStorage.setItem(storageKey,JSON.stringify({provider:choice,key}));else localStorage.removeItem(storageKey);}catch{status='Браузер не разрешает сохранить ключ.';}
+ }
  function snapshot(){return {provider:choice,ambient,cache:[...cache].slice(-limit)};}
  function restore(saved){
-  configure(saved?.provider,'',saved?.ambient);
+  const credential=readCredential();const provider=saved?.provider??credential?.provider;configure(provider,credential?.provider===provider?credential.key:'',saved?.ambient);
   cache=new Map();
   if(!Array.isArray(saved?.cache))return;
   for(const row of saved.cache.slice(-limit)){
@@ -87,5 +95,5 @@ function modertonDialogueAI(request=fetch){
  function test(){
   return send({question:'Поприветствуй собеседника',name:'Тестовый житель',place:'Модертон'},null,false,true);
  }
- return {configure,snapshot,restore,reply,test,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,ambient,inCache:cache.size,status,busy:!!controller})};
+ return {configure,applySettings,forgetKey,snapshot,restore,reply,test,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,status,busy:!!controller})};
 }
