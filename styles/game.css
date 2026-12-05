@@ -673,3 +673,47 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
  .modertonPhoneScreen .phoneWidget {padding:6px 10px;margin-bottom:6px}
  .modertonPhoneScreen .phoneShade {padding:8px}
 }
+
+#panel .modertonPhoneScreen #cityClose {
+ display:inline-flex;align-items:center;justify-content:center;gap:4px;align-self:center;
+ min-width:68px;min-height:30px;height:30px;padding:0 8px;font-size:11px;font-weight:750;
+ border:1px solid #ffbfaa6b;border-radius:16px;background:#552c29;color:#fff4ef;white-space:nowrap;
+}
+#panel .modertonPhoneScreen #cityClose span {font-size:17px;line-height:1;font-weight:500}
+#panel .modertonPhoneScreen #cityClose:hover {background:#77413b}
+.modertonPhoneScreen .phoneAppBody {padding:0 11px 12px}
+.modertonPhoneScreen .phoneAppDrawer {padding-top:12px}
+.modertonPhoneScreen .phoneAppHeader {
+ position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:9px;margin:0 -11px 11px;
+ padding:9px 11px;background:var(--system-bg);border-bottom:2px solid var(--phone-accent);
+ color:var(--system-text);
+}
+.modertonPhoneScreen .phoneAppHeader .phoneAppIcon {width:31px;height:31px;border-radius:11px}
+.modertonPhoneScreen .phoneAppHeader svg {width:18px;height:18px}
+.modertonPhoneScreen .phoneAppHeader h2 {font-size:19px;line-height:1.1;margin:0}
+.modertonPhoneScreen #city95content h3 {color:var(--system-text);font-size:14px;margin:13px 0 7px}
+.modertonPhoneScreen .city95row,.modertonPhoneScreen .city95tiles>div {
+ background:var(--system-panel);color:var(--system-text);border:1px solid #93aaa52b;
+ border-radius:13px;padding:8px 9px;
+}
+.modertonPhoneScreen .city95tiles small,.modertonPhoneScreen .city95row small {color:var(--system-muted)}
+.modertonPhoneScreen[data-app="money"] .city95tiles>div:first-child,
+.modertonPhoneScreen[data-app="money"] .city95tiles>div:nth-child(2) {padding:12px 8px;border-color:var(--phone-accent)}
+.modertonPhoneScreen[data-app="money"] .city95tiles strong {font-size:17px}
+.modertonPhoneScreen[data-app="goals"] .city95tutorial,
+.modertonPhoneScreen[data-app="courier"] .city95tutorial {background:var(--system-panel);color:var(--system-text)}
+.modertonPhoneScreen[data-app="goals"] .city95bar i {background:var(--phone-accent)}
+.modertonPhoneScreen[data-app="gallery"] .phoneGallery {gap:5px}
+.modertonPhoneScreen[data-app="gallery"] .phoneGallery button {border-radius:8px}
+#panel .modertonPhoneScreen #city95content button:is([data-city-act="careerApply"],[data-city-act="careerStep"],[data-city-act="careerStart"],[data-city-act="accept"],[data-city-act="claim"],[data-city-act="careerClaim"]):not(:disabled) {
+ background:var(--phone-accent);color:white;border-color:#ffffff42;border-radius:15px;
+}
+.modertonPhoneScreen .phoneCamera .phoneAppHeader {position:static;width:100%;margin:0 0 5px;padding:4px 6px;flex:none;border:0}
+.modertonPhoneScreen .phoneCamera .phoneAppHeader h2 {font-size:15px}
+.modertonPhoneScreen .phoneCamera .phoneAppHeader .phoneAppIcon {width:23px;height:23px;border-radius:8px}
+.modertonPhoneScreen .phoneCamera .phoneAppHeader svg {width:15px;height:15px}
+@media(max-height:470px) and (orientation:landscape){
+ .modertonPhoneScreen .phoneAppHeader {padding-block:5px;margin-bottom:6px}
+ .modertonPhoneScreen .phoneAppHeader h2 {font-size:17px}
+ .modertonPhoneScreen .phoneAppHeader .phoneAppIcon {width:25px;height:25px}
+}
