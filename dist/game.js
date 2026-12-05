@@ -4954,7 +4954,7 @@ function holdCitizenForTalk(n){
  n.state='Разговаривает с вами';
  return true;
 }
-function updateCitizenTalk(){const t=activeTalk;if(!t)return;if(paused||!citizenTalkValid(t.n)||speechClock>t.until){closeCitizenTalk();return;}if(t.pending&&speechClock>=t.pending.at&&(!t.pending.waiting||performance.now()>=t.pending.deadline)){const line=t.pending.line;t.n.encounter={topic:t.pending.topic,at:Math.floor(lifeNow())};t.pending=null;const spoken=speak(t.n,line,clamp(2.5+line.length*.045,3,7))||line;npcDialogueAI.remember(t.n.id,null,t.n.id,spoken,lifeNow());save();$('talkLine').textContent=spoken;for(const btn of $('talkChoices').children)btn.disabled=false;for(const el of $('citizenTalk').querySelectorAll('.talkComposer input,.talkComposer button'))el.disabled=false;t.until=speechClock+16;}}
+function updateCitizenTalk(){const t=activeTalk;if(!t)return;if(paused||!citizenTalkValid(t.n)||(!t.pending&&speechClock>t.until)){closeCitizenTalk();return;}if(t.pending&&speechClock>=t.pending.at&&(!t.pending.waiting||performance.now()>=t.pending.deadline)){const line=t.pending.line;t.lastAIError=t.pending.aiError||(t.pending.waiting?'Истекло время ожидания ИИ.':'');t.n.encounter={topic:t.pending.topic,at:Math.floor(lifeNow())};t.pending=null;const spoken=speak(t.n,line,clamp(2.5+line.length*.045,3,7))||line;npcDialogueAI.remember(t.n.id,null,t.n.id,spoken,lifeNow());save();$('talkLine').textContent=spoken+(t.lastAIError?' · '+t.lastAIError:'');for(const btn of $('talkChoices').children)btn.disabled=false;for(const el of $('citizenTalk').querySelectorAll('.talkComposer input,.talkComposer button'))el.disabled=false;t.until=speechClock+16;}}
 function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите с жителем, когда он выйдет из прохода или с дороги');return;}if(!citizenTalkValid(n)){notify('Подойдите ближе к жителю');return;}if(activeTalk?.n===n){closeCitizenTalk();return;}closeCitizenTalk();if(n.conversation)endConversation(n.conversation);const greeting=greetingFor(n);inGreetingRange.add(n);activeTalk={n,until:speechClock+16,pending:null,previousState:n.state};holdCitizenForTalk(n);if(document.pointerLockElement)document.exitPointerLock();$('talkIdentity').textContent=n.name+' · '+n.job;$('talkLine').textContent=greeting;$('talkChoices').replaceChildren();$('citizenTalk').style.display='block';speak(n,greeting,5);
  const oldComposer=$('citizenTalk').querySelector('.talkComposer');if(oldComposer)oldComposer.remove();
  if(npcDialogueAI.info().provider!=='off'){
@@ -4970,7 +4970,7 @@ function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите
    const pending=t.pending={at:speechClock+.5,line:'Я тебя услышал. Расскажи ещё.',topic:0,waiting:false};
    const result=npcDialogueAI.reply(dialogueFacts(n,question,pending.line));
    if(result.cached)pending.line=result.cached;
-   if(result.pending){pending.waiting=true;pending.deadline=performance.now()+25000;result.pending.then(line=>{if(activeTalk!==t||t.pending!==pending)return;if(line)pending.line=line;pending.waiting=false;});}
+   if(result.pending){pending.waiting=true;pending.deadline=performance.now()+25000;$('talkLine').textContent+=' · ИИ думает…';result.pending.then(line=>{if(activeTalk!==t||t.pending!==pending)return;if(line){pending.line=line;pending.fromAI=true;}else pending.aiError=npcDialogueAI.info().lastError||'Нет ответа от API';pending.waiting=false;});}
    t.until=speechClock+16;for(const b of $('talkChoices').children)b.disabled=true;
    input.disabled=button.disabled=true;
    if(!relationships[n.name])met++;relationships[n.name]=(relationships[n.name]||0)+1;cityLife?.contact(n);n.social=clamp(n.social+8,0,100);stats.mood=clamp(stats.mood+2,0,100);save();
@@ -4989,7 +4989,7 @@ function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите
  if(npcDialogueAI.info().provider!=='off'&&!q.startsWith('Предложить перекус')&&!(n.work.building.civic&&i>=2&&i<=4)){
   const result=npcDialogueAI.reply(dialogueFacts(n,q,pending.line));
   if(result.cached)pending.line=result.cached;
-  if(result.pending){pending.waiting=true;pending.deadline=performance.now()+25000;result.pending.then(line=>{if(activeTalk!==t||t.pending!==pending)return;if(line)pending.line=line;pending.waiting=false;});}
+  if(result.pending){pending.waiting=true;pending.deadline=performance.now()+25000;$('talkLine').textContent+=' · ИИ думает…';result.pending.then(line=>{if(activeTalk!==t||t.pending!==pending)return;if(line){pending.line=line;pending.fromAI=true;}else pending.aiError=npcDialogueAI.info().lastError||'Нет ответа от API';pending.waiting=false;});}
  }
  t.until=speechClock+16;for(const b of $('talkChoices').children)b.disabled=true;if(!relationships[n.name])met++;relationships[n.name]=(relationships[n.name]||0)+1;cityLife?.contact(n);n.social=clamp(n.social+8,0,100);stats.mood=clamp(stats.mood+2,0,100);save();};$('talkChoices').appendChild(btn);}}
 $('talkClose').onclick=closeCitizenTalk;
