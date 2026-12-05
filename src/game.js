@@ -395,40 +395,7 @@ function building(x,z,w,d,h,typ,name,front=1){
       }
       const angle=o.rot*Math.PI/2,co=Math.cos(angle),sn=Math.sin(angle);
       function p(a,hy,c,w1,h1,d1,color,glow=0){let du=a*co-c*sn,dv=a*sn+c*co;q(wx(o.u+du),hy+.044,wz(o.v+dv),o.rot%2?d1:w1,h1,o.rot%2?w1:d1,color,false,glow,'detail');}
-      model(p);
-      // Apartment detailing stays inside the already validated furniture footprint.
-      // It adds no new colliders or random choices and preserves the city layout.
-      if(residential){
-       const accent=rgb('b99a71'),shadow=rgb('695747'),pale=rgb('f4eee4');
-       if(label==='Кровать'){
-        p(0,.615,.60,1.30,.018,.045,pale);
-        p(0,.624,.78,1.22,.016,.035,accent);
-        p(0,.43,-.924,1.28,.34,.018,shadow);
-       }else if(label==='Шкаф'){
-        p(0,1.04,.299,.018,1.76,.018,shadow);
-        p(0,1.97,.299,1.08,.024,.018,accent);
-       }else if(label==='Комод'||label==='Тумбочка'){
-        for(let k=0;k<2;k++)p(0,.18+k*.24,dd/2+.016,Math.max(.12,ww-.12),.018,.012,shadow);
-       }else if(label==='Диван'){
-        p(0,.565,.05,.025,.012,.55,fabric);
-        for(const a of [-.55,.55])p(a,.77,-.195,.23,.025,.012,pale);
-       }else if(label==='Телевизор'){
-        p(0,.65,.05,.10,.08,.08,steel);
-        p(.47,.95,.067,.035,.035,.008,accent);
-       }else if(label==='Холодильник'){
-        p(0,.61,.341,.57,.015,.012,shadow);
-        p(-.21,1.63,.349,.12,.10,.009,pale);
-       }else if(label==='Кухонная плита'){
-        for(const a of [-.18,.18])p(.31+a,.80,.356,.055,.045,.018,steel);
-        p(-.35,.98,.13,.20,.025,.13,pale);
-       }else if(label==='Кухонная мойка'){
-        p(0,.965,0,.10,.008,.10,steel);
-       }else if(label==='Ванна / душ'){
-        p(.62,.55,0,.13,.018,.13,steel);
-       }else if(label==='Раковина'){
-        p(0,.917,0,.075,.008,.075,steel);
-       }
-      }
+      if(residential&&apartmentModels[label])apartmentModels[label](p);else model(p);
       const solid={x:x+wx(o.u),z:z+wz(o.v),w:o.w/2,d:o.d/2};solids.push(solid);
       (room.furniture||(room.furniture=[])).push({name:label,...solid,fx:side*o.fu,fz:o.fv,yaw:Math.atan2(side*o.fu,o.fv),width:ww,depth:dd});
       if(label==='Кресло'&&o.linkedTo==='Рабочий стол'){const sx=solid.x,sz=solid.z,dx=x+wx(o.deskU)-sx,dz=z+wz(o.deskV)-sz,L=Math.hypot(dx,dz)||1;level.workstations.push({id:`${b.id}:${f}:${level.workstations.length}`,x:sx,z:sz,fx:dx/L,fz:dz/L,yaw:Math.atan2(dx,dz),deskX:sx+dx,deskZ:sz+dz,room,chair:solid,approaches:[]});}shapes.push({...solid,color:`rgb(${timber.map(v=>Math.round(v*255)).join(',')})`,kind:'furniture'});
@@ -445,6 +412,126 @@ function building(x,z,w,d,h,typ,name,front=1){
     function stool(p){if(panoramic){p(0,.46,0,.43,.08,.43,fabric);p(0,.74,-.18,.42,.49,.075,fabric);p(0,.245,0,.075,.41,.075,steel);p(0,.075,0,.39,.065,.06,steel);p(0,.075,0,.06,.065,.39,steel);for(const a of [-1,1]){p(a*.17,.045,0,.075,.09,.07,black);p(0,.045,a*.17,.07,.09,.075,black);}return;}p(0,.46,0,.43,.08,.43,timber);p(0,.73,-.18,.42,.48,.065,timber);for(let a of [-.16,.16])for(let b of [-.16,.16])p(a,.21,b,.045,.42,.045,steel);}
     function bookcase(p){p(0,1.02,-.17,1.2,2.04,.06,timber);for(let a of [-.58,.58])p(a,1.02,0,.055,2.04,.4,timber);for(let k=0;k<5;k++){p(0,.08+k*.46,0,1.2,.06,.4,timber);if(k<4)for(let j=0;j<6;j++){let h=.20+rnd()*.13;p(-.48+j*.17,.12+k*.46+h/2,0,.13,h,.25,pick([fabric,cream,rgb('a9624b'),rgb('7c9274'),rgb('b79c56')]));}}}
     function flower(p){p(0,.16,0,.30,.32,.30,rgb('c18d6b'));p(0,.40,0,.06,.40,.06,rgb('557b53'));for(let a of [-1,1]){p(a*.12,.49,0,.30,.16,.23,rgb('638952'));p(0,.65,a*.09,.23,.18,.25,rgb('81a36b'));}}
+    // Detailed apartment furniture; footprints and interaction points stay unchanged.
+    const apartmentModels={
+     'Кровать':p=>{
+      p(0,.15,0,1.44,.20,2.00,timber);
+      for(const x of [-.60,.60])for(const z of [-.84,.84])p(x,.07,z,.09,.14,.09,steel);
+      p(0,.32,0,1.37,.18,1.90,cream);
+      p(0,.43,.25,1.37,.10,1.35,fabric);
+      p(0,.49,-.39,1.37,.035,.17,rgb('e3d6c1'));
+      for(const x of [-.34,.34]){
+       p(x,.49,-.70,.61,.13,.38,rgb('f3eee6'));
+       p(x,.56,-.70,.48,.015,.26,cream);
+      }
+      p(0,.64,-.97,1.44,1.18,.08,timber);
+      p(0,.71,-.92,1.27,.76,.025,fabric);
+      for(const x of [-.60,.60])p(x,.71,-.901,.025,.68,.015,cream);
+     },
+     'Шкаф':p=>{
+      p(0,1.01,0,1.20,2.02,.55,timber);
+      for(const x of [-.295,.295]){
+       p(x,1.03,.282,.56,1.86,.018,cream);
+       p(x,.16,.294,.48,.028,.012,timber);
+       p(x,1.90,.294,.48,.028,.012,timber);
+      }
+      for(const x of [-.065,.065])p(x,1.05,.31,.025,.27,.035,steel);
+      p(0,.05,0,1.11,.10,.50,steel);
+     },
+     'Комод':p=>{
+      p(0,.40,0,.84,.80,.44,timber);p(0,.82,0,.84,.04,.44,cream);
+      for(let k=0;k<3;k++){p(0,.18+k*.23,.226,.76,.19,.016,cream);p(0,.18+k*.23,.242,.13,.025,.02,steel);}
+      for(const x of [-.33,.33])p(x,.035,0,.08,.07,.32,steel);
+     },
+     'Тумбочка':p=>{
+      p(0,.27,0,.43,.54,.41,timber);p(0,.56,0,.43,.04,.41,cream);
+      for(let k=0;k<2;k++){p(0,.18+k*.20,.211,.36,.16,.012,cream);p(0,.18+k*.20,.225,.10,.022,.018,steel);}
+      p(0,.61,0,.13,.05,.13,steel);p(0,.70,0,.035,.16,.035,steel);p(0,.79,0,.17,.12,.17,rgb('e6cc95'));
+     },
+     'Диван':p=>{
+      p(0,.24,0,1.90,.34,.79,fabric);
+      for(const x of [-.78,.78])for(const z of [-.28,.28])p(x,.07,z,.08,.14,.08,steel);
+      p(0,.68,-.32,1.90,.55,.15,fabric);
+      for(const x of [-.86,.86])p(x,.48,0,.20,.31,.78,fabric);
+      for(const x of [-.39,.39]){
+       p(x,.45,.055,.75,.12,.60,cream);
+       p(x,.69,-.205,.72,.34,.15,rgb('b8aaa0'));
+      }
+      for(const x of [-.64,.64])p(x,.70,-.10,.23,.23,.15,rgb('c6aa7a'));
+     },
+     'Обеденный стол':p=>{
+      p(0,.75,0,1.05,.08,.62,timber);p(0,.705,0,.96,.025,.54,cream);
+      for(const x of [-.43,.43])for(const z of [-.22,.22])p(x,.35,z,.065,.70,.065,steel);
+      p(0,.802,0,.23,.02,.23,cream);p(.15,.84,-.12,.10,.08,.10,fabric);
+     },
+     'Стул':p=>{
+      for(const x of [-.17,.17])for(const z of [-.16,.16])p(x,.22,z,.045,.44,.045,timber);
+      p(0,.46,0,.43,.09,.43,timber);p(0,.515,0,.37,.035,.37,fabric);
+      for(const x of [-.18,.18])p(x,.72,-.18,.045,.48,.045,timber);
+      p(0,.89,-.18,.42,.08,.045,timber);p(0,.72,-.18,.34,.20,.035,cream);
+     },
+     'Кресло':p=>{
+      for(const x of [-.16,.16])for(const z of [-.16,.16])p(x,.22,z,.045,.44,.045,steel);
+      p(0,.46,0,.43,.09,.43,fabric);p(0,.52,0,.37,.04,.37,cream);
+      p(0,.74,-.18,.42,.48,.07,fabric);
+      for(const x of [-.205,.205])p(x,.62,.01,.035,.20,.38,steel);
+     },
+     'Журнальный стол':p=>{
+      p(0,.43,0,.92,.07,.48,timber);p(0,.12,0,.77,.045,.34,cream);
+      for(const x of [-.37,.37])for(const z of [-.17,.17])p(x,.21,z,.055,.42,.055,steel);
+      p(.15,.477,0,.25,.018,.18,cream);p(.15,.49,0,.20,.008,.14,fabric);
+     },
+     'Телевизор':p=>{
+      p(0,.25,0,1.38,.49,.42,timber);p(0,.51,0,1.40,.05,.44,cream);
+      for(const x of [-.34,.34]){p(x,.28,.225,.64,.34,.018,cream);p(x,.28,.24,.12,.018,.016,steel);}
+      p(0,.58,0,.45,.05,.25,steel);p(0,.67,0,.06,.15,.06,steel);
+      p(0,.99,0,1.24,.70,.09,black);p(0,.99,.05,1.16,.62,.012,rgb('334957'));
+      p(-.38,1.12,.057,.29,.10,.005,rgb('536e79'));
+     },
+     'Холодильник':p=>{
+      p(0,.915,0,.66,1.82,.64,cream);
+      p(0,1.37,.329,.62,.87,.018,rgb('e7e9e5'));p(0,.44,.329,.62,.80,.018,rgb('e7e9e5'));
+      p(0,.91,.34,.62,.025,.012,steel);
+      p(.23,1.37,.35,.035,.34,.035,steel);p(.23,.48,.35,.035,.30,.035,steel);
+      p(0,.045,0,.57,.09,.57,steel);
+     },
+     'Кухонная плита':p=>{
+      unit(p,1.35,.64,.90);p(0,.92,0,1.35,.045,.64,stone);
+      p(.30,.95,0,.60,.025,.52,black);
+      for(const x of [.16,.44])for(const z of [-.13,.13]){p(x,.967,z,.18,.012,.18,steel);p(x,.975,z,.12,.008,.12,black);}
+      p(.30,.43,.332,.51,.45,.025,black);p(.30,.43,.347,.42,.33,.008,rgb('485660'));
+      p(.30,.72,.35,.43,.035,.035,steel);
+      for(const x of [.14,.30,.46])p(x,.81,.336,.055,.035,.015,steel);
+     },
+     'Кухонная мойка':p=>{
+      unit(p,1.15,.63,.90);p(0,.92,0,1.15,.045,.63,stone);
+      p(0,.947,0,.54,.012,.42,steel);p(0,.955,0,.43,.009,.31,rgb('82999e'));
+      p(0,1.05,-.20,.045,.22,.045,steel);p(0,1.15,-.10,.045,.045,.20,steel);
+      p(0,.964,.04,.08,.007,.08,steel);
+     },
+     'Ванна / душ':p=>{
+      p(0,.24,0,1.70,.48,.76,cream);p(0,.49,0,1.48,.022,.56,rgb('9eb9bd'));
+      for(const x of [-.80,.80])p(x,.52,0,.10,.12,.76,cream);
+      for(const z of [-.33,.33])p(0,.52,z,1.50,.12,.10,cream);
+      p(-.68,.69,-.19,.045,.28,.045,steel);p(-.57,.83,-.19,.23,.04,.05,steel);
+      p(.58,.51,0,.10,.015,.10,steel);
+     },
+     'Унитаз':p=>{
+      p(0,.18,.08,.35,.36,.46,cream);p(0,.37,.08,.48,.10,.49,cream);
+      p(0,.43,.08,.36,.025,.37,rgb('b9c7c4'));p(0,.445,.08,.27,.009,.28,rgb('809a9c'));
+      p(0,.54,-.23,.43,.48,.20,cream);p(0,.79,-.23,.42,.035,.20,cream);
+      p(.10,.815,-.23,.065,.01,.04,steel);
+     },
+     'Раковина':p=>{
+      unit(p,.85,.51,.80);p(0,.84,0,.85,.08,.54,cream);
+      p(0,.89,.02,.50,.012,.31,rgb('9eb9bd'));p(0,.905,.04,.07,.01,.07,steel);
+      p(0,1.00,-.18,.045,.22,.045,steel);p(0,1.10,-.10,.045,.045,.16,steel);
+      p(0,1.47,-.26,.76,.68,.035,steel);p(0,1.47,-.236,.70,.62,.012,rgb('b8d2d9'));
+      p(-.23,1.56,-.227,.045,.28,.005,rgb('e1e9eb'));
+     },
+     'Полотенца':p=>{unit(p,.55,.35,.80);for(let k=0;k<3;k++)p(0,.84+k*.055,0,.42,.05,.29,k===1?cream:fabric);},
+     'Растение':p=>{flower(p);p(0,.32,0,.29,.025,.29,rgb('785d49'));}
+    };
     const sleep=[['Поспать до утра',0,-1,{energy:100,mood:12}],['Отдохнуть 1 час',0,60,{energy:30,mood:5}]],relax=[['Отдохнуть',0,20,{energy:15,mood:6}],['Посмотреть телевизор',0,30,{mood:20,energy:8}]],wash=[['Принять душ',0,15,{hygiene:80}],['Умыться',0,5,{hygiene:22}]],food=[['Приготовить обед',20,30,{food:58,mood:5}],['Сделать чай',5,10,{mood:8,food:5}]],shop=[['Купить продукты',55,15,{food:65}],['Купить перекус',25,5,{food:28}],['Купить средства гигиены',35,10,{hygiene:40}]],read=[['Почитать книгу',0,45,{mood:25,energy:-3}]],work=typ==='work'?[['Работать 1 час (+₴ 90)',-90,60,{energy:-12,food:-8,mood:-3}],['Работать 4 часа (+₴ 360)',-360,240,{energy:-35,food:-24,mood:-10}]]:[['Почитать',0,35,{mood:20}],['Поработать за компьютером',0,30,{mood:8,energy:-4}]];
     if(kind==='Спальня'||kind==='Детская'){
       item('Кровать',1.48,2.02,1.02,U*.65,-near+.75,bed,sleep,'Кровать с матрасом, бельём и изголовьем.',1);
