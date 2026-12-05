@@ -66,3 +66,9 @@
 @keyframes mlIntroLine{from{opacity:0;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
 @media(max-height:420px){#modertonBoot .ml-intro-symbol{width:64px;margin-bottom:12px}#modertonBoot .ml-intro-line{margin:12px 0 8px}}
 @media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro.ml-intro-active,#modertonBoot .ml-intro-active .ml-intro-lockup,#modertonBoot .ml-intro-active .ml-intro-line{animation:none}}
+
+/* The ident stays visible while the audio buffer is prepared; no premature fade. */
+#modertonBoot .ml-intro.ml-intro-active{animation:none}
+#modertonBoot .ml-intro.ml-intro-finish{opacity:0;transition:opacity .35s ease}
+#modertonBoot #mlIntroAudioStatus{margin-top:17px;color:#72989e;font-size:10px;letter-spacing:.12em;font-weight:500}
+@media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro.ml-intro-finish{transition:none}}

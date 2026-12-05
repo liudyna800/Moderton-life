@@ -7,19 +7,19 @@ let phase=0,finished=false,failed=false;
 function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
  let stopped=false,muted=false,pending=null,fadeTimer=0,serial=0,unavailable=false;
  const targetVolume=1,fadeMs=2200;
- media.preload='auto';media.loop=true;media.autoplay=false;media.volume=targetVolume;
+ media.preload='auto';media.loop=true;media.autoplay=true;media.volume=targetVolume;
  function label(text,pressed){button.textContent=text;button.setAttribute('aria-pressed',String(pressed));}
- function stop(){serial++;pending=null;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
+ function stop(){serial++;pending=null;media.autoplay=false;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
  function play(){
   if(stopped||muted||unavailable)return Promise.resolve('silent');
   if(pending)return pending;
-  if(!media.paused){label('Звук: включён',true);return Promise.resolve('playing');}
-  const token=++serial;media.volume=targetVolume;
+  if(!media.paused&&media.readyState>=3){label('Звук: включён',true);return Promise.resolve('playing');}
+  const token=++serial;media.autoplay=true;media.volume=targetVolume;
   let run;try{run=media.play();}catch(e){run=Promise.reject(e);}
   pending=Promise.resolve(run).then(()=>{if(stopped||muted||token!==serial)return 'silent';label('Звук: включён',true);return 'playing';},error=>{if(stopped||muted||token!==serial)return 'silent';label('Включить звук',false);return error?.name==='NotAllowedError'?'blocked':'unavailable';}).finally(()=>{if(token===serial)pending=null;});
   return pending;
  }
- function retry(e){if(e?.target&&(e.target===button||button.contains?.(e.target)))return;if(!stopped&&!muted&&media.paused)void play();}
+ function retry(e){if(e?.target&&(e.target===button||button.contains?.(e.target)))return;if(!stopped&&!muted&&(media.paused||media.readyState<3))void play();}
  function visibility(){if(!document.hidden)retry();}
  function silence(){muted=true;stop();label('Звук: выключен',false);}
  function toggle(event){event.stopPropagation();if(stopped)return;if(!media.paused||pending&&!muted){silence();}else{muted=false;void play();}}
@@ -35,7 +35,17 @@ function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
  button.addEventListener('click',toggle);
  document.addEventListener('pointerup',retry,true);document.addEventListener('keydown',retry,true);document.addEventListener('visibilitychange',visibility);window.addEventListener('focus',visibility);
  label('Включить звук',false);
- return {play,fade};
+ function readyFirst(timeoutMs=8000){
+  return new Promise(resolve=>{
+   let done=false,timer;
+   const finish=state=>{if(done)return;done=true;clearTimeout(timer);for(const name of ['canplay','canplaythrough','playing','error'])media.removeEventListener(name,check);resolve(state);};
+   const check=()=>{if(media.error||unavailable){finish('unavailable');return;}if(media.readyState>=3)finish('ready');};
+   for(const name of ['canplay','canplaythrough','playing','error'])media.addEventListener(name,check);
+   timer=setTimeout(()=>finish('timeout'),timeoutMs);
+   check();
+  });
+ }
+ return {play,fade,readyFirst};
 }
 const bootSound=createBootSound(document.getElementById('mlBootSound'),document.getElementById('mlBootAudio'));
 const intro=document.getElementById('mlBootIntro');
@@ -51,13 +61,26 @@ async function boot(){try{for(let i=0;i<modules.length;i++){if(failed)return;sta
 stage(0,'Запуск симуляции','Подключение компонентов');
 // Give the browser one opportunity to paint the loading screen before synchronous world construction.
 // A background tab does not depend on requestAnimationFrame to start.
-// Audio begins immediately, independent of permission and world initialization.
-void bootSound.play();
-const INTRO_MS=3000;
-intro.classList.add('ml-intro-active');
-setTimeout(()=>{
- intro.hidden=true;
+// Prioritize the actual media buffer before starting any game module.
+// Autoplay rejection must not be confused with a network/decoding failure.
+async function audioFirstBoot(){
+ const audioStatus=document.getElementById('mlIntroAudioStatus');
+ const minimumIntro=new Promise(resolve=>setTimeout(resolve,3000));
+ const firstAttempt=bootSound.play();
+ const audioReady=await bootSound.readyFirst(8000);
  if(failed)return;
- if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
-},INTRO_MS);
+ audioStatus.textContent=audioReady==='ready'?'Музыка подготовлена':audioReady==='timeout'?'Продолжаем запуск…':'Музыка недоступна';
+ // Once enough media is buffered, retry immediately if allowed. No user action is required to boot.
+ if(audioReady==='ready')void bootSound.play();
+ await minimumIntro;
+ if(failed)return;
+ intro.classList.add('ml-intro-finish');
+ setTimeout(()=>{
+  intro.hidden=true;
+  if(failed)return;
+  if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
+ },350);
+}
+intro.classList.add('ml-intro-active');
+void audioFirstBoot();
 })();
