@@ -167,35 +167,73 @@ function buildModertonChurch(){
  q(0,1.085,-8.6,1.25,.014,.51,C.red);
  q(0,3.33,-hd+.33,.19,2.25,.14,C.oak);q(0,3.66,-hd+.34,1.40,.19,.14,C.oak);
  q(-3.45,.55,-7.4,.48,1.01,.48,C.oak,true,'furniture');
- // Independent pipe organ at the rear wall's right side. Every pipe is round and individually sized.
+ // Architectural organ case: five pipe fields, stepped cornices and a separate console.
  const ox=6.65,oz=-9.8;
- q(ox,2.20,oz,5.9,4.4,.75,C.oak,true,'furniture');
- q(ox,1.02,oz+.67,2.14,1.96,.78,C.oak,true,'furniture');
- q(ox,.92,oz+1.09,2.30,.10,.61,C.lightOak);
- q(ox,1.18,oz+1.01,2.10,.09,.52,C.dark);
  const lathe=(a,h,c,rings,col,N=12)=>modertonLathe(P,(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,0,mesh):tri(a,b,c,n,col,0,mesh),a,h,c,rings,col,N);
- for(let i=0;i<31;i++){
-  const u=(i-15)*.174,L=1.25+2.15*(1-Math.abs(i-15)/16),R=.058+.025*(1-Math.abs(i-15)/16);
-  lathe(ox+u,1.53,oz+.47,[[0,R*.60],[.18,R*.60],[.24,R],[L,R]],C.silver,12);
-  q(ox+u,1.92,oz+.47+R,.052,.115,.013,C.dark);
+ const metal=rgb('c6cdd0'),metalDark=rgb('79858c'),metalInside=rgb('39454a'),ebony=rgb('2a2522'),keyIvory=rgb('f2e9d7');
+ q(ox,.19,oz,5.85,.29,.98,C.darkOak,true,'furniture');
+ q(ox,.90,oz,5.75,1.13,.85,C.oak);
+ q(ox,3.55,oz-.31,5.74,4.35,.22,C.darkOak);
+ q(ox,1.53,oz,5.88,.18,1.02,C.lightOak);
+ for(const u of [-2.85,-1.67,-.69,.69,1.67,2.85]){
+  const tall=Math.abs(u)>2.5?5.65:Math.abs(u)<1?5.36:4.95;
+  q(ox+u,1.62+(tall-1.62)/2,oz+.22,.115,tall-1.62,.78,C.oak);
+  q(ox+u,1.75,oz+.59,.19,.22,.19,C.lightOak);
+  q(ox+u,tall-.12,oz+.57,.20,.22,.20,C.lightOak);
  }
- for(const s of [-1,1])for(let i=0;i<4;i++){
-  const a=ox+s*(2.26+i*.18),L=3.20+i*.23;
-  lathe(a,1.34,oz+.48,[[0,.052],[.21,.052],[.30,.081],[L,.081]],C.silver,14);
+ const fields=[[-2.26,5,1.00,5.40],[-1.18,7,.91,4.43],[0,9,1.18,5.13],[1.18,7,.91,4.43],[2.26,5,1.00,5.40]];
+ let pipeCount=0;
+ function pipe(u,c,R,bottom,top){
+  const N=14,pt=(t,r,Y)=>[ox+u+Math.cos(t)*r,Y,c+Math.sin(t)*r];
+  const L=top-bottom;
+  lathe(ox+u,bottom,c,[[0,R*.46],[.17,R*.48],[.25,R],[L-.022,R]],metal,N);
+  // Explicit open rim and shallow dark bore: no opaque cap across the pipe mouth.
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,mid=(t+k)/2;
+   face([pt(t,R,top-.024),pt(k,R,top-.024),pt(k,R,top),pt(t,R,top)],[Math.cos(mid),0,Math.sin(mid)],metal);
+   face([pt(t,R,top),pt(k,R,top),pt(k,R*.83,top),pt(t,R*.83,top)],[0,1,0],metal);
+   face([pt(t,R*.83,top),pt(k,R*.83,top),pt(k,R*.83,top-.16),pt(t,R*.83,top-.16)],[-Math.cos(mid),0,-Math.sin(mid)],metalInside);
+   roofTri([ox+u,top-.165,c],pt(t,R*.83,top-.165),pt(k,R*.83,top-.165),[0,1,0],metalInside);
+  }
+  q(ox+u,bottom+.38,c+R+.004,R*.92,.105,.012,metalInside);
+  q(ox+u,bottom+.312,c+R+.011,R*1.16,.025,.022,metalDark);
+  pipeCount++;
  }
- for(const a of [-1,1])q(ox+a*2.88,2.8,oz+.46,.12,5.6,.20,C.lightOak);
- q(ox,5.62,oz+.20,5.94,.17,.98,C.lightOak);
- // Two manuals: keys rest on non-coplanar keyboard trays.
+ for(const [center,N,W,top] of fields){
+  for(let i=0;i<N;i++){const v=i/(N-1)*2-1,R=Math.min(.084,W/N*.42);pipe(center+v*W*.43,oz+.42,R,1.66,top-Math.abs(v)*.54);}
+  q(ox+center,top+.19,oz+.25,W+.10,.16,.88,C.lightOak);
+  q(ox+center,top+.30,oz+.25,W+.18,.075,.92,C.darkOak);
+  for(let i=0;i<5;i++){const u=center+(i-2)*W*.145;q(ox+u,top+.065,oz+.67,.042,.12,.024,C.bronze);}
+ }
+ // Upper crown and visible reed pipes in a second, staggered rank.
+ for(const [center,N,W,top] of fields)for(let i=0;i<N-1;i++){const v=(i+.5)/(N-1)*2-1;pipe(center+v*W*.43,oz+.02,.041,1.86,top+.03-Math.abs(v)*.38);}
+ q(ox,5.87,oz+.02,5.82,.13,.80,C.darkOak);
+ q(ox,5.98,oz+.02,5.98,.11,.94,C.lightOak);
+ // Console, sloping music rack and two properly spaced manuals.
+ q(ox,.56,oz+.86,2.34,1.02,.83,C.oak,true,'furniture');
+ for(const k of [-1,1]){q(ox+k*1.11,.89,oz+1.04,.15,1.62,.74,C.darkOak);q(ox+k*1.04,1.43,oz+1.29,.19,.20,.37,C.lightOak);}
+ q(ox,1.49,oz+.71,2.28,.14,.34,C.oak);
+ q(ox,1.69,oz+.66,1.28,.38,.09,C.darkOak);q(ox,1.53,oz+.79,1.36,.055,.28,C.lightOak);
+ for(const k of [-1,1]){q(ox+k*.235,1.70,oz+.715,.46,.28,.023,keyIvory);for(let i=0;i<5;i++)q(ox+k*.235,1.60+i*.042,oz+.731,.38,.008,.005,metalDark);}
  for(let row=0;row<2;row++){
-  const h=1.03+row*.19,c=oz+1.36-row*.20;
-  q(ox,h-.048,c,1.84,.07,.36,C.black);
-  for(let i=0;i<35;i++)q(ox+(i-17)*.049,h,c,.045,.032,.30,C.white);
-  for(let i=0;i<34;i++)if(![2,6].includes(i%7))q(ox+(i-16.5)*.049,h+.033,c-.064,.026,.038,.18,C.black);
+  const Y=1.04+row*.20,Z=oz+1.45-row*.23,K=.049;
+  q(ox,Y-.042,Z,1.88,.077,.41,C.darkOak);
+  for(let i=0;i<35;i++){const u=(i-17)*K;q(ox+u,Y,Z,K-.003,.034,.34,keyIvory);if(i<34&&[0,1,3,4,5].includes(i%7))q(ox+u+K/2,Y+.037,Z-.084,.027,.043,.19,ebony);}
+  q(ox,Y-.015,Z+.20,1.88,.046,.048,C.lightOak);
  }
- for(const s of [-1,1])for(let i=0;i<6;i++)for(let j=0;j<2;j++)lathe(ox+s*(.99+j*.12),1.28+i*.10,oz+1.09,[[0,.019],[.027,.019]],C.white,8);
- for(let i=0;i<16;i++)q(ox+(i-7.5)*.105,.115,oz+1.57,.071,.06,.68,i%3?C.lightOak:C.dark);
- q(ox,.54,oz+2.02,1.28,.12,.46,C.oak,true,'furniture');
- for(const s of [-1,1])q(ox+s*.49,.28,oz+2.02,.10,.49,.36,C.oak);
+ // Stop knobs face the player, with ivory labels and dark sockets.
+ for(const k of [-1,1])for(let i=0;i<5;i++)for(let j=0;j<2;j++){
+  const u=ox+k*(1.035+j*.16),Y=1.23+i*.095;
+  q(u,Y,oz+1.27,.10,.080,.025,C.darkOak);
+  q(u,Y,oz+1.32,.043,.043,.09,ebony);
+  q(u,Y,oz+1.38,.064,.064,.035,keyIvory);
+ }
+ // Radiating pedalboard and organist bench.
+ q(ox,.074,oz+1.56,1.93,.085,.73,C.darkOak);
+ for(let i=0;i<18;i++){const u=(i-8.5)*.097;q(ox+u,.138,oz+1.57,.075,.044,.65,C.lightOak);if(i<17&&[0,1,3,4,5].includes(i%7))q(ox+u+.048,.19,oz+1.41,.059,.062,.34,ebony);}
+ q(ox,.54,oz+2.02,1.40,.105,.46,C.oak,true,'furniture');
+ for(const k of [-1,1]){q(ox+k*.55,.29,oz+2.02,.11,.40,.40,C.darkOak);q(ox+k*.55,.09,oz+2.02,.21,.075,.44,C.oak);}
+ q(ox,.26,oz+2.02,1.13,.09,.11,C.darkOak);
+ b.organPipes=pipeCount;
  // Traditional fittings in the nave. Keep the central aisle and side exits clear.
  const brass=rgb('ad8750'),amber=rgb('ffdc9c'),ivory=rgb('eee3cc'),wax=rgb('f0d7ad'),paint=rgb('a78f78');
  const cylinder=(a,h,c,R,H,col,N=12)=>lathe(a,h-H/2,c,[[0,R],[H,R]],col,N);
@@ -287,21 +325,94 @@ function buildModertonChurch(){
   for(const dx of [-.13,.13])for(const dz of [-.13,.13])q(u+dx,Y+.04,k+.12+dz,.025,.31,.025,C.dark);
   lathe(u,Y+.20,k+.12,[[0,.20],[.12,.03]],C.dark,12);
  }
- obj('Трубный орган',ox,oz+2.75,[['Играть на органе',0,0,{}]],'Два мануала, педальная клавиатура и регистры.',{organ:true});
+ obj('Трубный орган',ox,oz+2.75,[['Играть на органе',0,0,{}]],'Два мануала, педальная клавиатура, отдельные регистры и акустика церковного зала.',{organ:true});
  obj('Церковная скамья',0,5.6,[['Посидеть в тишине',0,15,{mood:12,energy:4}]],'Тихий зал с деревянными скамьями.');
  level.shellTail=mesh.length;
  return b;
 }
 function modertonOrganPanel(o){
- panel('<div class="brand">ОРГАННЫЙ ЗАЛ</div><h2>Трубный орган</h2><p>Выберите регистр и нажимайте клавиши. Можно играть мышью или клавиатурой.</p><div id="organStops"></div><div id="organKeys" style="display:flex;flex-wrap:wrap;gap:3px;margin:14px 0"></div><button id="organClose">Закрыть</button>');
- let ctx=null,stop='principal';const voices=new Map(),names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си','До'],keys='awsedftgyhujk';
- const release=i=>{const v=voices.get(i);if(!v)return;voices.delete(i);const t=ctx.currentTime;v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(.0001,t,.07);for(const osc of v.osc)osc.stop(t+.38);};
- const play=i=>{if(voices.has(i)||i<0||i>12)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ctx)ctx=new AC();if(ctx.state==='suspended')ctx.resume().catch(()=>{});const t=ctx.currentTime,f=261.625565*Math.pow(2,i/12),gain=ctx.createGain(),osc=[];gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.065,t+.075);gain.connect(ctx.destination);const partials=stop==='flute'?[1,.12,.035]:stop==='reed'?[1,.55,.35,.22,.12]:[1,.40,.16,.09];partials.forEach((a,j)=>{const w=ctx.createOscillator(),k=ctx.createGain();w.type='sine';w.frequency.value=f*(j+1);k.gain.value=a/partials.reduce((s,v)=>s+v,0);w.connect(k);k.connect(gain);w.start(t);osc.push(w);});voices.set(i,{g:gain,osc});};
- for(const [id,label] of [['principal','Принципал 8′'],['flute','Флейта 8′'],['reed','Тромпет 8′']]){const b=document.createElement('button');b.textContent=label;b.style.marginRight='4px';b.onclick=()=>{stop=id;for(const c of document.querySelectorAll('#organStops button'))c.style.opacity=c===b?'1':'.65';};$('organStops').appendChild(b);}
- const buttons=[];names.forEach((name,i)=>{const b=document.createElement('button');b.textContent=name;b.style.cssText='min-width:36px;flex:1;padding:10px 5px;touch-action:none;'+(name.includes('♯')?'background:#25313b;color:#fff':'background:#eee8dc;color:#222');b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);play(i);};b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>release(i);$('organKeys').appendChild(b);buttons.push(b);});
- const down=e=>{if(!$('organKeys')){cleanup();return;}const i=keys.indexOf(e.key.toLowerCase());if(i>=0){e.preventDefault();e.stopImmediatePropagation();play(i);}},up=e=>{const i=keys.indexOf(e.key.toLowerCase());if(i>=0)release(i);};
- function cleanup(){for(const i of [...voices.keys()])release(i);window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up,true);window.removeEventListener('blur',blur);observer.disconnect();if(ctx){const old=ctx;setTimeout(()=>old.close().catch(()=>{}),500);ctx=null;}}
- const blur=()=>{for(const i of [...voices.keys()])release(i);};const observer=new MutationObserver(()=>{if(!$('organKeys'))cleanup();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener('keydown',down,true);window.addEventListener('keyup',up,true);window.addEventListener('blur',blur);$('organClose').onclick=()=>{cleanup();hidePanel();};
+ panel('<section class="organ-console" id="organKeys"><header class="organ-head"><div><div class="brand">MODERTON · PIPE ORGAN</div><h2>Трубный орган</h2></div><button id="organClose">Выйти ×</button></header><div class="organ-controls"><label>Громкость <input id="organVolume" type="range" min="0" max="100" value="65"></label><label>Эхо <input id="organReverb" type="range" min="0" max="100" value="42"></label><button id="organPanic">Все ноты выкл.</button></div><div id="organManuals"></div><p class="organ-help">ПК: верхний мануал — Q W E R T Y U и цифры между ними; нижний — Z X C V B N M и S D G H J. Педали — Alt + клавиши нижнего ряда. На телефоне можно играть несколькими пальцами. Для смены октавы используйте − / +.</p><div id="organStatus" role="status">Готов к игре</div></section>');
+ const root=$('organKeys'),manuals=$('organManuals'),status=$('organStatus');
+ const registers=[
+ {name:'Бурдон 16′',offset:-12,partials:[1,.13,.07,.025],gain:.85},
+ {name:'Принципал 8′',offset:0,partials:[1,.44,.20,.12,.07,.04],gain:1},
+ {name:'Флейта 8′',offset:0,partials:[1,.09,.025],gain:.85},
+ {name:'Октава 4′',offset:12,partials:[1,.35,.14,.05],gain:.68},
+ {name:'Квинта 2⅔′',offset:19,partials:[1,.24,.09],gain:.42},
+ {name:'Тромпет 8′',offset:0,partials:[1,.72,.49,.30,.22,.14,.10],gain:.7}
+ ];
+ const states=[{name:'II · Schwellwerk',base:60,stops:new Set([2,3]),count:24},{name:'I · Hauptwerk',base:48,stops:new Set([1]),count:24},{name:'Pedal · педали',base:36,stops:new Set([0]),count:12}];
+ const names=['До','До♯','Ре','Ре♯','Ми','Фа','Фа♯','Соль','Соль♯','Ля','Ля♯','Си'];
+ const white=[0,2,4,5,7,9,11],pcMaps=[['KeyQ','Digit2','KeyW','Digit3','KeyE','KeyR','Digit5','KeyT','Digit6','KeyY','Digit7','KeyU'],['KeyZ','KeyS','KeyX','KeyD','KeyC','KeyV','KeyG','KeyB','KeyH','KeyN','KeyJ','KeyM']];
+ let ctx=null,master=null,dry=null,wet=null,closed=false;
+ const active=new Map(),sources=new Map(),keyEls=new Map();
+ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+ function soundSetup(){
+  if(ctx){if(ctx.state==='suspended')ctx.resume().catch(()=>{});return true;}
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC){status.textContent='Аудио недоступно в этом браузере';return false;}
+  try{
+   ctx=new AC();master=ctx.createGain();dry=ctx.createGain();wet=ctx.createGain();
+   const reverb=ctx.createConvolver(),comp=ctx.createDynamicsCompressor();
+   const len=Math.floor(ctx.sampleRate*2.2),impulse=ctx.createBuffer(2,len,ctx.sampleRate);
+   let seed=911;for(let channel=0;channel<2;channel++){const data=impulse.getChannelData(channel);for(let i=0;i<len;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i]=(seed/4294967296*2-1)*Math.pow(1-i/len,3.2)*.35;}}
+   reverb.buffer=impulse;master.connect(dry);master.connect(reverb);reverb.connect(wet);dry.connect(comp);wet.connect(comp);comp.connect(ctx.destination);
+   comp.threshold.value=-19;comp.ratio.value=4;levels();ctx.resume().catch(()=>{});return true;
+  }catch(e){if(ctx)ctx.close().catch(()=>{});ctx=null;status.textContent='Не удалось запустить аудио';return false;}
+ }
+ function levels(){if(!ctx||!master)return;const t=ctx.currentTime,v=Number($('organVolume')?.value??65)/100,r=Number($('organReverb')?.value??42)/100;master.gain.setTargetAtTime(v*.72,t,.04);dry.gain.setTargetAtTime(1-r*.35,t,.04);wet.gain.setTargetAtTime(r*.68,t,.04);}
+ function buildVoice(m,midi){
+  const selected=[...states[m].stops];if(!selected.length||!soundSetup())return null;
+  const t=ctx.currentTime,envelope=ctx.createGain(),osc=[];
+  envelope.gain.setValueAtTime(.0001,t);envelope.gain.exponentialRampToValueAtTime(.17/Math.sqrt(selected.length),t+.075);envelope.connect(master);
+  for(const id of selected){const r=registers[id],freq=440*2**((midi+r.offset-69)/12),sum=r.partials.reduce((a,b)=>a+b,0);
+   const real=new Float32Array(r.partials.length+1),imag=new Float32Array(r.partials.length+1);
+   r.partials.forEach((amp,j)=>{if(freq*(j+1)<ctx.sampleRate*.45)imag[j+1]=amp/sum;});
+   const w=ctx.createOscillator(),g=ctx.createGain();w.setPeriodicWave(ctx.createPeriodicWave(real,imag,{disableNormalization:true}));w.frequency.value=freq;g.gain.value=r.gain;w.connect(g);g.connect(envelope);w.start(t);osc.push(w);
+  }
+  return {envelope,osc};
+ }
+ function stopVoice(v){if(!v||!ctx)return;const t=ctx.currentTime;v.envelope.gain.cancelScheduledValues(t);v.envelope.gain.setTargetAtTime(.0001,t,.055);for(const w of v.osc)try{w.stop(t+.30);}catch{}}
+ function updateStatus(){status.textContent=active.size?'Звучит нот: '+active.size:'Готов к игре';}
+ function press(source,m,i){
+  if(closed||sources.has(source)||i<0||i>=states[m].count)return;
+  const key=m+':'+i;sources.set(source,key);let v=active.get(key);
+  if(!v){v={count:0,voice:buildVoice(m,states[m].base+i)};active.set(key,v);keyEls.get(key)?.classList.add('is-down');}
+  v.count++;updateStatus();
+ }
+ function release(source){const key=sources.get(source);if(key===undefined)return;sources.delete(source);const v=active.get(key);if(!v)return;if(--v.count<=0){stopVoice(v.voice);active.delete(key);keyEls.get(key)?.classList.remove('is-down');}updateStatus();}
+ function allOff(){for(const source of [...sources.keys()])release(source);}
+ function revoice(m){for(const [key,v] of active){const [mm,i]=key.split(':').map(Number);if(mm===m){stopVoice(v.voice);v.voice=buildVoice(m,states[m].base+i);}}}
+ function octave(m,delta){allOff();states[m].base=clamp(states[m].base+delta*12,m===2?24:36,m===2?48:72);$(`organOct${m}`).textContent='До'+(states[m].base/12-1);for(let i=0;i<states[m].count;i++){const el=keyEls.get(m+':'+i);el.title=names[i%12]+(Math.floor((states[m].base+i)/12)-1);}}
+ for(let m=0;m<states.length;m++){
+  const st=states[m],section=document.createElement('div');section.className='organ-manual'+(m===2?' organ-pedals':'');
+  section.innerHTML='<div class="organ-row"><strong>'+st.name+'</strong><div class="organ-oct"><button data-shift="-1">−</button><span id="organOct'+m+'">До'+(st.base/12-1)+'</span><button data-shift="1">+</button></div></div><div class="organ-stops"></div><div class="organ-board"></div>';
+  manuals.appendChild(section);section.querySelectorAll('[data-shift]').forEach(el=>el.onclick=()=>octave(m,Number(el.dataset.shift)));
+  const stops=section.querySelector('.organ-stops');
+  registers.forEach((r,i)=>{const el=document.createElement('button');el.textContent=r.name;el.setAttribute('aria-pressed',String(st.stops.has(i)));el.onclick=()=>{if(st.stops.has(i))st.stops.delete(i);else st.stops.add(i);el.setAttribute('aria-pressed',String(st.stops.has(i)));revoice(m);};stops.appendChild(el);});
+  const board=section.querySelector('.organ-board'),N=st.count/12*7;board.style.setProperty('--white-count',String(N));
+  for(let i=0;i<st.count;i++){
+   const note=i%12,oct=Math.floor(i/12),isWhite=white.includes(note),before=white.filter(n=>n<note).length;
+   const el=document.createElement('button');el.className='organ-key '+(isWhite?'white':'black');el.dataset.organNote=m+':'+i;el.style.left=((oct*7+before-(isWhite?0:.31))/N*100)+'%';el.style.width=((isWhite?1:.62)/N*100)+'%';el.title=names[note]+(Math.floor((st.base+i)/12)-1);el.setAttribute('aria-label',st.name+' '+el.title);
+   if(isWhite)el.innerHTML='<span>'+names[note]+(note===0?Math.floor((st.base+i)/12)-1:'')+'</span>';
+   if(m<2&&i<12){const hint=document.createElement('small');hint.textContent=pcMaps[m][i].replace('Key','').replace('Digit','');el.appendChild(hint);}
+   board.appendChild(el);keyEls.set(m+':'+i,el);
+  }
+ }
+ function pointerKey(e){const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-organ-note]');if(!el||!root.contains(el))return null;return el.dataset.organNote;}
+ function pointerPlay(e,start){const source='p'+e.pointerId;if(!start&&!sources.has(source)&&!e.buttons&&e.pointerType==='mouse')return;const key=pointerKey(e);if(!start&&!pointerIds.has(e.pointerId))return;if(key===sources.get(source))return;release(source);if(key){const [m,i]=key.split(':').map(Number);press(source,m,i);}}
+ const pointerIds=new Set();
+ root.addEventListener('pointerdown',e=>{if(!e.target.closest('[data-organ-note]'))return;e.preventDefault();pointerIds.add(e.pointerId);root.setPointerCapture(e.pointerId);pointerPlay(e,true);});
+ root.addEventListener('pointermove',e=>{if(pointerIds.has(e.pointerId)){e.preventDefault();pointerPlay(e,false);}});
+ const endPointer=e=>{pointerIds.delete(e.pointerId);release('p'+e.pointerId);};
+ root.addEventListener('pointerup',endPointer);root.addEventListener('pointercancel',endPointer);root.addEventListener('lostpointercapture',endPointer);
+ function down(e){if(closed||!root.isConnected||/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||''))return;let m=pcMaps[0].includes(e.code)?0:pcMaps[1].includes(e.code)?1:-1;if(m<0)return;let i=pcMaps[m].indexOf(e.code);if(e.altKey&&m===1)m=2;e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)press('k'+e.code,m,i);}
+ function up(e){if(sources.has('k'+e.code)){e.preventDefault();e.stopImmediatePropagation();release('k'+e.code);}}
+ function blur(){pointerIds.clear();allOff();}
+ function visibility(){if(document.hidden)blur();}
+ function cleanup(){if(closed)return;closed=true;blur();observer.disconnect();window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up,true);window.removeEventListener('blur',blur);document.removeEventListener('visibilitychange',visibility);if(ctx){const old=ctx;setTimeout(()=>old.close().catch(()=>{}),350);ctx=null;}}
+ const observer=new MutationObserver(()=>{if(!root.isConnected||$('overlay').style.display==='none')cleanup();});observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
+ $('organClose').onclick=()=>{cleanup();hidePanel();};$('organPanic').onclick=blur;$('organVolume').oninput=$('organReverb').oninput=levels;
+ window.addEventListener('keydown',down,true);window.addEventListener('keyup',up,true);window.addEventListener('blur',blur);document.addEventListener('visibilitychange',visibility);
 }
 
 return {buildModertonChurch,modertonOrganPanel};

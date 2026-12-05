@@ -306,3 +306,26 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
 .graphicsControl select{width:100%;min-height:44px;font:inherit;font-weight:650;background:#faf9f1;color:#213b36;border:1px solid #879d92;border-radius:8px;padding:6px 9px;cursor:pointer;touch-action:manipulation;color-scheme:light}
 .graphicsControl select:focus-visible{outline:2px solid #276c60;outline-offset:2px}
 @media(max-width:350px){.menuBody .graphicsControl{grid-template-columns:1fr;gap:8px}}
+
+/* Version 137: compact two-manual organ console, with real piano-key geometry. */
+#panel:has(.organ-console){width:min(1000px,98vw);max-width:98vw;padding:12px;background:#241d19;color:#f4e6d0;border:1px solid #8c6d48;max-height:94dvh;overflow-y:auto;touch-action:pan-y}
+.organ-console{background:linear-gradient(120deg,#493429,#30241f);padding:12px;border:1px solid #78563b;border-radius:9px;user-select:none}
+.organ-head,.organ-row,.organ-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.organ-head h2{margin:3px 0 8px;font-size:22px}.organ-head .brand{color:#ddbb82}
+#panel .organ-console button{min-height:0;margin:0;padding:6px 9px;border-radius:5px;background:#4d392b;color:#f1e2c9;border:1px solid #98784d;font-size:12px;width:auto}
+.organ-controls{margin:5px 0 10px;font-size:12px}.organ-controls label{display:flex;align-items:center;gap:5px}.organ-controls input{width:88px;accent-color:#d4ae73;touch-action:pan-x}
+.organ-manual{padding:9px 8px 7px;margin-top:8px;background:#241d19;border:1px solid #8b6948;border-radius:6px}
+.organ-row strong{font-size:13px;color:#e8cfaa}.organ-oct{display:flex;align-items:center;gap:7px;font-size:12px}
+.organ-stops{display:flex;flex-wrap:wrap;gap:4px;margin:7px 0}
+#panel .organ-stops button{font-size:11px;padding:5px 8px;background:#3d3027;color:#e8d5b8}
+#panel .organ-stops button[aria-pressed=true]{background:#e1c18b;color:#2e241d;border-color:#e7d0a7}
+.organ-board{height:clamp(68px,14vh,125px);position:relative;touch-action:none;background:#120f0d;border:2px solid #17120e;border-radius:3px;overflow:hidden}
+#panel .organ-board .organ-key{position:absolute;top:0;bottom:auto;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px;border-radius:0 0 4px 4px;padding:0 1px 5px;touch-action:none;line-height:1;min-width:0;box-shadow:none}
+#panel .organ-board .white{height:100%;z-index:1;background:linear-gradient(#f5eee0,#d9d0bf);color:#3b3028;border:1px solid #837c6d}
+#panel .organ-board .black{height:62%;z-index:2;background:linear-gradient(90deg,#151515,#3c3832 45%,#151515);color:#e6d6bb;border:1px solid #0c0a09}
+#panel .organ-board .organ-key.is-down{background:#c28b40;color:#fff;border-color:#8d5729;transform:translateY(2px)}
+.organ-key span{font-size:10px}.organ-key small{font-size:9px;opacity:.72}.organ-pedals .organ-board{height:clamp(42px,7vh,62px)}
+#panel .organ-pedals .white{background:linear-gradient(#bc9569,#86613e);color:#251c16}
+#panel .organ-pedals .white.is-down{background:#edb35d}
+.organ-help{font-size:11px;line-height:1.4;color:#cbb89f;margin:9px 0 4px}#organStatus{color:#dec090;font-size:12px}
+@media(max-width:650px){#panel:has(.organ-console){padding:5px}.organ-console{padding:7px}.organ-head h2{font-size:17px}.organ-manual{padding:6px 4px}.organ-key small{display:none}.organ-key span{font-size:8px}.organ-controls input{width:66px}.organ-help{font-size:10px}.organ-stops{gap:3px}#panel .organ-stops button{font-size:10px;padding:5px 4px}}
