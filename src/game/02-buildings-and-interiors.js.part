@@ -86,9 +86,22 @@ function building(x,z,w,d,h,typ,name,front=1){
     // Furniture uses an explicit rear face and a wall-local mounting transform.
     // Local front is +v before rotation; quarter turns are allowed on all four walls.
     const roomWindows=level.windows.filter(win=>Math.abs(win.x-room.x)<=room.w+.09&&Math.abs(win.z-room.z)<=room.d+.09);
-    const wallOnly=new Set(['Кровать','Шкаф','Комод','Тумбочка','Ванна / душ','Унитаз','Раковина','Полотенца','Кухонная плита','Холодильник','Кухонная мойка','Диван','Телевизор','Стеллаж','Книжный стеллаж','Товары','Рабочий стол']);if(civic)for(const name of ['Архив документов','Шкаф документов','Скамья ожидания'])wallOnly.add(name);
+    const wallOnly=new Set(['Кровать','Шкаф','Комод','Тумбочка','Ванна / душ','Унитаз','Раковина','Полотенца','Кухонная плита','Холодильник','Кухонная мойка','Диван','Телевизор','Стеллаж','Книжный стеллаж','Товары','Рабочий стол']);if(civic)for(const name of ['Архив документов','Шкаф документов','Скамья ожидания'])wallOnly.add(name);if(panoramic)for(const name of ['Шкаф документов','Скамья ожидания','Экран презентаций'])wallOnly.add(name);
     room.skipped=[];
+    function clearFront(o,items){
+      if(!panoramic||o.name!=='Скамья ожидания')return true;
+      const du=Math.round(o.fu),dv=Math.round(o.fv),depth=.90,reach=Math.abs(du)*o.w/2+Math.abs(dv)*o.d/2;
+      const area={u:o.u+du*(reach+depth/2),v:o.v+dv*(reach+depth/2),w:du?depth:o.w,d:dv?depth:o.d};
+      return area.u-area.w/2>=edge&&area.u+area.w/2<=U-edge&&Math.abs(area.v)+area.d/2<=V/2-edge&&!items.some(p=>p!==o&&Math.abs(p.u-area.u)<(p.w+area.w)/2+.015&&Math.abs(p.v-area.v)<(p.d+area.d)/2+.015);
+    }
     function fit(o,items=furnishing){
+      if(panoramic&&o.name==='Экран презентаций'){
+        // Use solid partitions only; do not face the glass or block the entrance.
+        if(!o.mount||o.mount==='outer'||o.mount==='north'&&r===0||o.mount==='south'&&r===rows-1)return false;
+        const table=items.find(p=>p.name==='Стол заседаний');
+        if(table){const dx=table.u-o.u,dz=table.v-o.v,L=Math.hypot(dx,dz)||1;if((dx*o.fu+dz*o.fv)/L<.75)return false;}
+      }
+      if(panoramic&&(!clearFront(o,items)||items.some(p=>!clearFront(p,[...items,o]))))return false;
       if(o.u-o.w/2<edge-.001||o.u+o.w/2>U-edge+.001||Math.abs(o.v)+o.d/2>V/2-edge+.001)return false;
       // Reserve the entry and a standing area on the room side of it.
       if(o.u-o.w/2<1.10&&Math.abs(o.v)<o.d/2+.75)return false;
@@ -118,6 +131,9 @@ function building(x,z,w,d,h,typ,name,front=1){
       }
       const sofaRef=label==='Телевизор'?furnishing.find(o=>o.name==='Диван'):null;
       function score(o){let score=Math.hypot(o.u-preferU,o.v-preferV);if(o.mount==='outer')score+=.32;if(o.mount==='inner')score+=.18;
+        if(panoramic&&o.name==='Скамья ожидания'&&o.mount==='outer')score-=3;
+        if(panoramic&&o.name==='Шкаф документов'&&kind==='Ресепшен'&&o.mount==='outer')score+=6;
+        if(panoramic&&o.name==='Экран презентаций'){const table=furnishing.find(p=>p.name==='Стол заседаний');if(table){const dx=table.u-o.u,dz=table.v-o.v,L=Math.hypot(dx,dz)||1;score+=5*(1-(dx*o.fu+dz*o.fv)/L);}}
         if(sofaRef){let dx=sofaRef.u-o.u,dz=sofaRef.v-o.v,L=Math.hypot(dx,dz)||1;score+=3*(1-(dx*o.fu+dz*o.fv)/L)+2*(1-(-dx*sofaRef.fu-dz*sofaRef.fv)/L);}
         return score;}
       // A seating group is allocated as one unit. Its partner's reserved footprint
@@ -250,9 +266,9 @@ function building(x,z,w,d,h,typ,name,front=1){
       for(const [pu,pv] of spots){if(item('Рабочий стол',1.28,.68,1.31,pu,pv,computer,kind==='Читальный зал'?read:work,'Компьютер, клавиатура, мышь и системный блок.'))item('Кресло',.43,.43,.99,pu,pv+.65,stool);}
       if((civic||panoramic)&&['Ресепшен','Зал приёма громадян','Приёмная'].includes(kind)){
  item('Стойка приёма',1.64,.72,1.08,U*.40,0,p=>{p(0,.42,.28,1.58,.84,.10,fabric);for(const a of [-.76,.76])p(a,.42,0,.10,.84,.66,timber);p(0,.875,0,1.64,.07,.72,timber);p(0,.98,.27,1.56,.14,.12,fabric);p(0,1.07,.24,1.64,.04,.24,timber);p(-.45,.93,-.08,.23,.04,.29,cream);p(.42,.965,-.09,.18,.11,.20,black);},[[panoramic?'Узнать об офисах':'Получить справку о городе',0,5,{mood:4}]],panoramic?'Стойка администратора бизнес-центра.':'Стойка для обращений граждан.');
- item('Скамья ожидания',1.45,.50,.86,U*.25,near-.32,p=>{p(0,.46,0,1.45,.10,.50,fabric);p(0,.68,-.20,1.45,.42,.10,fabric);for(const a of [-.61,.61])for(const c of [-.16,.16])p(a,.22,c,.065,.44,.065,steel);},[['Подождать приём',0,10,{energy:5}]]);
+ item('Скамья ожидания',1.45,.50,.86,panoramic?U-.45:U*.25,panoramic?-near*.50:near-.32,p=>{p(0,.46,0,1.45,.10,.50,fabric);p(0,.68,-.20,1.45,.42,.10,fabric);for(const a of [-.61,.61])for(const c of [-.16,.16])p(a,.22,c,.065,.44,.065,steel);},[['Подождать приём',0,10,{energy:5}]]);
  }else if(civic){item('Шкаф документов',1.1,.42,1.25,U*.25,near-.24,p=>{unit(p,1.1,.42,1.25);for(let i=0;i<3;i++)p(0,.23+i*.35,.225,.85,.024,.025,steel);});}
- if(panoramic)item('Шкаф документов',1.1,.42,.91,U*.25,near-.24,p=>unit(p,1.1,.42,.91,cream));else item('Стеллаж',1.2,.4,2.04,U*.25,near-.22,bookcase);item('Растение',.32,.32,.75,U*.86,near-.18,flower);
+ if(panoramic)item('Шкаф документов',1.1,.42,.91,kind==='Ресепшен'?U*.65:U*.25,kind==='Ресепшен'?-near+.24:near-.24,p=>unit(p,1.1,.34,.91,cream));else item('Стеллаж',1.2,.4,2.04,U*.25,near-.22,bookcase);item('Растение',.32,.32,.75,U*.86,near-.18,flower);
     }else if(['Магазин','Склад','Касса','Библиотека'].includes(kind)){
       item(typ==='library'?'Книжный стеллаж':'Товары',1.2,.4,2.04,U*.67,-near+.22,bookcase,typ==='library'?read:shop);
       item('Стеллаж',1.2,.4,2.04,U*.26,near-.22,bookcase);item('Стеллаж',1.2,.4,2.04,U*.78,near-.22,bookcase);
