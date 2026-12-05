@@ -72,3 +72,6 @@
 #modertonBoot .ml-intro.ml-intro-finish{opacity:0;transition:opacity .35s ease}
 #modertonBoot #mlIntroAudioStatus{margin-top:17px;color:#72989e;font-size:10px;letter-spacing:.12em;font-weight:500}
 @media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro.ml-intro-finish{transition:none}}
+
+#modertonBoot #mlLoadingAudioStatus{margin-top:12px;color:#9dc0bf;font-size:11px;line-height:1.5;letter-spacing:0}
+#modertonBoot #mlIntroAudioStatus{max-width:38ch;line-height:1.5;letter-spacing:.035em;color:#a7c4c5}

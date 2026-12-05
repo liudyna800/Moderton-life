@@ -4,48 +4,65 @@ const modules=[{"src":"./config/graphics.js","label":"Настройки гра�
 let phase=0,finished=false,failed=false;
 
 // Loading soundtrack is independent of the engine and never delays boot.
-function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
- let stopped=false,muted=false,pending=null,fadeTimer=0,serial=0,unavailable=false;
+function createBootSound(button,media){
+ let stopped=false,muted=false,attempt=0,pending=null,fadeTimer=0,unavailable=false,state='buffering';
  const targetVolume=1,fadeMs=2200;
- media.preload='auto';media.loop=true;media.autoplay=true;media.volume=targetVolume;
- function label(text,pressed){button.textContent=text;button.setAttribute('aria-pressed',String(pressed));}
- function stop(){serial++;pending=null;media.autoplay=false;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
- function play(){
+ const introStatus=document.getElementById('mlIntroAudioStatus'),loadingStatus=document.getElementById('mlLoadingAudioStatus');
+ media.preload='auto';media.loop=true;media.autoplay=false;media.muted=false;media.volume=targetVolume;
+ const messages={buffering:'Подготовка аудио…',ready:'Аудио готово · запуск…',playing:'Музыка воспроизводится',blocked:'Автозвук заблокирован браузером · коснитесь экрана',unavailable:'Не удалось воспроизвести MP3',muted:'Звук отключён',timeout:'Аудио не успело загрузиться',finished:'Музыка завершена'};
+ function report(next,extra=''){
+  if(stopped&&next!=='finished')return;
+  state=next;const text=messages[next]+(extra?' · '+extra:'');
+  introStatus.textContent=loadingStatus.textContent=text;
+  button.textContent=next==='playing'?'Звук: включён':next==='muted'?'Звук: выключен':'Включить звук';
+  button.setAttribute('aria-pressed',String(next==='playing'));
+ }
+ function stop(){attempt++;pending=null;media.autoplay=false;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
+ function play(force=false){
   if(stopped||muted||unavailable)return Promise.resolve('silent');
-  if(pending)return pending;
-  if(!media.paused&&media.readyState>=3){label('Звук: включён',true);return Promise.resolve('playing');}
-  const token=++serial;media.autoplay=true;media.volume=targetVolume;
+  if(pending&&!force)return pending;
+  if(!media.paused&&state==='playing')return Promise.resolve('playing');
+  const token=++attempt;media.muted=false;media.volume=targetVolume;
   let run;try{run=media.play();}catch(e){run=Promise.reject(e);}
-  pending=Promise.resolve(run).then(()=>{if(stopped||muted||token!==serial)return 'silent';label('Звук: включён',true);return 'playing';},error=>{if(stopped||muted||token!==serial)return 'silent';label('Включить звук',false);return error?.name==='NotAllowedError'?'blocked':'unavailable';}).finally(()=>{if(token===serial)pending=null;});
+  pending=Promise.resolve(run).then(()=>{
+   if(stopped||muted||token!==attempt)return 'silent';
+   if(!media.paused)report('playing');
+   return 'playing';
+  },error=>{
+   if(stopped||muted||token!==attempt)return 'silent';
+   const blocked=error?.name==='NotAllowedError';
+   report(blocked?'blocked':'unavailable',blocked?'':String(error?.name||'MediaError').slice(0,50));
+   return blocked?'blocked':'unavailable';
+  }).finally(()=>{if(token===attempt)pending=null;});
   return pending;
  }
- function retry(e){if(e?.target&&(e.target===button||button.contains?.(e.target)))return;if(!stopped&&!muted&&(media.paused||media.readyState<3))void play();}
- function visibility(){if(!document.hidden)retry();}
- function silence(){muted=true;stop();label('Звук: выключен',false);}
- function toggle(event){event.stopPropagation();if(stopped)return;if(!media.paused||pending&&!muted){silence();}else{muted=false;void play();}}
+ function gesture(e){if(e.target===button||button.contains?.(e.target))return;if(!stopped&&!muted&&state!=='playing')void play(true);}
+ function toggle(e){e.stopPropagation();if(stopped)return;if(state==='playing'){muted=true;stop();report('muted');}else{muted=false;void play(true);}}
+ function onPlaying(){if(!stopped&&!muted)report('playing');}
+ function onError(){unavailable=true;report('unavailable','MediaError '+(media.error?.code||'?'));}
+ function onReady(){if(state==='buffering'||state==='timeout')report('ready');}
  function fade(){
-  if(stopped)return;stopped=true;serial++;pending=null;button.disabled=true;button.removeEventListener('click',toggle);
-  document.removeEventListener('pointerup',retry,true);document.removeEventListener('keydown',retry,true);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('focus',visibility);
+  if(stopped)return;stopped=true;attempt++;pending=null;button.disabled=true;media.autoplay=false;
+  document.removeEventListener('click',gesture,true);document.removeEventListener('keydown',gesture,true);button.removeEventListener('click',toggle);
   if(media.paused){stop();return;}
   const initial=media.volume,started=performance.now();
   fadeTimer=setInterval(()=>{const t=Math.min(1,(performance.now()-started)/fadeMs);media.volume=Math.max(0,initial*(1-t));if(t>=1){clearInterval(fadeTimer);stop();}},35);
   setTimeout(()=>{clearInterval(fadeTimer);stop();},fadeMs+200);
  }
- media.addEventListener('error',()=>{unavailable=true;if(!stopped){label('Звук недоступен',false);button.disabled=true;}});
+ media.addEventListener('playing',onPlaying);media.addEventListener('error',onError);media.addEventListener('canplay',onReady);
  button.addEventListener('click',toggle);
- document.addEventListener('pointerup',retry,true);document.addEventListener('keydown',retry,true);document.addEventListener('visibilitychange',visibility);window.addEventListener('focus',visibility);
- label('Включить звук',false);
+ document.addEventListener('click',gesture,true);document.addEventListener('keydown',gesture,true);
+ report('buffering');
  function readyFirst(timeoutMs=8000){
   return new Promise(resolve=>{
    let done=false,timer;
-   const finish=state=>{if(done)return;done=true;clearTimeout(timer);for(const name of ['canplay','canplaythrough','playing','error'])media.removeEventListener(name,check);resolve(state);};
+   const finish=result=>{if(done)return;done=true;clearTimeout(timer);for(const name of ['canplay','canplaythrough','playing','error'])media.removeEventListener(name,check);if(result==='timeout'&&state==='buffering')report('timeout');resolve(result);};
    const check=()=>{if(media.error||unavailable){finish('unavailable');return;}if(media.readyState>=3)finish('ready');};
    for(const name of ['canplay','canplaythrough','playing','error'])media.addEventListener(name,check);
-   timer=setTimeout(()=>finish('timeout'),timeoutMs);
-   check();
+   timer=setTimeout(()=>finish('timeout'),timeoutMs);check();
   });
  }
- return {play,fade,readyFirst};
+ return {play,fade,readyFirst,state:()=>state};
 }
 const bootSound=createBootSound(document.getElementById('mlBootSound'),document.getElementById('mlBootAudio'));
 const intro=document.getElementById('mlBootIntro');
@@ -64,14 +81,13 @@ stage(0,'Запуск симуляции','Подключение компоне
 // Prioritize the actual media buffer before starting any game module.
 // Autoplay rejection must not be confused with a network/decoding failure.
 async function audioFirstBoot(){
- const audioStatus=document.getElementById('mlIntroAudioStatus');
  const minimumIntro=new Promise(resolve=>setTimeout(resolve,3000));
- const firstAttempt=bootSound.play();
+ void bootSound.play();
  const audioReady=await bootSound.readyFirst(8000);
  if(failed)return;
- audioStatus.textContent=audioReady==='ready'?'Музыка подготовлена':audioReady==='timeout'?'Продолжаем запуск…':'Музыка недоступна';
+ // Preserve real playback status, including autoplay denial.
  // Once enough media is buffered, retry immediately if allowed. No user action is required to boot.
- if(audioReady==='ready')void bootSound.play();
+ if(audioReady==='ready'&&bootSound.state()!=='blocked')void bootSound.play();
  await minimumIntro;
  if(failed)return;
  intro.classList.add('ml-intro-finish');
