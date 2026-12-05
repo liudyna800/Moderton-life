@@ -554,3 +554,122 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
 .city95tutorial summary{cursor:pointer;font-weight:700;min-height:30px;padding:6px 0;touch-action:pan-y}
 .city95tutorial ol{margin:4px 0 8px;padding-left:20px;font-size:12px;line-height:1.4}
 .city95tutorial li+li{margin-top:5px}
+
+/* Moderton OS 2 */
+.phoneDevice .modertonPhoneScreen {
+  --system-bg:#152125;
+  --system-panel:#223238;
+  --system-text:#ecf5f2;
+  --system-muted:#afc6c2;
+  --system-accent:#b5ebcf;
+  position:relative;
+  isolation:isolate;
+  background:var(--system-bg);
+  color:var(--system-text);
+}
+.modertonPhoneScreen[data-theme="light"] {
+  --system-bg:#eaf3ee;
+  --system-panel:#d9eae1;
+  --system-text:#172e28;
+  --system-muted:#405a51;
+  --system-accent:#aaddbd;
+}
+.modertonPhoneScreen::after {
+  content:"";
+  position:absolute;
+  z-index:4;
+  inset:0;
+  pointer-events:none;
+  background:rgba(0,0,0,var(--screen-dim,0));
+}
+.modertonPhoneScreen .phoneTopBar {
+  display:flex;
+  flex:none;
+  background:var(--system-bg);
+  color:var(--system-text);
+  padding:0 10px;
+}
+#panel .modertonPhoneScreen .phoneTopBar button {
+  margin:0;
+  border:0;
+  box-shadow:none;
+  color:inherit;
+  background:transparent;
+  min-height:33px;
+  height:33px;
+  padding:0 8px;
+}
+#panel .modertonPhoneScreen .phoneStatus {flex:1;touch-action:none}
+#panel .modertonPhoneScreen .phoneStatus span:first-child {letter-spacing:.025em}
+#panel .modertonPhoneScreen #cityClose {font-size:20px;min-width:34px}
+.modertonPhoneScreen .phoneBody {background:var(--system-bg);color:var(--system-text)}
+.modertonPhoneScreen .phoneBody p {color:var(--system-muted)}
+.modertonPhoneScreen .phoneNav {background:var(--system-bg);border-top:1px solid #778e8736}
+#panel .modertonPhoneScreen .phoneNav button {color:var(--system-text);font-size:20px}
+.modertonPhoneScreen .phoneHome i {background:var(--system-text);width:43px;height:3px}
+.modertonPhoneScreen .phoneWallpaper,
+.modertonPhoneScreen .phoneLock {
+  background:
+   radial-gradient(ellipse 125% 58% at 94% 97%,#275970 0%,#275970 34%,transparent 35%),
+   radial-gradient(ellipse 135% 72% at 8% 87%,#28665e 0%,#28665e 49%,transparent 50%),
+   linear-gradient(145deg,#1c3848,#142930 63%,#142323);
+  padding:clamp(10px,3dvh,24px) 12px 10px;
+  color:#f0faf5;
+}
+.modertonPhoneScreen .phoneLock {padding-top:clamp(14px,8dvh,62px);gap:6px}
+.modertonPhoneScreen .phoneLockDate {font-size:12px;letter-spacing:.02em;color:#d0e6e1}
+.modertonPhoneScreen .phoneLockTime {font-size:clamp(42px,13dvh,81px);letter-spacing:-.08em;line-height:1}
+.modertonPhoneScreen .phoneLockTime span {color:#a4dcc6}
+#panel .modertonPhoneScreen .phoneUnlock {background:#c3edda;color:#17372d}
+.modertonPhoneScreen .phoneWidget {border-radius:20px;background:#11272ba8;padding:12px 14px;gap:5px}
+.modertonPhoneScreen .phoneWidget strong {font-size:clamp(27px,7dvh,47px);font-weight:570}
+.modertonPhoneScreen .phoneHomeGrid {grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 5px;padding:10px 0 16px}
+.modertonPhoneScreen .phoneDock {margin-top:auto;border-radius:21px;background:#102941c9;padding:11px 4px;gap:3px}
+.modertonPhoneScreen .phoneAppIcon {border-radius:50%;background:var(--appcolor)}
+#panel .modertonPhoneScreen .phoneSearch {
+ display:flex;align-items:center;gap:8px;margin:0;width:100%;min-height:37px;
+ padding:4px 11px;border-radius:22px;background:#d7ece5;color:#233c35;border:0;font-size:12px;
+}
+.modertonPhoneScreen .phoneSearch span:last-child {margin-left:auto}
+.modertonPhoneScreen .phoneAppDrawer input {
+ width:100%;min-height:39px;border-radius:18px;border:1px solid #829c94;
+ background:var(--system-panel);color:var(--system-text);padding:5px 12px;margin-bottom:14px;font:inherit;
+}
+.modertonPhoneScreen .phoneAppDrawer .phoneGrid {grid-template-columns:repeat(4,minmax(0,1fr));row-gap:13px}
+#panel .modertonPhoneScreen .phoneAppDrawer .phoneApp,
+#panel .modertonPhoneScreen .phoneRecentList .phoneApp {color:var(--system-text)}
+#panel .modertonPhoneScreen .phoneApp[hidden] {display:none}
+.modertonPhoneScreen .phoneAppDrawer .phoneAppIcon {width:35px;height:35px}
+.modertonPhoneScreen .phoneAppDrawer .phoneAppIcon svg {width:21px;height:21px}
+.modertonPhoneScreen .phoneShade {padding:13px 11px}
+.modertonPhoneScreen .phoneShade header {display:grid;gap:3px;margin:0 2px 12px}
+.modertonPhoneScreen .phoneShade header strong {font-size:27px;line-height:1}
+.modertonPhoneScreen .phoneShade header span {font-size:11px;color:var(--system-muted)}
+.modertonPhoneScreen .phoneTiles {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#panel .modertonPhoneScreen .phoneTile {
+ display:flex;align-items:center;gap:6px;margin:0;min-height:47px;padding:5px 8px;width:100%;
+ text-align:left;background:var(--system-panel);color:var(--system-text);border:0;border-radius:17px;font-size:11px;
+}
+#panel .modertonPhoneScreen .phoneTile[aria-pressed=true] {background:var(--system-accent);color:#17372d}
+.modertonPhoneScreen .phoneTile b {font-size:18px}
+.modertonPhoneScreen .phoneBrightness {
+ display:grid;gap:3px;margin:8px 0;padding:6px 10px;border-radius:12px;background:var(--system-panel);color:var(--system-text);font-size:11px;
+}
+.modertonPhoneScreen .phoneBrightness input {width:100%;accent-color:#63b795;touch-action:pan-x}
+.modertonPhoneScreen .phoneRecentList {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding-block:8px}
+.modertonPhoneScreen .phoneSettingsList,.modertonPhoneScreen .phoneNotices {display:grid;gap:5px}
+#panel .modertonPhoneScreen .phoneSettingsList button,
+#panel .modertonPhoneScreen .phoneNotices button {
+ display:flex;justify-content:space-between;gap:5px;margin:0;min-height:42px;padding:7px 9px;text-align:left;
+ border:0;border-radius:9px;background:var(--system-panel);color:var(--system-text);
+}
+#panel .modertonPhoneScreen .phoneNotices button {display:grid;justify-content:start}
+.modertonPhoneScreen .phoneNotices span {color:var(--system-muted);font-size:11px;overflow-wrap:anywhere}
+.modertonPhoneScreen[data-theme="light"] .city95row {background:var(--system-panel);color:var(--system-text)}
+.modertonPhoneScreen[data-theme="light"] .city95row small {color:var(--system-muted)}
+@media(max-height:470px) and (orientation:landscape){
+ .modertonPhoneScreen .phoneHomeGrid {grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 5px;padding-block:7px}
+ .modertonPhoneScreen .phoneWallpaper {padding:9px 10px}
+ .modertonPhoneScreen .phoneWidget {padding:6px 10px;margin-bottom:6px}
+ .modertonPhoneScreen .phoneShade {padding:8px}
+}
