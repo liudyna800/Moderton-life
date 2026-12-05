@@ -43,25 +43,30 @@ function dialogueFacts(n,question,baseline,other=null){
  try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,person:{name:n.name,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
 }
 // Generate each conversational turn in sequence, using the actual previous utterance.
+function quietChurch(n){const b=buildingAt(n);return Boolean(b?.church&&['concert','prayer','service'].includes(churchPeriod(minutes)));}
+function ambientAnswerValid(line,previous,expectsQuestion){if(typeof line!=='string'||!line.trim())return false;const norm=s=>s.toLowerCase().replace(/[^а-яёa-z0-9]/gi,'');if(previous&&norm(line)===norm(previous))return false;if(expectsQuestion&&!line.trim().endsWith('?'))return false;if(/(?:потом|после|скоро|позже|дальше|а затем|а там|может быть|может,)[^.!?]{0,100}(?:пойду|зайду|схожу|отправлюсь|прогуляюсь|поеду|загляну|куплю|посещу|вернусь|побегу|буду работать)/i.test(line))return false;return true;}
 function prepareAmbientLine(c){
- if(c.aiPending||c.aiTurns>=5||c.index>=c.lines.length)return;
+ if(c.aiPending||c.aiTurns>=5||c.index>=c.lines.length||quietChurch(c.a)||quietChurch(c.b))return;
  const info=npcDialogueAI.info();
  if(!info.ambient||info.provider==='off'||!info.hasKey||dist(c.a,player)>14||buildingAt(c.a)!==buildingAt(player)||c.a.floor!==player.floor)return;
  const index=c.index,[n,baseline]=c.lines[index],other=n===c.a?c.b:c.a;
- const previous=c.lastLine||'Начни естественный разговор о текущих делах. Тема: '+c.topic;
- const result=npcDialogueAI.reply(dialogueFacts(n,previous,baseline,other),true);
- if(result.cached)c.lines[index]=[n,result.cached];
+ const isQuestion=index%2===0;
+ const previous=c.lastLine||'';
+ const question=isQuestion?'Задай '+other.name+' естественный вопрос по теме разговора: '+c.topic+'.'+(previous?' Отреагируй на его ответ: '+previous:''):previous;
+ const facts=dialogueFacts(n,question,baseline,other);facts.dialogueTurn={kind:'npc',role:isQuestion?'question':'answer',speaker:n.name,recipient:other.name,lastSpeaker:c.lastSpeaker?.name||null,lastUtterance:previous,topic:c.topic};
+ const result=npcDialogueAI.reply(facts,true);
+ if(ambientAnswerValid(result.cached,previous,isQuestion))c.lines[index]=[n,result.cached];
  if(!result.pending)return;
  const pending=c.aiPending={index,deadline:performance.now()+36000,done:false};
- c.aiTurns++;result.pending.then(line=>{if(conversations.has(c)&&c.index===index&&c.aiPending===pending&&line)c.lines[index]=[n,line];pending.done=true;});
+ c.aiTurns++;result.pending.then(line=>{if(conversations.has(c)&&c.index===index&&c.aiPending===pending&&ambientAnswerValid(line,previous,isQuestion))c.lines[index]=[n,line];pending.done=true;});
 }
-function speak(n,text,seconds=4){if(!text)return;
+function speak(n,text,seconds=4,recipient=null){if(!text)return;const interlocutor=recipient||(activeTalk?.n===n?player:null);if(!interlocutor||interlocutor===n)return; if(interlocutor!==player&&(!n.conversation||!conversations.has(n.conversation)||!(n.conversation.a===interlocutor||n.conversation.b===interlocutor)))return;
  if(/(?:я |скоро |потом )?(?:пойду|зайду|отправлюсь) (?:в магазин|за покупками|за продуктами)/i.test(text)&&n.task?.mode!=='shop')text='Надо будет купить продукты, когда появится время.';
  if(/пойдём|пойдем|зайдём|зайдем|давай,|посмотрим на спортивную/i.test(text))text='Здесь приятно пообщаться.';
  if(/скоро (?:приготовлю|поем|сделаю перерыв)|сделаю это после завтрака|сделаю копию|сделаю паузу/i.test(text))text='Нужно найти для этого время.';
 const expression=/(?:^|\s)рад(?:[ао])?(?:[\s,.!?]|$)|отличн|спасибо|здорово|класс|приятно|доброе утро/i.test(text)?1:
  /устал|груст|жалко|боюсь|плохо|тревож|опозда/i.test(text)?-1:/[!?]/.test(text)?2:0;
- n.speech={text,expression,since:speechClock,until:speechClock+seconds};speechLog.push({id:++speechSerial,n,text,time:speechClock,x:n.x,z:n.z,f:n.floor,b:buildingAt(n)});if(speechLog.length>100)speechLog.shift();speechAudit.lines++;cityAudio?.say(n,text);return text;}
+ n.speech={text,expression,recipient:interlocutor===player?'Вы':interlocutor.name,since:speechClock,until:speechClock+seconds};speechLog.push({id:++speechSerial,n,text,recipient:n.speech.recipient,time:speechClock,x:n.x,z:n.z,f:n.floor,b:buildingAt(n)});if(speechLog.length>100)speechLog.shift();speechAudit.lines++;cityAudio?.say(n,text);return text;}
 function speechContext(n,other){const b=buildingAt(n);if(b){if(b.type==='home'||b.type==='residence'){if(other&&n.household===other.household)return 'family';const room=roomForPoint(b.floors[n.floor||0],n);return room&&room.apartment?'home':'neighbors';}if(b.type==='work')return n.seated||other?.seated?'colleagues':'work';if(b.type==='cafe')return 'food';if(b.type==='shop')return 'shop';if(b.type==='library')return 'library';if(b.type==='gym')return 'sport';}if(parkAt(n))return 'parkFriends';return 'street';}
 function topicFor(a,b){
  const main=speechContext(a,b),opts=[main,main,main],modes=[a.task?.mode,b.task?.mode];
@@ -82,7 +87,7 @@ function endConversation(c){if(!conversations.delete(c))return;for(const n of [c
 const pedestrianAudit={blockedChats:0,chatInterrupts:0,detours:0,stationMoves:0,escapeMoves:0,holdReleased:0,habitCancelled:0};
 function streetPeers(n,r=2.0){return nearbyActors(n.x,n.z,0,r).filter(o=>o!==n&&!o.liftRide&&!buildingAt(o)&&dist(n,o)<r);}
 function streetChatRisk(n){if(buildingAt(n))return false;if(onRoad(n.x,n.z)||crosswalkAt(n.x,n.z,1.25)||n.path[0]?.kind||n.streetGesture||n.streetYieldUntil>speechClock)return true;const near=streetPeers(n,1.85);return near.length>=3||near.some(o=>o.stuck>1.1||o.gridlock>2);}
-function canTalk(n){return !n.stairActive&&!streetChatRisk(n)&&!n.conversation&&activeTalk?.n!==n&&!n.liftRide&&!n.lying&&!n.gateCooldown?.left&&!n.greetCooldown&&n.chat<=0&&!onRoad(n.x,n.z)&&!doors.some(d=>d.f===n.floor&&dist(d,n)<1.10);}
+function canTalk(n){return !quietChurch(n)&&!n.stairActive&&!streetChatRisk(n)&&!n.conversation&&activeTalk?.n!==n&&!n.liftRide&&!n.lying&&!n.gateCooldown?.left&&!n.greetCooldown&&n.chat<=0&&!onRoad(n.x,n.z)&&!doors.some(d=>d.f===n.floor&&dist(d,n)<1.10);}
 function actualPlan(n){return n.task?.brainReason?smartPlanText(n):taskExplanation(n);}
 function realDialogue(a,b,topic){const L=b.life,plan=actualPlan(b),mem=L.memory.length?L.memory[L.memory.length-1].text+'.':plan,pantry=groceryCount(b),items=L.shoppingList.map(id=>groceryCatalog.find(g=>g.id===id)?.name).filter(Boolean).join(', ');const wellbeing=b.energy<40?'Сегодня устал.':b.food<45?'Нужно перекусить.':b.social<40?'Хочется пообщаться.':L.mood<45?'День выдался непростой.':'В целом всё в порядке.';let variants;
  if(topic==='shop'||['shop','selectgoods'].includes(b.task?.mode)){variants=[['Что сегодня покупаешь?',items?'В списке: '+items+'.':plan],['Есть что-нибудь в холодильнике?',pantry?'Дома осталось '+pantry+' порций продуктов.':'Запасы закончились.'],['Уже выбрал продукты?',items?'Да, выбрал: '+items+'.':b.lastPurchase?'Последняя покупка: '+b.lastPurchase+'.':plan],['Как дела с покупками?',plan]];}
@@ -112,13 +117,14 @@ for(const [alias,source] of Object.entries(everydayAliases))
  dialogueTopics[alias]=(dialogueTopics[alias]||[]).concat(dialogueTopics[source].slice(-500));
 
 function niceShift(t){return Math.max(0,Math.floor(t%1440));}
-function startConversation(a,b,walking=false){if(a===b||a.conversation||b.conversation)return null;if(streetChatRisk(a)||streetChatRisk(b)){pedestrianAudit.blockedChats++;return null;}const topic=topicFor(a,b),pair=realDialogue(a,b,topic);let other=realDialogue(b,a,topic);for(let i=0;i<3&&other[0]===pair[0];i++)other=realDialogue(b,a,topic);const key=pairKey(a,b),familiar=(acquaintance.get(key)||0)>0;const greet=familiar?'О, снова встретились!':speechPick(greetings);let lines=walking?[[a,pair[0]],[b,pair[1]]]:[[a,greet],[b,speechPick(replyGreetings)],[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]],[a,speechPick(farewells)]];if(a.seated||b.seated)lines=[[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]]];if(a.task?.host===b.id||b.task?.host===a.id){
- const guest=a.task?.host===b.id?a:b,host=guest===a?b:a;
- if(guest.seated&&host.seated)lines=[[guest,'Хорошо, что нашлось место рядом. Как у тебя день?'],[host,host.life.mood<55?'Устал немного. Приятно посидеть вместе.':'Хорошо! Тут как раз можно спокойно поговорить.'],[guest,pair[0]],[host,pair[1]]];
-}const c={a,b,lines,index:0,next:speechClock,walking,topic,previousMeetings:acquaintance.get(key)||0,aiTurns:0,aiPending:null,aiAttempted:-1,lastLine:null};a.conversation=b.conversation=c;conversations.add(c);speechAudit.started++;speechAudit.topics[topic]=(speechAudit.topics[topic]||0)+1;if(!walking){if(!a.seated)a.angle=Math.atan2(b.x-a.x,b.z-a.z);if(!b.seated)b.angle=Math.atan2(a.x-b.x,a.z-b.z);}return c;}
-function socialUpdate(dt){speechClock+=dt;updateCitizenTalk();noticePlayer();for(const c of [...conversations]){const {a,b}=c;if(streetChatRisk(a)||streetChatRisk(b)){endConversation(c);pedestrianAudit.chatInterrupts++;continue;}if(a.floor!==b.floor||dist(a,b)>(c.walking?3.2:2.8)||a.liftRide||b.liftRide||a.lying||b.lying||!speechClear(a,b)||onRoad(a.x,a.z)||onRoad(b.x,b.z)){endConversation(c);continue;}if(speechClock<c.next)continue;if(c.index>=c.lines.length){endConversation(c);continue;}if(c.aiAttempted!==c.index){c.aiAttempted=c.index;prepareAmbientLine(c);}
+function startConversation(a,b,walking=false){if(a===b||a.id===b.id||a.conversation||b.conversation||quietChurch(a)||quietChurch(b))return null;if(streetChatRisk(a)||streetChatRisk(b)){pedestrianAudit.blockedChats++;return null;}const topic=topicFor(a,b),pair=realDialogue(a,b,topic);let other=realDialogue(b,a,topic);for(let i=0;i<3&&other[0]===pair[0];i++)other=realDialogue(b,a,topic);const key=pairKey(a,b);
+ // Alternating turns: one resident asks, the other answers, then the first asks a follow-up.
+ const lines=walking?[[a,pair[0]],[b,pair[1]]]:[[a,pair[0]],[b,pair[1]],[a,'А как у тебя с остальными делами?'],[b,b.energy<40?'Усталость немного мешает, но справляюсь.':b.food<45?'Надо будет перекусить.':'Пока всё нормально, спасибо, что спросил.']];
+ if(!walking&&Math.random()<.5){lines.push([a,'Увидимся ещё сегодня?'],[b,'Если встретимся, с удовольствием поговорим.']);}
+ const c={a,b,lines,index:0,next:speechClock,walking,topic,previousMeetings:acquaintance.get(key)||0,aiTurns:0,aiPending:null,aiAttempted:-1,lastLine:null,lastSpeaker:null};a.conversation=b.conversation=c;conversations.add(c);speechAudit.started++;speechAudit.topics[topic]=(speechAudit.topics[topic]||0)+1;if(!walking){if(!a.seated)a.angle=Math.atan2(b.x-a.x,b.z-a.z);if(!b.seated)b.angle=Math.atan2(a.x-b.x,a.z-b.z);}return c;}
+function socialUpdate(dt){speechClock+=dt;updateCitizenTalk();noticePlayer();for(const c of [...conversations]){const {a,b}=c;if(streetChatRisk(a)||streetChatRisk(b)){endConversation(c);pedestrianAudit.chatInterrupts++;continue;}if(quietChurch(a)||quietChurch(b)||a.floor!==b.floor||dist(a,b)>(c.walking?3.2:2.8)||a.liftRide||b.liftRide||a.lying||b.lying||!speechClear(a,b)||onRoad(a.x,a.z)||onRoad(b.x,b.z)){endConversation(c);continue;}if(speechClock<c.next)continue;if(c.index>=c.lines.length){endConversation(c);continue;}if(c.aiAttempted!==c.index){c.aiAttempted=c.index;prepareAmbientLine(c);}
  if(c.aiPending&&!c.aiPending.done&&performance.now()<c.aiPending.deadline)continue;c.aiPending=null;
- const [n,line]=c.lines[c.index++],other=n===a?b:a;const hold=clamp(1.7+line.length*.048,2.2,5.5);const spoken=speak(n,line,hold)||line;c.lastLine=spoken;
+ const [n,line]=c.lines[c.index++],other=n===a?b:a;const hold=clamp(1.7+line.length*.048,2.2,5.5);const spoken=speak(n,line,hold,other);if(!spoken){endConversation(c);continue;}c.lastLine=spoken;c.lastSpeaker=n;
  // Keep both participants' shared thread, including local fallback turns.
  if(npcDialogueAI.info().ambient||c.aiTurns>0)npcDialogueAI.remember(n.id,other.id,n.id,spoken,lifeNow());c.next=speechClock+hold;}
  if(speechClock-lastSocialTick<.32)return;lastSocialTick=speechClock;

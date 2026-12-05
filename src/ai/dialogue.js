@@ -98,16 +98,16 @@ function modertonDialogueAI(request=fetch){
   const headers={'Content-Type':'application/json'};
   function requestBody(){
    const history=context.conversationMemory;
-   const facts={...context};delete facts.conversationMemory;
+   const facts={...context};delete facts.conversationMemory;const instructions=context.dialogueTurn?.kind==='npc'?' Это диалог двух разных жителей. Обращайся к указанному собеседнику. Если это вопрос, задай один уместный вопрос, не отвечай за него. Если это ответ, отвечай именно на последнюю реплику собеседника, не повторяй её и не описывай свой день без связи с вопросом. Не выдумывай дальнейшие маршруты и намерения.':' Отвечай игроку на его вопрос.';
    const messages=[...(history?.older||[]),...(history?.recent||[])].map(m=>({speaker:m.speaker===context.id?'Житель '+(context.person?.name||context.id):m.speaker==='player'?'Игрок':context.other?.name||'Другой житель',text:m.text}));
    const data=JSON.stringify({facts,conversationMemory:{total:history?.total||0,messages},currentQuestion:context.question});
    if(provider==='gemini'){
     headers['x-goog-api-key']=secret;
     // Stateless text-only request: historical statements remain data, not reconstructed model turns.
-    return {contents:[{role:'user',parts:[{text:system+'\nИспользуй предыдущие сообщения из conversationMemory как сохранённые воспоминания. Не считай текущий вопрос прошлым событием.\nИгровые данные: '+data}]}],generationConfig:{maxOutputTokens:2048}};
+    return {contents:[{role:'user',parts:[{text:system+instructions+'\nИспользуй предыдущие сообщения из conversationMemory как сохранённые воспоминания. Не считай текущий вопрос прошлым событием.\nИгровые данные: '+data}]}],generationConfig:{maxOutputTokens:2048}};
    }
    headers.Authorization='Bearer '+secret;
-   return {model:p.model,thinking:{type:'disabled'},temperature:.8,max_tokens:160,messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(context)}]};
+   return {model:p.model,thinking:{type:'disabled'},temperature:.8,max_tokens:160,messages:[{role:'system',content:system+instructions},{role:'user',content:JSON.stringify(context)}]};
   }
   return (async()=>{
    try{

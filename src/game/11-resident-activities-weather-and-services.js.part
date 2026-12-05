@@ -135,7 +135,7 @@ function noticePlayer(){
   !(n.speech?.until>speechClock)&&!['work','sleep'].includes(n.task?.mode)&&canTalk(n)&&speechClear(n,player));
  eligible.sort((a,b)=>Number(Boolean(b.encounter))-Number(Boolean(a.encounter))||dist(a,player)-dist(b,player));
  const n=eligible[0];if(!n)return;
- speak(n,greetingFor(n),3.8);n.waveUntil=speechClock+1.65;n.greetCooldown=12;
+ speak(n,greetingFor(n),3.8,player);n.waveUntil=speechClock+1.65;n.greetCooldown=12;
  inGreetingRange.add(n);nextHello=speechClock+(n.encounter?10:32);
 }
 function gazeAt(n,p,dt){
