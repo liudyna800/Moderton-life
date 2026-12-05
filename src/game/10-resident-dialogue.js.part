@@ -9,31 +9,48 @@ function recordDialogueActivity(n){
  const line='Занятие: '+n.task.state+' · '+(buildingAt(n)?.name||parkAt(n)?.name||'улица');
  if(!n.life.memory.slice(-4).some(event=>event.text===line&&lifeNow()-event.at<75))recordLife(n,line);
 }
+function citizenGender(n){return feminineFirstNames.has(String(n.name||'').split(' ')[0])?'женщина':'мужчина';}
+function citizenIdentity(n){
+ const h=n.household,work=n.work?.building,brain=n.brain,room=buildingAt(n)?.floors[n.floor||0]?.rooms.find(r=>Math.abs(n.x-r.x)<r.w&&Math.abs(n.z-r.z)<r.d);
+ return {id:n.id,name:n.name,gender:citizenGender(n),job:n.job,character:n.life?.p?.name||n.personality,
+  home:h?{building:h.b.name,apartment:h.number,floor:h.f+1}:null,
+  work:work?{building:work.name,floor:(n.workFloor||0)+1,role:n.workAction,shift:n.shiftEnd>n.shiftStart?fmtNpcTime(n.shiftStart)+'–'+fmtNpcTime(n.shiftEnd):'свободный график',daysWorked:n.daysWorked||0}:null,
+  current:{building:buildingAt(n)?.name||parkAt(n)?.name||'улица',floor:(n.floor||0)+1,room:room?.name||null,state:n.state,task:n.task?.state||null,plan:h?actualPlan(n):n.state},
+  needs:{mood:Math.round(n.life?.mood||0),energy:Math.round(n.energy||0),food:Math.round(n.food||0),hygiene:Math.round(n.hygiene||0),social:Math.round(n.social||0)},
+  finances:{currency:'UAH (игровые гривны)',cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0),bank:'ПриватБанк',paymentSystem:n.id%2?'MasterCard':'Visa',cardType:'виртуальная игровая дебетовая карта'},
+  groceries:Object.entries(n.groceries||{}).filter(([k,v])=>v>0).map(([k,v])=>({name:groceryCatalog.find(g=>g.id===k)?.name||k,count:v})),
+  recentEvents:(n.life?.memory||[]).slice(-24).map(e=>({day:Math.floor(e.at/1440),time:fmtNpcTime(Math.floor(e.at%1440)),event:e.text.slice(0,110)})),
+  doneToday:brain?.day===day?Object.keys(brain.done).filter(k=>brain.done[k]).slice(0,18):[],
+  lastTalk:n.encounter??null};
+}
+function dialogueCityFacts(n){
+ const venues=buildings.filter(b=>b.type!=='home'&&b.type!=='residence').map(b=>({name:b.name,type:b.type,open:b.business?publicHours(b):null,hours:b.business?businessHours(b):null,floors:b.levels}));
+ const homesNear=buildings.filter(b=>b.type==='home'||b.type==='residence').sort((a,b)=>dist(a,n)-dist(b,n)).slice(0,6).map(b=>b.name);
+ return {name:'Модертон',day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
+  parks:parks.map(p=>p.name||'Городской парк'),bank:{name:'ПриватБанк',services:['счёт','наличные','банкоматы','карты Visa и MasterCard','игровые кредиты и ипотека для игрока']},
+  restaurant:{name:mcdonalds.name,menu:citizenMenu.map(x=>({name:x.name,price:x.price}))},
+  shops:{groceryPrices:groceryCatalog.map(g=>({name:g.name,price:g.price})),multimarket:auroraMarket?.name||'Аврора'},
+  facts:'Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
+}
 function dialogueFacts(n,question,baseline,other=null){
  const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
- const memory=(n.life?.memory||[]).slice(-12).map(event=>({
-  day:Math.floor(event.at/1440),time:fmtNpcTime(event.at%1440),event:event.text.slice(0,110)
- }));
- const brain=n.brain;
- return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),mode:n.task?.mode||n.state,place:here,
-  stamp:n.life?.memory?.at(-1)?.at??0,question,baseline,
-  person:{name:n.name,job:n.job,character:n.life?.p?.name||n.personality,home:n.household?{
-   building:n.household.b.name,apartment:n.household.number,floor:n.household.f+1}:null},
-  mood:n.life?.mood>=65?'хорошее':n.life?.mood>=40?'спокойное':'усталость',
-  energy:n.energy>=45?'достаточно сил':'устал',food:n.food>=45?'сыт':'голоден',
-  plan:n.household?actualPlan(n):n.state,task:n.task?.state||n.state,
-  schedule:n.shiftEnd>n.shiftStart?fmtNpcTime(n.shiftStart)+'–'+fmtNpcTime(n.shiftEnd):null,
-  recent:memory,doneToday:brain?.day===day?Object.keys(brain.done).filter(k=>brain.done[k]).slice(0,12):[],
-  lastTalk:n.encounter??null,other:other?{name:other.name,job:other.job,met:acquaintance.get(pairKey(n,other))||0}:null};
+ const contacts=npcs.filter(m=>m!==n&&(m.household===n.household||acquaintance.has(pairKey(n,m)))).map(m=>({name:m.name,gender:citizenGender(m),job:m.job,relation:m.household===n.household?'сосед по квартире':'знакомый',meetings:acquaintance.get(pairKey(n,m))||0})).sort((a,b)=>b.meetings-a.meetings).slice(0,20);
+ return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),mode:n.task?.mode||n.state,place:here,stamp:n.life?.memory?.at(-1)?.at??0,question,baseline,
+  person:citizenIdentity(n),city:dialogueCityFacts(n),contacts,other:other?{id:other.id,name:other.name,gender:citizenGender(other),job:other.job,activity:other.task?.state||other.state,meetings:acquaintance.get(pairKey(n,other))||0}:{name:'Игрок'},
+  conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};
 }
-function prepareAmbientLine(c,pair){
+// Generate each conversational turn in sequence, using the actual previous utterance.
+function prepareAmbientLine(c){
+ if(c.aiPending||c.aiTurns>=5||c.index>=c.lines.length)return;
  const info=npcDialogueAI.info();
- if(!info.ambient||info.provider==='off'||dist(c.a,player)>10||!speechClear(c.a,player))return;
- const index=c.lines.findIndex(([n,line],i)=>i>0&&n===c.b&&line===pair[1]&&c.lines[i-1][1]===pair[0]);
- if(index<0)return;
- const [n,baseline]=c.lines[index],result=npcDialogueAI.reply(dialogueFacts(n,pair[0],baseline,c.a),true);
- const use=line=>{if(line&&c.index<=index&&conversations.has(c))c.lines[index]=[n,line];};
- use(result.cached);result.pending?.then(use);
+ if(!info.ambient||info.provider==='off'||!info.hasKey||dist(c.a,player)>14||buildingAt(c.a)!==buildingAt(player)||c.a.floor!==player.floor)return;
+ const index=c.index,[n,baseline]=c.lines[index],other=n===c.a?c.b:c.a;
+ const previous=c.lastLine||'Начни естественный разговор о текущих делах. Тема: '+c.topic;
+ const result=npcDialogueAI.reply(dialogueFacts(n,previous,baseline,other),true);
+ if(result.cached)c.lines[index]=[n,result.cached];
+ if(!result.pending)return;
+ const pending=c.aiPending={index,deadline:performance.now()+7100,done:false};
+ c.aiTurns++;result.pending.then(line=>{if(conversations.has(c)&&c.index===index&&c.aiPending===pending&&line)c.lines[index]=[n,line];pending.done=true;});
 }
 function speak(n,text,seconds=4){if(!text)return;
  if(/(?:я |скоро |потом )?(?:пойду|зайду|отправлюсь) (?:в магазин|за покупками|за продуктами)/i.test(text)&&n.task?.mode!=='shop')text='Надо будет купить продукты, когда появится время.';
@@ -41,7 +58,7 @@ function speak(n,text,seconds=4){if(!text)return;
  if(/скоро (?:приготовлю|поем|сделаю перерыв)|сделаю это после завтрака|сделаю копию|сделаю паузу/i.test(text))text='Нужно найти для этого время.';
 const expression=/(?:^|\s)рад(?:[ао])?(?:[\s,.!?]|$)|отличн|спасибо|здорово|класс|приятно|доброе утро/i.test(text)?1:
  /устал|груст|жалко|боюсь|плохо|тревож|опозда/i.test(text)?-1:/[!?]/.test(text)?2:0;
- n.speech={text,expression,since:speechClock,until:speechClock+seconds};speechLog.push({id:++speechSerial,n,text,time:speechClock,x:n.x,z:n.z,f:n.floor,b:buildingAt(n)});if(speechLog.length>100)speechLog.shift();speechAudit.lines++;cityAudio?.say(n,text);}
+ n.speech={text,expression,since:speechClock,until:speechClock+seconds};speechLog.push({id:++speechSerial,n,text,time:speechClock,x:n.x,z:n.z,f:n.floor,b:buildingAt(n)});if(speechLog.length>100)speechLog.shift();speechAudit.lines++;cityAudio?.say(n,text);return text;}
 function speechContext(n,other){const b=buildingAt(n);if(b){if(b.type==='home'||b.type==='residence'){if(other&&n.household===other.household)return 'family';const room=roomForPoint(b.floors[n.floor||0],n);return room&&room.apartment?'home':'neighbors';}if(b.type==='work')return n.seated||other?.seated?'colleagues':'work';if(b.type==='cafe')return 'food';if(b.type==='shop')return 'shop';if(b.type==='library')return 'library';if(b.type==='gym')return 'sport';}if(parkAt(n))return 'parkFriends';return 'street';}
 function topicFor(a,b){
  const main=speechContext(a,b),opts=[main,main,main],modes=[a.task?.mode,b.task?.mode];
@@ -95,8 +112,12 @@ function niceShift(t){return Math.max(0,Math.floor(t%1440));}
 function startConversation(a,b,walking=false){if(a===b||a.conversation||b.conversation)return null;if(streetChatRisk(a)||streetChatRisk(b)){pedestrianAudit.blockedChats++;return null;}const topic=topicFor(a,b),pair=realDialogue(a,b,topic);let other=realDialogue(b,a,topic);for(let i=0;i<3&&other[0]===pair[0];i++)other=realDialogue(b,a,topic);const key=pairKey(a,b),familiar=(acquaintance.get(key)||0)>0;const greet=familiar?'О, снова встретились!':speechPick(greetings);let lines=walking?[[a,pair[0]],[b,pair[1]]]:[[a,greet],[b,speechPick(replyGreetings)],[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]],[a,speechPick(farewells)]];if(a.seated||b.seated)lines=[[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]]];if(a.task?.host===b.id||b.task?.host===a.id){
  const guest=a.task?.host===b.id?a:b,host=guest===a?b:a;
  if(guest.seated&&host.seated)lines=[[guest,'Хорошо, что нашлось место рядом. Как у тебя день?'],[host,host.life.mood<55?'Устал немного. Приятно посидеть вместе.':'Хорошо! Тут как раз можно спокойно поговорить.'],[guest,pair[0]],[host,pair[1]]];
-}const c={a,b,lines,index:0,next:speechClock,walking,topic,previousMeetings:acquaintance.get(key)||0};a.conversation=b.conversation=c;conversations.add(c);speechAudit.started++;speechAudit.topics[topic]=(speechAudit.topics[topic]||0)+1;prepareAmbientLine(c,pair);if(!walking){if(!a.seated)a.angle=Math.atan2(b.x-a.x,b.z-a.z);if(!b.seated)b.angle=Math.atan2(a.x-b.x,a.z-b.z);}return c;}
-function socialUpdate(dt){speechClock+=dt;updateCitizenTalk();noticePlayer();for(const c of [...conversations]){const {a,b}=c;if(streetChatRisk(a)||streetChatRisk(b)){endConversation(c);pedestrianAudit.chatInterrupts++;continue;}if(a.floor!==b.floor||dist(a,b)>(c.walking?3.2:2.8)||a.liftRide||b.liftRide||a.lying||b.lying||!speechClear(a,b)||onRoad(a.x,a.z)||onRoad(b.x,b.z)){endConversation(c);continue;}if(speechClock<c.next)continue;if(c.index>=c.lines.length){endConversation(c);continue;}const [n,line]=c.lines[c.index++];const hold=clamp(1.7+line.length*.048,2.2,5.5);speak(n,line,hold);c.next=speechClock+hold;}
+}const c={a,b,lines,index:0,next:speechClock,walking,topic,previousMeetings:acquaintance.get(key)||0,aiTurns:0,aiPending:null,aiAttempted:-1,lastLine:null};a.conversation=b.conversation=c;conversations.add(c);speechAudit.started++;speechAudit.topics[topic]=(speechAudit.topics[topic]||0)+1;if(!walking){if(!a.seated)a.angle=Math.atan2(b.x-a.x,b.z-a.z);if(!b.seated)b.angle=Math.atan2(a.x-b.x,a.z-b.z);}return c;}
+function socialUpdate(dt){speechClock+=dt;updateCitizenTalk();noticePlayer();for(const c of [...conversations]){const {a,b}=c;if(streetChatRisk(a)||streetChatRisk(b)){endConversation(c);pedestrianAudit.chatInterrupts++;continue;}if(a.floor!==b.floor||dist(a,b)>(c.walking?3.2:2.8)||a.liftRide||b.liftRide||a.lying||b.lying||!speechClear(a,b)||onRoad(a.x,a.z)||onRoad(b.x,b.z)){endConversation(c);continue;}if(speechClock<c.next)continue;if(c.index>=c.lines.length){endConversation(c);continue;}if(c.aiAttempted!==c.index){c.aiAttempted=c.index;prepareAmbientLine(c);}
+ if(c.aiPending&&!c.aiPending.done&&performance.now()<c.aiPending.deadline)continue;c.aiPending=null;
+ const [n,line]=c.lines[c.index++],other=n===a?b:a;const hold=clamp(1.7+line.length*.048,2.2,5.5);const spoken=speak(n,line,hold)||line;c.lastLine=spoken;
+ // Keep both participants' shared thread, including local fallback turns.
+ if(npcDialogueAI.info().ambient||c.aiTurns>0)npcDialogueAI.remember(n.id,other.id,n.id,spoken,lifeNow());c.next=speechClock+hold;}
  if(speechClock-lastSocialTick<.32)return;lastSocialTick=speechClock;
  // Budgeted local search. At work or home, conversation runs alongside activities; walking exchanges never block routes.
  const candidates=[];for(let j=0;j<16;j++){const n=npcs[(socialCursor+j)%npcs.length];if(n)candidates.push(n);}socialCursor=(socialCursor+16)%npcs.length;for(const n of nearbyActors(player.x,player.z,player.floor||0,8).slice(0,12))if(!candidates.includes(n))candidates.push(n);
