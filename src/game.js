@@ -347,6 +347,7 @@ function building(x,z,w,d,h,typ,name,front=1){
       if(items.some(p=>Math.abs(p.u-o.u)<(p.w+o.w)/2+.085&&Math.abs(p.v-o.v)<(p.d+o.d)/2+.085))return false;
       return navigable([...items,o]);
     }
+    const importedFurniture={'Кровать':'bedDouble','Шкаф':'bookcaseClosed','Комод':'cabinetBedDrawer','Тумбочка':'cabinetBedDrawer','Диван':'loungeSofa','Обеденный стол':'table','Стул':'chairCushion','Кресло':'chairCushion','Журнальный стол':'tableCoffee','Холодильник':'kitchenFridge','Кухонная плита':'kitchenStoveElectric','Кухонная мойка':'kitchenSink','Ванна / душ':'bathtub','Унитаз':'toilet','Раковина':'bathroomSink','Полотенца':'bathroomCabinetDrawer','Растение':'pottedPlant'};
     function item(label,ww,dd,hh,preferU,preferV,model,actions=null,description='',rot=0){
       const fixed=wallOnly.has(label),cs=[];
       function push(u,v,k,mount){const W=k%2?dd:ww,Dep=k%2?ww:dd;
@@ -395,7 +396,23 @@ function building(x,z,w,d,h,typ,name,front=1){
       }
       const angle=o.rot*Math.PI/2,co=Math.cos(angle),sn=Math.sin(angle);
       function p(a,hy,c,w1,h1,d1,color,glow=0){let du=a*co-c*sn,dv=a*sn+c*co;q(wx(o.u+du),hy+.044,wz(o.v+dv),o.rot%2?d1:w1,h1,o.rot%2?w1:d1,color,false,glow,'detail');}
-      if(residential&&apartmentModels[label])apartmentModels[label](p);else model(p);
+      const imported= residential&&typeof modertonFurnitureMeshes!=='undefined'&&modertonFurnitureMeshes[importedFurniture[label]];
+      if(imported){
+       const {v:verts,n:normals,f:faces,c:colors,s:span}=imported;
+       const centerX=x+wx(o.u),centerZ=z+wz(o.v);
+       for(let k=0;k<faces.length;k+=9){
+        // Mirroring the local room axis reverses winding on the left side.
+        for(const offset of (side<0?[0,6,3]:[0,3,6])){
+         const q=k+offset,vi=faces[q]*3,ni=faces[q+1]*3,ci=faces[q+2]*3;
+         const a=verts[vi]*ww,hy=verts[vi+1]*hh,c=verts[vi+2]*dd;
+         const nx=normals[ni]*span[0]/ww,ny=normals[ni+1]*span[1]/hh,nz=normals[ni+2]*span[2]/dd;
+         const len=Math.hypot(nx,ny,nz)||1;
+         mesh.push(centerX+side*(a*co-c*sn),y+.044+hy,centerZ+a*sn+c*co,
+          side*(nx*co-nz*sn)/len,ny/len,(nx*sn+nz*co)/len,
+          colors[ci],colors[ci+1],colors[ci+2],0);
+        }
+       }
+      }else if(residential&&apartmentModels[label])apartmentModels[label](p);else model(p);
       const solid={x:x+wx(o.u),z:z+wz(o.v),w:o.w/2,d:o.d/2};solids.push(solid);
       (room.furniture||(room.furniture=[])).push({name:label,...solid,fx:side*o.fu,fz:o.fv,yaw:Math.atan2(side*o.fu,o.fv),width:ww,depth:dd});
       if(label==='Кресло'&&o.linkedTo==='Рабочий стол'){const sx=solid.x,sz=solid.z,dx=x+wx(o.deskU)-sx,dz=z+wz(o.deskV)-sz,L=Math.hypot(dx,dz)||1;level.workstations.push({id:`${b.id}:${f}:${level.workstations.length}`,x:sx,z:sz,fx:dx/L,fz:dz/L,yaw:Math.atan2(dx,dz),deskX:sx+dx,deskZ:sz+dz,room,chair:solid,approaches:[]});}shapes.push({...solid,color:`rgb(${timber.map(v=>Math.round(v*255)).join(',')})`,kind:'furniture'});
