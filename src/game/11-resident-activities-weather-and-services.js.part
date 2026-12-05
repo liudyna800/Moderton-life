@@ -162,11 +162,23 @@ function passingGlance(n,p){
  p.nextGlance=p.glance.until+2.7+n.id%9*.53;
  return {eye:angleTo(target),head:0};
 }
+function phoneAttention(n){
+ const g=n.idleGesture;
+ if(g?.kind!=='phone')return n.seated&&n.task?.mode==='phone'?1:0;
+ if(g.puttingAway)return 0;
+ const weight=gestureWeight(g,.46,.38);
+ if(!g.walking)return weight;
+ // A moving resident reads in short bursts and looks up between them.
+ const scan=(g.t+(n.id%5)*.16)%2.65;
+ const reading=clamp(scan/.28,0,1)*clamp((1.94-scan)/.42,0,1);
+ return weight*reading;
+}
 function gazeAt(n,p,dt){
  if(p.lying){p.gaze=p.eyeX=p.eyeY=0;p.glance=null;return;}
  let target=activeTalk?.n===n||n.waveUntil>speechClock?player:null;
  if(!target&&n.conversation)target=n.conversation.a===n?n.conversation.b:n.conversation.a;
- const phone=n.idleGesture?.kind==='phone'||n.seated&&n.task?.mode==='phone';
+ const phone=phoneAttention(n);
+ p.phoneTilt=(p.phoneTilt||0)+(phone-(p.phoneTilt||0))*(1-Math.exp(-dt*9));
  let head=0,eye=0,eyeY=0;
  if(target){
   const dx=target.x-(p.rx??n.x),dz=target.z-(p.rz??n.z);
@@ -174,8 +186,9 @@ function gazeAt(n,p,dt){
    const turn=Math.atan2(dx,dz)-p.heading;
    eye=Math.atan2(Math.sin(turn),Math.cos(turn));head=eye*.82;
   }
- }else if(phone||n.streetGesture){
-  eyeY=-1;
+ }else if(phone>.15||n.streetGesture){
+  eyeY=n.streetGesture?-1:-phone;
+  if(phone>.15)eye=.085*Math.sin(speechClock*2.3+n.id);
  }else if(n.trafficWait>0){
   const scan=n.trafficWait%4;
   head=scan<1.35?-.47:scan<2?0:scan<3.35?.47:0;eye=head*1.3;
@@ -222,9 +235,17 @@ function cityArms(n,p,side,shoulder,elbow,wrist,kind){
  if(kind==='phone'){
   const g=n.idleGesture?.kind==='phone'?n.idleGesture:null;
   const f=g?gestureWeight(g,.48,.50):1;
-  const scroll=right?.023*Math.sin((g?.t??t)*6)*Math.max(0,Math.sin((g?.t??t)*2.2)):0;
-  const e=[side*.22,base-.23,.14],hand=[side*(right?.035:.087),base-.17+scroll,right?.32:.28];
-  for(let k=0;k<3;k++){elbow[k]+=(e[k]-elbow[k])*f;wrist[k]+=(hand[k]-wrist[k])*f;}
+  if(g?.walking){
+   if(side===g.side){
+    const tap=.012*Math.sin(g.t*8)*phoneAttention(n);
+    const lift=.055*phoneAttention(n);
+    reachCitizenHand(shoulder,elbow,wrist,[side*.115,base-.245+lift+tap,.31],side,f);
+   }
+  }else{
+   const scroll=right?.023*Math.sin((g?.t??t)*6)*Math.max(0,Math.sin((g?.t??t)*2.2)):0;
+   const e=[side*.22,base-.23,.14],hand=[side*(right?.035:.087),base-.17+scroll,right?.32:.28];
+   for(let k=0;k<3;k++){elbow[k]+=(e[k]-elbow[k])*f;wrist[k]+=(hand[k]-wrist[k])*f;}
+  }
  }
  if(kind==='drink'&&right){const sip=(Math.sin(t*1.5)+1)/2;pose(.24,-.16+.09*sip,.13,.075,-.20+.39*sip,.24-.12*sip);}
  if(kind==='stretch'){const lift=(Math.sin(t*1.7)+1)/2;pose(.38+.07*(1-lift),-.10+.27*lift,.03,.53-.16*lift,-.27+.66*lift,.06);}
@@ -272,7 +293,7 @@ function cityArms(n,p,side,shoulder,elbow,wrist,kind){
 }
 function cityPoseKind(n,p){
  if(p.lying||n.streetGesture)return '';
- if(n.idleGesture?.kind==='phone'&&p.sit>.05)return 'phone';
+ if(n.idleGesture?.kind==='phone'&&(n.idleGesture.walking||p.sit>.05))return 'phone';
  if(n.socialGesture?.until>speechClock&&p.walk<.35&&!n.seated)return n.socialGesture.kind;
  if(activeTalk?.n===n)return n.speech?.until>speechClock?'chat':'';
  if((n.life.returnHome||n.mcdPending?.collected||n.car&&n.collected&&!n.ate)&&n.path.length)return 'carry';
@@ -294,11 +315,13 @@ const streetProps=[];
 function handProp(n,p,side,wrist,kind){
  if(dist(player,n)>15)return;
  const right=side===1;
- if(!(kind==='read'&&!right||kind==='phone'&&!right||kind==='drink'&&right||kind==='carry'&&right))return;
+ const lookingAtPhone=n.idleGesture?.kind==='phone'?n.idleGesture:null;
+ const phoneHand=lookingAtPhone?.walking?lookingAtPhone.side:-1;
+ if(!(kind==='read'&&!right||kind==='phone'&&side===phoneHand||kind==='drink'&&right||kind==='carry'&&right))return;
  const a=p.heading,c=Math.cos(a),s=Math.sin(a),w=n.appearance.build,h=n.appearance.height;
  const x=p.rx+w*(wrist[0]*c+wrist[2]*s),z=p.rz+w*(-wrist[0]*s+wrist[2]*c),y=p.ground+h*wrist[1];
  const piece=(u,v,k,dx,dy,dz,color)=>box(x+c*u+s*v,y+k,z-s*u+c*v,dx,dy,dz,rgb(color),0,streetProps,-a);
- if(kind==='phone'&&(!n.idleGesture||gestureWeight(n.idleGesture,.48,.50)>.45)){piece(0,0,.035,.086,.125,.019,'303b40');piece(0,-.012,.039,.066,.094,.006,'92c0cb');}
+ if(kind==='phone'&&(!lookingAtPhone||gestureWeight(lookingAtPhone,.48,.50)>.36)){piece(0,0,.035,.086,.125,.019,'303b40');piece(0,-.012,.039,.066,.094,.006,'92c0cb');}
  if(kind==='read'){piece(.09,.025,.016,.27,.035,.17,'884f3c');piece(.09,.026,.039,.254,.012,.16,'eedfba');piece(.09,.026,.048,.009,.007,.15,'867958');}
  if(kind==='drink'){piece(0,0,.065,.077,.13,.077,'f1d6ac');piece(0,0,.134,.086,.012,.086,'724d40');}
  if(kind==='carry'){piece(0,0,-.21,.24,.25,.14,n.mcdPending?.collected||n.car&&n.collected?'d5b47b':'b88a54');for(const u of [-.048,.048])piece(u,0,-.042,.014,.09,.022,'795638');piece(0,0,.002,.11,.012,.022,'795638');}

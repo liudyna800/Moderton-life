@@ -2,8 +2,8 @@ function renderSpeech(m){const b=buildingAt(player),f=player.floor||0;const near
 function streetActionMesh(planes){const out=[];
  for(const n of npcs){
   const a=n.streetGesture;
-  if(a?.kind!=='spit'||a.t<.87||a.t>=1.1||dist(n,player)>12)continue;
-  const t=clamp((a.t-.87)/.23,0,1),end=a.mark,H=n.appearance.height;
+  if(a?.kind!=='spit'||a.t<1.07||a.t>=1.38||dist(n,player)>12)continue;
+  const t=clamp((a.t-1.07)/.31,0,1),end=a.mark,H=n.appearance.height;
   const x=n.x+(end.x-n.x)*(.08+.92*t),z=n.z+(end.z-n.z)*(.08+.92*t);
   const y=groundHeight(end.x,end.z)+(actorGround(n)+1.51*H-groundHeight(end.x,end.z))*(1-t*t);
   box(x,y,z,.014,.018,.014,rgb('98a099'),0,out);

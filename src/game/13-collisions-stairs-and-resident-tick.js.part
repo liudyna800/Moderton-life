@@ -190,11 +190,14 @@ function finishTask(n,dt){if(!n.task||dist(n,n.task.point)>.24||n.floor!==n.task
  n.angle=task.point.service>=4?(task.point.service===4?-Math.PI/2:Math.PI/2):0;n.state=task.point.service>=4?'Пользуется банкоматом':'Обслуживается в банке';if(n.activity>=3&&!task.served){task.served=true;n.npcBank=n.npcBank||0;let amount=0;if(n.npcBank>=50&&(n.wallet<150||n.food<38&&n.wallet<240)){amount=Math.min(n.npcBank,100);n.npcBank-=amount;n.wallet+=amount;venueAudit.withdrawals++;recordLife(n,'Снял ₴'+amount+' в ПриватБанке');speak(n,'Снял деньги со счёта.',3);}else if(n.wallet>=240){amount=Math.min(150,Math.floor(n.wallet-150));n.wallet-=amount;n.npcBank+=amount;venueAudit.deposits++;recordLife(n,'Пополнение счёта: ₴'+amount);speak(n,'Пополнил банковский счёт.',3);}else{venueAudit.consultations++;recordLife(n,'Посетил ПриватБанк');}n.nextBank=lifeNow()+420+n.id%240;venueAudit.bankVisits++;}return;}
  if(n.task.mode==='unpack'&&n.activity>=3&&!n.task.auroraUnpacked){n.task.auroraUnpacked=true;const B=brainOf(n);const snack=auroraGoods.find(g=>g.food&&(B.items[g.name]||0)>0&&n.food<85);if(snack){B.items[snack.name]--;n.food=clamp(n.food+snack.food,0,100);recordLife(n,'Использовал покупку из Авроры: '+snack.name);}}if(n.task.shelter){n.state='Пережидает дождь под навесом';n.energy=clamp(n.energy+dt*.22,0,100);if(weather.rain<.12)n.task.duration=n.activity;return;}if(n.task.mode==='trash'&&n.activity>=1.65&&!n.task.binDone){n.task.binDone=true;n.waste=Math.max(0,(n.waste||0)-1);streetAnimationAudit.trash++;}if(n.task.mode==='spit'&&n.activity>=1.05&&!n.task.spitDone){n.task.spitDone=true;const p=n.task.point.mark;if(p)addStreetMark(p.x,p.z);streetAnimationAudit.spit++;}const extra=extraActivities[n.task.mode];if(extra){n.state=n.idleGesture?.kind==='phone'?'Смотрит в телефон':n.task.mode==='trash'&&n.task.binDone?'Выбрасывает мусор в урну':n.task.mode==='spit'&&n.task.spitDone?'Отошёл после плевка':extra[0];for(const [i,k] of ['food','energy','social','hygiene'].entries())n[k]=clamp(n[k]+dt*(k==='food'&&extra[i+3]>0&&!n.task.mealPaid?0:extra[i+3]),0,100);return;}switch(n.task.mode){case 'sleep':n.state=n.lying?'Спит в кровати':'Отдыхает в спальне';n.energy=clamp(n.energy+dt*.85,0,100);break;case 'wash':n.state='Умывается дома';n.hygiene=clamp(n.hygiene+dt*1.1,0,100);break;case 'eat':if(n.task.id==='lunch'&&!n.task.mealChecked&&n.activity>=1){n.task.mealChecked=true;if(n.wallet>=65){n.wallet-=65;n.task.mealPaid=true;n.food=clamp(n.food+38,0,100);lifeAudit.meals++;}}n.state=n.task.mealPaid?'Готовит и ест дома':'Проверяет запасы еды';if(n.task.mealPaid)n.food=clamp(n.food+dt*.22,0,100);break;case 'work':n.state=n.seated?(n.work.building.civic?n.workAction:'Работает за компьютером'):(minutes+n.offset)%1440<n.shiftStart?'Готовится к рабочей смене':n.workAction;n.food=clamp(n.food-dt*.035,0,100);n.energy=clamp(n.energy-dt*.025,0,100);n.social=clamp(n.social+dt*.025,0,100);if((minutes+n.offset)%1440>=n.shiftStart&&n.activity>18&&n.lastPaid!==day){n.wallet+=280+n.id%5*30;n.lastPaid=day;n.daysWorked++;citizenAudit.shifts++;}break;case 'tidy':n.state='Занимается домашними делами';n.hygiene=clamp(n.hygiene+dt*.07,0,100);break;case 'dress':n.state='Собирается и переодевается';break;case 'shop':n.state=n.task.purchased?'Забирает покупки':'Выбирает продукты';if(n.activity>=3&&!n.task.purchaseAttempted){n.task.purchaseAttempted=true;n.task.purchased=npcBuy(n,n.task.b);if(n.task.purchased){groceryAudit.fulfilled++;n.shoppingIntent=null;}else{groceryAudit.postponed++;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.shoppingList=[];n.life.nextShop=lifeNow()+45;speak(n,'Покупку пока отложу.',3);}}break;case 'park':n.state='Отдыхает в парке';n.social=clamp(n.social+dt*.55,0,100);n.energy=clamp(n.energy+dt*.12,0,100);break;default:n.state=n.seated?'Отдыхает на диване':'Отдыхает дома';n.energy=clamp(n.energy+dt*.35,0,100);n.social=clamp(n.social+dt*.07,0,100);}}
 const publicAudit={recovered:0,habitStarts:0,habitEnds:0};
-const streetGestures={laces:{duration:3.95,state:'Завязывает шнурки'},spit:{duration:1.9,state:'Сплёвывает на асфальт'}};
-const smallGestures={hair:1.65,nose:1.35,phone:9};
-function spitTarget(n){
+const streetGestures={
+ laces:{duration:4.65,state:'Завязывает шнурки'},
+ spit:{duration:2.25,state:'Сплёвывает на асфальт'}
+};
+const smallGestures={hair:1.65,nose:1.35,collar:1.65,yawn:2.25,phone:9};
+function spitTarget(n,facing=n.angle){
  for(const offset of [0,.65,-.65,1.25,-1.25,1.85,-1.85,2.5,-2.5,Math.PI]){
-  const yaw=n.angle+offset;
+  const yaw=facing+offset;
   for(const reach of [.68,.97,1.24,1.48]){
    const mark={x:n.x+Math.sin(yaw)*reach,z:n.z+Math.cos(yaw)*reach};
    if(onRoad(mark.x,mark.z)&&!crosswalkAt(mark.x,mark.z,1.15)&&!buildingAt(mark)&&
@@ -205,54 +208,104 @@ function spitTarget(n){
 }
 function canPauseForStreetHabit(n){
  return !(n.floor||buildingAt(n)||onRoad(n.x,n.z)||n.liftRide||n.stairActive||n.seated||
-  n.conversation||activeTalk?.n===n||n.path[0]?.kind||n.path[0]?.crowdDetour||n.streetYieldUntil>speechClock||
-  crosswalkAt(n.x,n.z,1.4)||doors.some(d=>d.entry&&dist(d,n)<2.7));
+  n.conversation||activeTalk?.n===n||n.life.returnHome||n.mcdPending?.collected||n.path[0]?.kind||n.path[0]?.crowdDetour||n.streetYieldUntil>speechClock||
+  crosswalkAt(n.x,n.z,1.1)||doors.some(d=>d.entry&&dist(d,n)<2));
+}
+function openLaceSpot(n,yaw){
+ const ahead={x:n.x+Math.sin(yaw)*.57,z:n.z+Math.cos(yaw)*.57};
+ return !onRoad(ahead.x,ahead.z)&&!buildingAt(ahead)&&!blocked(ahead.x,ahead.z,n);
+}
+function beginStreetHabit(n,kind,yaw){
+ if(!canPauseForStreetHabit(n)||!freeOfActors(n,n.x,n.z,0,1.12))return false;
+ const mark=kind==='spit'?spitTarget(n,yaw):null;
+ if(kind==='spit'&&!mark||kind==='laces'&&!openLaceSpot(n,yaw))return false;
+ n.angle=mark?.yaw??yaw;
+ n.streetGesture={kind,t:0,mark:mark?.mark,done:false};
+ n.nextHabit=speechClock+44+n.id%27;
+ n.state=streetGestures[kind].state;n.walkVelocity=0;
+ publicAudit.habitStarts++;
+ return true;
+}
+function streetHabitSpot(n,kind){
+ const first=n.path[0],heading=Math.atan2(first.x-n.x,first.z-n.z),people=crowdPeers(n,n.x,n.z,0,4.6);
+ // Take a short step out of the flow. Both legs of the small diversion have to be walkable.
+ for(const radius of (kind==='spit'?[.85,1.45,2.1,2.8,3.35]:[.72,1.08,1.48])){
+  for(const off of [1.06,-1.06,1.55,-1.55,.62,-.62,2.18,-2.18]){
+   const yaw=heading+off,q={x:n.x+Math.sin(yaw)*radius,z:n.z+Math.cos(yaw)*radius};
+   if(!cityBounds(q.x,q.z)||onRoad(q.x,q.z)||buildingAt(q)||crosswalkAt(q.x,q.z,1.25)||
+      doors.some(d=>d.entry&&dist(d,q)<2)||blocked(q.x,q.z,n)||!freeOfActors(n,q.x,q.z,0,1.12))continue;
+   const facing=kind==='spit'?spitTarget({...q,angle:yaw,id:n.id}):openLaceSpot(q,heading);
+   if(!facing||!crowdWalkable(n,q,null,people)||reconnectCrowdRoute(n,q,null)===null)continue;
+   return {...q,streetDetour:true,habitStop:kind,habitYaw:facing.yaw??heading};
+  }
+ }
+ return null;
 }
 function streetHabit(n,dt){
  const a=n.streetGesture;
  if(a){
-  if(!canPauseForStreetHabit(n)||!freeOfActors(n,n.x,n.z,0,1.45)){
+  if(!canPauseForStreetHabit(n)||!freeOfActors(n,n.x,n.z,0,.78)){
    n.streetGesture=null;pedestrianAudit.habitCancelled++;return false;
   }
   a.t+=dt;
-  if(a.kind==='spit'&&a.t>=1.10&&!a.done){
+  if(a.kind==='spit'&&a.t>=1.38&&!a.done){
    a.done=true;addStreetMark(a.mark.x,a.mark.z);streetAnimationAudit.spit++;
   }
-  if(a.t>=streetGestures[a.kind].duration){n.streetGesture=null;publicAudit.habitEnds++;return false;}
+  if(a.t>=streetGestures[a.kind].duration){
+   n.streetGesture=null;publicAudit.habitEnds++;return false;
+  }
   n.state=streetGestures[a.kind].state;n.walkVelocity=0;return true;
  }
- if(n.id%4!==0||!n.path.length||n.idleGesture||speechClock<(n.nextHabit||0)||!canPauseForStreetHabit(n))return false;
- n.nextHabit=speechClock+18+n.id%11;
- if(!freeOfActors(n,n.x,n.z,0,2.1))return false;
- const triesSpit=(Math.floor(n.id/4)+Math.floor(speechClock/60))%3!==2;
- const mark=triesSpit?spitTarget(n):null;
- const kind=mark?'spit':'laces';
- const ahead={x:n.x+Math.sin(n.angle)*.58,z:n.z+Math.cos(n.angle)*.58};
- if(kind==='laces'&&(onRoad(ahead.x,ahead.z)||buildingAt(ahead)||blocked(ahead.x,ahead.z,n)))return false;
- if(mark)n.angle=mark.yaw;
- n.streetGesture={kind,t:0,mark:mark?.mark,done:false};
- n.nextHabit=speechClock+72+n.id%55;
- n.state=streetGestures[kind].state;n.walkVelocity=0;publicAudit.habitStarts++;
+ if(!n.path.length||n.path[0].streetDetour||n.idleGesture||speechClock<(n.nextHabit||0)||!canPauseForStreetHabit(n))return false;
+ n.nextHabit=speechClock+8+n.id%8;
+ if(!freeOfActors(n,n.x,n.z,0,1.0))return false;
+ const wantsSpit=(n.id+Math.floor(speechClock/26))%3!==1;
+ const kind=wantsSpit?'spit':'laces';
+ const point=streetHabitSpot(n,kind);
+ if(point){n.path.unshift(point);return false;}
+ if(wantsSpit&&beginStreetHabit(n,'spit',n.angle))return true;
+ return beginStreetHabit(n,'laces',n.angle);
+}
+function canWalkWithPhone(n){
+ const next=n.path[0];
+ if(!next||next.kind||next.streetDetour||next.crowdDetour||n.floor||n.seated||n.trafficWait||
+    n.life.returnHome||n.mcdPending?.collected||buildingAt(n)||onRoad(n.x,n.z)||
+    crosswalkAt(n.x,n.z,1.55)||onRoad(next.x,next.z))return false;
+ const distance=dist(n,next);
+ for(const lead of [.55,1.10,1.65]){
+  if(lead>=distance)break;
+  const t=lead/distance;
+  if(onRoad(n.x+(next.x-n.x)*t,n.z+(next.z-n.z)*t))return false;
+ }
  return true;
 }
 function citizenFidget(n,dt){
  const a=n.idleGesture;
  const interrupted=n.lying||n.liftRide||n.stairWalk||n.stairActive||n.streetGesture||
   n.crossingExit||n.conversation||activeTalk?.n===n||n.waveUntil>speechClock||n.socialGesture?.until>speechClock;
- const canPhone=n.seated?.relax&&n.arrived&&!n.path.length&&
-  ['bench','buswait','rest','quiet'].includes(n.task?.mode);
+ const canPhone=n.seated?.relax&&n.arrived&&!n.path.length&&['bench','buswait','rest','quiet'].includes(n.task?.mode);
  if(a){
   a.t+=dt;
-  if(interrupted||a.kind==='phone'&&!canPhone||a.t>=a.duration)n.idleGesture=null;
+  if(a.kind==='phone'&&a.walking&&(interrupted||!canWalkWithPhone(n))){
+   a.puttingAway=true;a.duration=Math.min(a.duration,a.t+.28);
+  }
+  if(a.t>=a.duration||interrupted&&!a.puttingAway||a.kind==='phone'&&!a.walking&&!canPhone)n.idleGesture=null;
   return;
  }
+ if(interrupted)return;
  const phoneDue=canPhone&&n.id%4!==1&&n.phoneTask!==n.task&&n.activity>2+n.id%6;
- if(interrupted||!phoneDue&&speechClock<(n.nextFidget??2+n.id%31))return;
+ const walkPhoneDue=!canPhone&&speechClock>=(n.nextWalkPhone??4+n.id%17);
+ if(walkPhoneDue)n.nextWalkPhone=speechClock+8+n.id%5;
+ const walking=walkPhoneDue&&canWalkWithPhone(n);
+ if(!phoneDue&&!walking&&speechClock<(n.nextFidget??2+n.id%31))return;
  n.nextFidget=speechClock+12+(n.id*7+Math.floor(speechClock))%26;
  if(!phoneDue&&!n.path.length&&!n.seated||!n.floor&&onRoad(n.x,n.z))return;
- const kind=phoneDue?'phone':(n.id+Math.floor(speechClock/7))%2?'nose':'hair';
+ const choice=(n.id+Math.floor(speechClock/7))%4;
+ const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair'][choice];
  if(phoneDue)n.phoneTask=n.task;
- n.idleGesture={kind,t:0,duration:smallGestures[kind]+(kind==='phone'?n.id%8:0),side:n.id%3===0?-1:1};
+ if(walking)n.nextWalkPhone=speechClock+27+n.id%23;
+ const leftHand=n.id%3===0||n.life.returnHome||n.mcdPending?.collected;
+ n.idleGesture={kind,t:0,duration:smallGestures[kind]+(kind==='phone'?n.id%8:0),side:leftHand?-1:1,walking};
 }
 let citizenCursor=0,planCredit=2;let businessTick=0;
 function setBusinessPhase(b,phase,actor=null){const h=b.business;if(h.phase===phase)return false;const was=h.lights;h.phase=phase;h.lights=phase!=='closed';if(phase==='open'||phase==='staff'){if(phase==='staff'||!was){businessAudit.opened++;businessAudit[actor?'staffOpened':'automaticOpened']++;if(actor){h.lastEmployee=actor;speak(actor,'Открываю «'+b.name+'», включаю свет.',4);}}}if(phase==='closed'){businessAudit.closed++;businessAudit[actor?'staffClosed':'automaticClosed']++;if(actor){speak(actor,'Свет выключен, здание закрыто до '+fmtNpcTime(h.open)+'.',4);}for(const d of b.floors[0].doors.filter(d=>d.entry)){d.target=0;d.hold=0;}h.closingKeeper=null;h.lastEmployee=null;}return was!==h.lights;}
@@ -306,10 +359,10 @@ if(holdCitizenForTalk(n)||waitForCrowdPass(n)){n.walkVelocity=0;continue;}if(n.f
  if(n.task?.mode==='bench'&&n.arrived&&weather.rain>.28)n.task.duration=n.activity;n.think-=dt;if(!n.path.length&&n.yielding){n.yielding=false;n.think=.65+(n.id%7)*.15;}if(!n.path.length&&n.task&&!n.arrived&&n.floor===n.task.f&&dist(n,n.task.point)<=.24){finishTask(n,dt);continue;}if(!n.path.length&&n.think<=0&&planningBudget>0&&!(n.arrived&&n.task&&Number.isFinite(n.task.duration)&&n.activity<n.task.duration&&n.energy>=18&&n.hygiene>=24&&n.food>=26)){planningBudget--;planCredit=Math.max(0,planCredit-1);stabilityAudit.planningTicks++;choose(n);n.think=Math.max(n.think,2.5+(n.id%23)*.14);}const p=n.path[0];if(!p){n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.crowdWaitAge=0;finishTask(n,dt);if(n.arrived){n.gridlock=0;if(n.activity>=n.task?.duration)n.think=Math.min(n.think,.12);}continue;}if(n.seated){n.seated=null;updateCrowdCell(n);n.standWait=.72;}if(n.standWait>0){n.standWait-=dt;continue;}let dx=p.x-n.x,dz=p.z-n.z,l=Math.hypot(dx,dz);
  const destination=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.streetDetour&&!p.parkingDetour;
  const arrivalRadius=destination?.19:.065;
- if(l<arrivalRadius){if(p.kind==='gateStart'){if(!gateAcquire(n,p)){n.gateWait=(n.gateWait||0)+dt;n.state='Ожидает очереди у входа';gateAudit.waiting++;if(n.gateWait>4&&gateOwners.get(p.gate)!==n)resolveCrowdJam(n,p);if(n.gateWait>22)retreatGate(n,p.gate);continue;}}if(p.kind==='gateEnd'){releaseGates(n);n.gateWait=0;gateAudit[p.direction==='in'?'entered':'exited']++;}if(p.kind==='stairs'){const st=p.b.stair,end=stairLanding(p.b,p.to,true);if((player.stairActive&&buildingAt(player)===p.b)||npcs.some(o=>o!==n&&o.stairWalk?.b===p.b)||!freeOfActors(n,end.x,end.z,p.to,.55)){n.state='Ожидает свободную лестницу';n.stairWait=(n.stairWait||0)+dt;if(n.stairWait>32){n.stairWait=0;n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%5*.3;}continue;}n.stairWait=0;n.path.shift();n.stairWalk=p;n.stairActive=true;n.x=p.x;n.z=p.z;continue;}n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);continue;}if(p.kind==='lift'){n.liftRide={...p,left:1.8+Math.abs(p.to-n.floor)*.65};updateCrowdCell(n);n.state='Едет в лифте · этаж '+(p.to+1);}continue;}const heading=Math.atan2(dx,dz);if(openPathDoors(n,p)){n.walkVelocity=0;n.state='Открывает дверь';n.gridlock=(n.gridlock||0)+dt;if(n.gridlock>8){const gate=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);if(gate)retreatGate(n,gate.gate);else recoverCitizen(n);}continue;}const turn=Number.isFinite(n.crowdHeading)?Math.abs(Math.atan2(Math.sin(heading-n.crowdHeading),Math.cos(heading-n.crowdHeading))):0;const pace=(weather.rain>.15&&!buildingAt(n)&&!underCanopy(n.x,n.z)?1+.22*weather.rain:1)*(1+.065*Math.sin(speechClock*1.25+n.id*.71))*(1-.16*Math.min(1,turn/1.3));const nextWaypoint=n.path[1],approachingStop=!!p.kind||!nextWaypoint||!!nextWaypoint.kind||p.yieldPocket;const desired=Math.min(n.speed*pace,approachingStop?Math.max(.24,Math.sqrt(2.6*Math.max(0,l-.05))):n.speed*pace);n.walkVelocity=(n.walkVelocity||0)+(desired-(n.walkVelocity||0))*(1-Math.exp(-dt*5));const step=Math.min(l,dt*n.walkVelocity),next={x:n.x+dx/l*step,z:n.z+dz/l*step};if(steerAroundParking(n,step,p))continue;if(trafficNear(n,next)){n.walkVelocity=0;n.state=trafficNearNode(next)?'Ожидает зелёный свет':'Пропускает машины';citizenAudit.trafficWaits++;n.trafficWait=(n.trafficWait||0)+dt;n.stuck=n.gridlock=0;if(!trafficNearNode(next)&&n.trafficWait>70+n.id%5){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%9*.35;n.trafficWait=0;fixAudit.trafficReroutes++;}continue;}n.trafficWait=0;const before=onRoad(n.x,n.z);const previousDistance=l;const traveled=crowdStep(n,dx/l*step,dz/l*step,p,dt);const remaining=dist(n,p),progressed=previousDistance-remaining;
+ if(l<arrivalRadius){if(p.kind==='gateStart'){if(!gateAcquire(n,p)){n.gateWait=(n.gateWait||0)+dt;n.state='Ожидает очереди у входа';gateAudit.waiting++;if(n.gateWait>4&&gateOwners.get(p.gate)!==n)resolveCrowdJam(n,p);if(n.gateWait>22)retreatGate(n,p.gate);continue;}}if(p.kind==='gateEnd'){releaseGates(n);n.gateWait=0;gateAudit[p.direction==='in'?'entered':'exited']++;}if(p.kind==='stairs'){const st=p.b.stair,end=stairLanding(p.b,p.to,true);if((player.stairActive&&buildingAt(player)===p.b)||npcs.some(o=>o!==n&&o.stairWalk?.b===p.b)||!freeOfActors(n,end.x,end.z,p.to,.55)){n.state='Ожидает свободную лестницу';n.stairWait=(n.stairWait||0)+dt;if(n.stairWait>32){n.stairWait=0;n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%5*.3;}continue;}n.stairWait=0;n.path.shift();n.stairWalk=p;n.stairActive=true;n.x=p.x;n.z=p.z;continue;}n.path.shift();if(p.habitStop&&beginStreetHabit(n,p.habitStop,p.habitYaw))continue;if(p.yieldPocket){beginCrowdPocketWait(n);continue;}if(p.kind==='lift'){n.liftRide={...p,left:1.8+Math.abs(p.to-n.floor)*.65};updateCrowdCell(n);n.state='Едет в лифте · этаж '+(p.to+1);}continue;}const heading=Math.atan2(dx,dz);if(openPathDoors(n,p)){n.walkVelocity=0;n.state='Открывает дверь';n.gridlock=(n.gridlock||0)+dt;if(n.gridlock>8){const gate=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);if(gate)retreatGate(n,gate.gate);else recoverCitizen(n);}continue;}const turn=Number.isFinite(n.crowdHeading)?Math.abs(Math.atan2(Math.sin(heading-n.crowdHeading),Math.cos(heading-n.crowdHeading))):0;const usingPhone=n.idleGesture?.kind==='phone'&&n.idleGesture.walking&&!n.idleGesture.puttingAway;const pace=(usingPhone?.84:1)*(weather.rain>.15&&!buildingAt(n)&&!underCanopy(n.x,n.z)?1+.22*weather.rain:1)*(1+.065*Math.sin(speechClock*1.25+n.id*.71))*(1-.16*Math.min(1,turn/1.3));const nextWaypoint=n.path[1],approachingStop=!!p.kind||!nextWaypoint||!!nextWaypoint.kind||p.yieldPocket||p.habitStop;const desired=Math.min(n.speed*pace,approachingStop?Math.max(.24,Math.sqrt(2.6*Math.max(0,l-.05))):n.speed*pace);n.walkVelocity=(n.walkVelocity||0)+(desired-(n.walkVelocity||0))*(1-Math.exp(-dt*5));const step=Math.min(l,dt*n.walkVelocity),next={x:n.x+dx/l*step,z:n.z+dz/l*step};if(steerAroundParking(n,step,p))continue;if(trafficNear(n,next)){n.walkVelocity=0;n.state=trafficNearNode(next)?'Ожидает зелёный свет':'Пропускает машины';citizenAudit.trafficWaits++;n.trafficWait=(n.trafficWait||0)+dt;n.stuck=n.gridlock=0;if(!trafficNearNode(next)&&n.trafficWait>70+n.id%5){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%9*.35;n.trafficWait=0;fixAudit.trafficReroutes++;}continue;}n.trafficWait=0;const before=onRoad(n.x,n.z);const previousDistance=l;const traveled=crowdStep(n,dx/l*step,dz/l*step,p,dt);const remaining=dist(n,p),progressed=previousDistance-remaining;
  if(!before&&onRoad(n.x,n.z))citizenAudit.crossings++;
  n.phase+=traveled*5;
- n.state=p.streetDetour?'Уступает дорогу':onRoad(n.x,n.z)?'Переходит по зебре':n.task?.state||'Идёт';
+ n.state=p.habitStop?'Отходит к краю тротуара':usingPhone?'Идёт и смотрит в телефон':p.streetDetour?'Уступает дорогу':onRoad(n.x,n.z)?'Переходит по зебре':n.task?.state||'Идёт';
  n.crowdWaitAge=progressed/dt>.25?Math.max(0,(n.crowdWaitAge||0)-dt*1.3):Math.min(12,(n.crowdWaitAge||0)+dt);
  if(n.crowdWatch?.point!==p)n.crowdWatch={point:p,best:previousDistance,age:0};
  const watch=n.crowdWatch;
