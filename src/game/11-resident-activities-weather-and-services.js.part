@@ -138,28 +138,62 @@ function noticePlayer(){
  speak(n,greetingFor(n),3.8,player);n.waveUntil=speechClock+1.65;n.greetCooldown=12;
  inGreetingRange.add(n);nextHello=speechClock+(n.encounter?10:32);
 }
+function passingGlance(n,p){
+ const {heading}=p,x=p.rx??n.x,z=p.rz??n.z;
+ const angleTo=target=>{
+  const body=crowdBody(target),turn=Math.atan2(body.x-x,body.z-z)-heading;
+  return Math.atan2(Math.sin(turn),Math.cos(turn));
+ };
+ const g=p.glance;
+ if(g&&speechClock<g.until&&sameLayer(n,g.target)&&!g.target.liftRide&&dist(n,g.target)<5.8){
+  const eye=angleTo(g.target);
+  if(Math.abs(eye)<1.42)return {eye,head:speechClock>=g.follow?eye*.73:0};
+ }
+ p.glance=null;
+ if(speechClock<(p.nextGlance??n.id%12*.23))return null;
+ p.nextGlance=speechClock+1.25+(n.id+Math.floor(speechClock))%8*.38;
+ const candidates=crowdPeers(n,x,z,n.floor||0,5.3).filter(o=>!o.lying&&dist(n,o)>.78&&
+  (!o.seated||o===player)&&Math.abs(angleTo(o))<1.18);
+ candidates.sort((a,b)=>dist(n,a)-dist(n,b));
+ const target=candidates.slice(0,3).find(o=>speechClear(n,o));
+ if(!target)return null;
+ const eyeOnly=(n.id+Math.floor(speechClock*2))%3===0;
+ p.glance={target,until:speechClock+(eyeOnly?.44:.85+n.id%5*.095),follow:eyeOnly?Infinity:speechClock+.16};
+ p.nextGlance=p.glance.until+2.7+n.id%9*.53;
+ return {eye:angleTo(target),head:0};
+}
 function gazeAt(n,p,dt){
- if(p.lying){p.gaze=0;return;}
+ if(p.lying){p.gaze=p.eyeX=p.eyeY=0;p.glance=null;return;}
  let target=activeTalk?.n===n||n.waveUntil>speechClock?player:null;
  if(!target&&n.conversation)target=n.conversation.a===n?n.conversation.b:n.conversation.a;
- let angle=0;
+ const phone=n.idleGesture?.kind==='phone'||n.seated&&n.task?.mode==='phone';
+ let head=0,eye=0,eyeY=0;
  if(target){
   const dx=target.x-(p.rx??n.x),dz=target.z-(p.rz??n.z);
   if(dx*dx+dz*dz>.16){
    const turn=Math.atan2(dx,dz)-p.heading;
-   angle=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.78,.78);
+   eye=Math.atan2(Math.sin(turn),Math.cos(turn));head=eye*.82;
   }
+ }else if(phone||n.streetGesture){
+  eyeY=-1;
  }else if(n.trafficWait>0){
   const scan=n.trafficWait%4;
-  angle=scan<1.35?-.47:scan<2?0:scan<3.35?.47:0;
- }else if(p.walk>.22){
-  const [corner,next]=n.path;
-  if(corner&&!corner.kind&&next&&!next.kind&&dist(n,corner)<1.8&&dist(corner,next)>.45){
-   const turn=Math.atan2(next.x-corner.x,next.z-corner.z)-p.heading;
-   angle=clamp(Math.atan2(Math.sin(turn),Math.cos(turn))*.25,-.16,.16);
+  head=scan<1.35?-.47:scan<2?0:scan<3.35?.47:0;eye=head*1.3;
+ }else{
+  const glance=passingGlance(n,p);
+  if(glance){head=glance.head;eye=glance.eye;}
+  else if(p.walk>.22){
+   const [corner,next]=n.path;
+   if(corner&&!corner.kind&&next&&!next.kind&&dist(n,corner)<1.8&&dist(corner,next)>.45){
+    const turn=Math.atan2(next.x-corner.x,next.z-corner.z)-p.heading;
+    eye=clamp(Math.atan2(Math.sin(turn),Math.cos(turn))*.30,-.22,.22);head=eye*.66;
+   }
   }
  }
- p.gaze=(p.gaze||0)+(angle-(p.gaze||0))*(1-Math.exp(-dt*(target?6:4.2)));
+ p.gaze=(p.gaze||0)+(clamp(head,-.78,.78)-(p.gaze||0))*(1-Math.exp(-dt*(target?6:4.2)));
+ const eyeBlend=1-Math.exp(-dt*19);
+ p.eyeX=(p.eyeX||0)+(clamp((eye-p.gaze)/.39,-1,1)-(p.eyeX||0))*eyeBlend;
+ p.eyeY=(p.eyeY||0)+(eyeY-(p.eyeY||0))*eyeBlend;
 }
 function taskExplanation(n){
  const task=n.task;
@@ -185,7 +219,13 @@ function cityArms(n,p,side,shoulder,elbow,wrist,kind){
   elbow.splice(0,3,side*ex,base+ey,ez);wrist.splice(0,3,side*wx,base+wy,wz);
  };
  if(kind==='read'){const turn=Math.pow(Math.max(0,Math.sin(t*1.4)),6);pose(.23,-.22,.11,.105-(right?.11*turn:0),-.17+(right?.04*turn:0),.30);}
- if(kind==='phone'){pose(.22,-.21,.12,right?.065:.105,-.145+(right?.023*w:0),right?.29:.26);}
+ if(kind==='phone'){
+  const g=n.idleGesture?.kind==='phone'?n.idleGesture:null;
+  const f=g?gestureWeight(g,.48,.50):1;
+  const scroll=right?.023*Math.sin((g?.t??t)*6)*Math.max(0,Math.sin((g?.t??t)*2.2)):0;
+  const e=[side*.22,base-.23,.14],hand=[side*(right?.035:.087),base-.17+scroll,right?.32:.28];
+  for(let k=0;k<3;k++){elbow[k]+=(e[k]-elbow[k])*f;wrist[k]+=(hand[k]-wrist[k])*f;}
+ }
  if(kind==='drink'&&right){const sip=(Math.sin(t*1.5)+1)/2;pose(.24,-.16+.09*sip,.13,.075,-.20+.39*sip,.24-.12*sip);}
  if(kind==='stretch'){const lift=(Math.sin(t*1.7)+1)/2;pose(.38+.07*(1-lift),-.10+.27*lift,.03,.53-.16*lift,-.27+.66*lift,.06);}
  if(kind==='wave'&&right){const a=clamp((1.65-(n.waveUntil-speechClock))/.24,0,1)*clamp((n.waveUntil-speechClock)/.24,0,1);pose(.22+.1*a,-.26+.28*a,.06,.23+a*(.14+.08*Math.sin(t*12)),-.50+.78*a,.07+.05*a);}
@@ -232,6 +272,7 @@ function cityArms(n,p,side,shoulder,elbow,wrist,kind){
 }
 function cityPoseKind(n,p){
  if(p.lying||n.streetGesture)return '';
+ if(n.idleGesture?.kind==='phone'&&p.sit>.05)return 'phone';
  if(n.socialGesture?.until>speechClock&&p.walk<.35&&!n.seated)return n.socialGesture.kind;
  if(activeTalk?.n===n)return n.speech?.until>speechClock?'chat':'';
  if((n.life.returnHome||n.mcdPending?.collected||n.car&&n.collected&&!n.ate)&&n.path.length)return 'carry';
@@ -257,14 +298,14 @@ function handProp(n,p,side,wrist,kind){
  const a=p.heading,c=Math.cos(a),s=Math.sin(a),w=n.appearance.build,h=n.appearance.height;
  const x=p.rx+w*(wrist[0]*c+wrist[2]*s),z=p.rz+w*(-wrist[0]*s+wrist[2]*c),y=p.ground+h*wrist[1];
  const piece=(u,v,k,dx,dy,dz,color)=>box(x+c*u+s*v,y+k,z-s*u+c*v,dx,dy,dz,rgb(color),0,streetProps,-a);
- if(kind==='phone'){piece(0,0,.035,.086,.125,.019,'303b40');piece(0,-.012,.039,.066,.094,.006,'92c0cb');}
+ if(kind==='phone'&&(!n.idleGesture||gestureWeight(n.idleGesture,.48,.50)>.45)){piece(0,0,.035,.086,.125,.019,'303b40');piece(0,-.012,.039,.066,.094,.006,'92c0cb');}
  if(kind==='read'){piece(.09,.025,.016,.27,.035,.17,'884f3c');piece(.09,.026,.039,.254,.012,.16,'eedfba');piece(.09,.026,.048,.009,.007,.15,'867958');}
  if(kind==='drink'){piece(0,0,.065,.077,.13,.077,'f1d6ac');piece(0,0,.134,.086,.012,.086,'724d40');}
  if(kind==='carry'){piece(0,0,-.21,.24,.25,.14,n.mcdPending?.collected||n.car&&n.collected?'d5b47b':'b88a54');for(const u of [-.048,.048])piece(u,0,-.042,.014,.09,.022,'795638');piece(0,0,.002,.11,.012,.022,'795638');}
 }
 
 function shopTask(n){const opts=places.filter(p=>p.building?.kiosk&&publicHours(p.building)&&groceryCatalog.some(g=>p.building.stock[g.id]>0&&g.price<=n.wallet));const costs=new Map(opts.map(p=>[p,shopCost(n,p)]));opts.sort((a,b)=>costs.get(a)-costs.get(b));const p=opts.find(p=>p.building.id===n.life.shopId)||opts.find(p=>gateAvailable(n,{b:p.building}))||opts[0];if(!p)return null;const b=p.building,phase=n.life.shopPhase==='checkout'&&n.life.shopId===b.id?'checkout':'browse',points=b.floors[0].objects.filter(o=>o.shopRole==='browse');const point=phase==='checkout'?b.checkout:(points[(n.id+(n.homeCycle||0))%points.length]||b.checkout);return {id:phase==='checkout'?'errand':'shop:select',b,f:0,point,place:p,mode:phase==='checkout'?'shop':'selectgoods',state:phase==='checkout'?'Идёт к кассе':'Идёт за продуктами',duration:phase==='checkout'?5+n.id%3:7+n.id%5};}
-function leisureTask(n,mode,t){if(mode==='bench'&&weather.wet>.3)return null;const spec=extraActivities[mode];if(mode==='walklong'||mode==='observe'){const a=parkTask(n,t);if(mode==='walklong'){const nodes=a.place.park?.walkNodes||[],near=nodes.filter(v=>dist(n,v)>4&&dist(n,v)<17);a.point=near[(n.id+(n.homeCycle||0)*3)%near.length]||a.point;return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:2+n.id%3};}return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:spec[2]+n.id%5};}if(mode==='research'){const a=leisureTask(n,'read',t);if(!a)return null;return {...a,id:'leisure:research',mode,state:spec[1],duration:spec[2]};}if(mode==='bench'||mode==='buswait'||mode==='trash'||mode==='spit'){let points=[];if(mode==='bench'||mode==='buswait'){points=(mode==='bench'?streetActivitySpots.bench:streetActivitySpots.bus).filter(p=>!npcs.some(a=>a!==n&&a.task?.point?.seat===p.seat));}else if(mode==='trash'){for(const bin of publicBins)for(let k=0;k<8;k++){const a=k*Math.PI/4;points.push({x:bin.x+Math.sin(a)*.72,z:bin.z+Math.cos(a)*.72,bin});}}else{if(buildingAt(n)||onRoad(n.x,n.z))return null;for(let k=0;k<8;k++){const yaw=k*Math.PI/4;const point={x:n.x,z:n.z,yaw,mark:{x:n.x+Math.sin(yaw)*.65,z:n.z+Math.cos(yaw)*.65}};if(!buildingAt(point.mark)&&!blocked(point.mark.x,point.mark.z,n,true))points.push(point);}}
+function leisureTask(n,mode,t){if(mode==='bench'&&weather.wet>.3)return null;const spec=extraActivities[mode];if(mode==='walklong'||mode==='observe'){const a=parkTask(n,t);if(mode==='walklong'){const nodes=a.place.park?.walkNodes||[],near=nodes.filter(v=>dist(n,v)>4&&dist(n,v)<17);a.point=near[(n.id+(n.homeCycle||0)*3)%near.length]||a.point;return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:2+n.id%3};}return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:spec[2]+n.id%5};}if(mode==='research'){const a=leisureTask(n,'read',t);if(!a)return null;return {...a,id:'leisure:research',mode,state:spec[1],duration:spec[2]};}if(mode==='bench'||mode==='buswait'||mode==='trash'||mode==='spit'){let points=[];if(mode==='bench'||mode==='buswait'){points=(mode==='bench'?streetActivitySpots.bench:streetActivitySpots.bus).filter(p=>!npcs.some(a=>a!==n&&a.task?.point?.seat===p.seat));}else if(mode==='trash'){for(const bin of publicBins)for(let k=0;k<8;k++){const a=k*Math.PI/4;points.push({x:bin.x+Math.sin(a)*.72,z:bin.z+Math.cos(a)*.72,bin});}}else{if(buildingAt(n)||onRoad(n.x,n.z))return null;const mark=spitTarget(n);if(mark)points.push({x:n.x,z:n.z,...mark});}
  points=points.filter(p=>!buildingAt(p)&&!onRoad(p.x,p.z)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b:null,f:0},p)).sort((a,b)=>dist(n,a)-dist(n,b));if(!points.length)return null;return {id:'leisure:'+mode,b:null,f:0,point:points[0],alternatives:points.slice(1,12),place:null,mode,state:spec[1],duration:mode==='trash'?3.1:mode==='spit'?2.1:spec[2]+n.id%8};}if(mode==='workbreak'){const b=n.work.building,f=n.workFloor;const p=roomTarget(b,f,null,/Диван|Столик|Кухонная|Книжные|Товары/)||jobTarget(n);return {id:'break',b,f,point:p,place:n.work,mode,state:spec[1],duration:spec[2]+n.id%5,pattern:/Диван|Столик|Кухонная|Книжные|Товары/};}if(['read','study','exercise','coffee','browse'].includes(mode)){const type={read:'library',study:'library',exercise:'gym',coffee:'cafe',browse:'shop'}[mode],choices=places.filter(p=>p.type===type&&publicHours(p.building)).sort((a,b)=>dist(n,a)-dist(n,b));const p=(mode==='coffee'&&(n.id+(n.homeCycle||0))%4===0?choices.find(v=>v.building.mcd&&venueLoad(v.building,n)<16):null)||choices[(n.id+(n.homeCycle||0))%Math.min(choices.length,2)]||choices[0];if(!p)return parkTask(n,t);const f=(n.id+(n.homeCycle||0))%p.building.levels,pattern={read:/Книжные|Книжный|чтени/i,study:/чтени|Книжн/i,exercise:/Тренажёр/,coffee:/Столик кафе|Диван/,browse:/Касса|Товары/}[mode];let point=roomTarget(p.building,f,null,pattern)||roomTarget(p.building,0,null,pattern);if(!point)return parkTask(n,t);return {id:'leisure:'+mode,b:p.building,f:point.f??f,point,place:p,mode,state:spec[1],duration:spec[2]+n.id%8,pattern};}
  if(['picnic','fountain','garden','bench'].includes(mode)){const p=places.filter(p=>p.type==='park').sort((a,b)=>dist(n,a)-dist(n,b))[0],pattern={picnic:/пикник/i,fountain:/фонтан/i,garden:/Беседка|Скамейка/,bench:/Скамейка/}[mode],spots=(p.park?.spots||[]).filter(o=>pattern.test(o.name)),point=spots[(n.id+(n.homeCycle||0))%spots.length]||p.park?.walkNodes?.[(n.id+Math.floor(t/25))%p.park.walkNodes.length]||p;return {id:'leisure:'+mode,b:null,f:0,point,place:p,mode,state:spec[1],duration:spec[2]+n.id%8};}
  return mode==='park'?parkTask(n,t):mode==='shop'?shopTask(n):homeTask(n,mode);}

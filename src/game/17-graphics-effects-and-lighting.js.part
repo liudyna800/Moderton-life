@@ -475,6 +475,7 @@ function drawPuddleActors(reflected,planes){
  gl.uniform1f(loc.uActor,1);
  citizenFaceUniform.fill(0);
  gl.uniform4fv(loc.uFace,citizenFaceUniform);
+ gl.uniform2f(loc.uEyeMotion,0,0);
  for(const n of npcs.concat(trafficVisitors)){
   if(n.liftRide)continue;
   const distance=dist(n,player);

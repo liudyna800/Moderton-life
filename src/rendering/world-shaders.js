@@ -1,7 +1,7 @@
 "use strict";
 
 const modertonWorldShaders = (() => {
-const VS=`attribute vec3 aPos,aNormal,aColor;attribute float aGlow;uniform mat4 uVP;uniform float uActor,uVehicle;uniform vec4 uCarPose;uniform vec2 uWheelRoll;uniform vec4 uBones[42],uFace;varying vec3 vPos,vNormal,vColor;varying float vGlow;
+const VS=`attribute vec3 aPos,aNormal,aColor;attribute float aGlow;uniform mat4 uVP;uniform float uActor,uVehicle;uniform vec4 uCarPose;uniform vec2 uWheelRoll,uEyeMotion;uniform vec4 uBones[42],uFace;varying vec3 vPos,vNormal,vColor;varying float vGlow;
 void main(){vPos=aPos;vNormal=aNormal;vColor=aColor;vGlow=aGlow;if(uActor>.5){int j=int(aGlow+.5)*3;vec4 x=uBones[j],y=uBones[j+1],z=uBones[j+2];vec3 shape=aPos;float morph=fract(aGlow);
 if(morph>.05&&morph<.16){
  float corner=smoothstep(.004,.027,abs(shape.x));
@@ -17,6 +17,13 @@ if(morph>.05&&morph<.16){
   shape.z-=.016*(1.-smoothstep(.10,.42,opening));
  }
 }else if(morph>.15&&morph<.25){
+ if(morph>.215){
+  float dx=uEyeMotion.x*.0075;
+  // Move the iris along the sloping face, with the eyelids fixed.
+  shape.z-=sign(shape.x)*dx*.39+dx*dx*4.9+.006*smoothstep(.72,.98,uFace.w);
+  shape.x+=dx;
+  shape.y+=uEyeMotion.y*.0021;
+ }
  shape.y=1.624+(shape.y-1.624)*(1.-.93*uFace.w+.22*uFace.z-.18*uFace.y);
 }else if(morph>.25&&morph<.35){
  float outer=smoothstep(.019,.058,abs(shape.x));

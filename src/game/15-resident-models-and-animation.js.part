@@ -286,10 +286,10 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
    const x=side*.039;
    ovalPatch(x,1.624,.022,.010,shadeColor(skin,.68),.004,10,side*.11,.20);
    ovalPatch(x,1.624,.018,.0066,eyeColor,.006,10,side*.11,.20);
-   ovalPatch(x,1.624,.0068,.0068,p.eye,.0075,8,0,.20);
+   ovalPatch(x,1.624,.0068,.0068,p.eye,.0075,8,0,.225);
+   ovalPatch(x,1.624,.0029,.0038,pupil,.009,lod===0?6:5,0,.225);
    if(lod===0){
-    ovalPatch(x,1.624,.0029,.0038,pupil,.009,6,0,.20);
-    ovalPatch(x-.002,1.626,.0016,.0015,rgb('f2eee1'),.010,5,0,.20);
+    ovalPatch(x-.002,1.626,.0016,.0015,rgb('f2eee1'),.010,5,0,.225);
     ovalPatch(x,1.644,.023,.0036,shadeColor(p.hair,1.14),.005,8,side*.12,.30);
     oval(head,side*.091,1.59,-.005,.018,.032,.021,skin,7,4);
     oval(head,side*.103,1.588,.006,.005,.015,.008,shadeColor(skin,.78),5,3);
@@ -473,11 +473,11 @@ function citizenGait(phase,side,walk,stride){
  return {z:range*(swing+carry-.48),lift:walk*.116*arc,
   pitch:(push*(1-swing)+strike*swing)-.075*arc*walk};
 }
-function citizenWalkingLeg(side,step,hipHeight,pelvisX,slope){
+function citizenWalkingLeg(side,step,hipHeight,pelvisX,slope,hipZ=0){
  const angle=step.pitch,sin=Math.sin(angle),cos=Math.cos(angle);
  const sole=.004,ankleHeight=.103;
  const contact=(sin>0?.18*sin:-.085*sin)+(ankleHeight-sole)*(cos-1);
- const hip=[side*.077+pelvisX,hipHeight,0];
+ const hip=[side*.077+pelvisX,hipHeight,hipZ];
  const ankle=[side*.087,ankleHeight+step.lift+contact+step.z*slope,step.z];
  // Solve the knee position with fixed thigh/shin lengths.
  const thigh=.406,shin=.382;
@@ -501,16 +501,57 @@ function citizenWristAxes(elbow,wrist){
  const Z=cross(X,Y);
  return [X,Y,Z];
 }
+function gestureWeight(g,inTime=.32,outTime=.35){
+ if(!g)return 0;
+ const t=Math.min(clamp(g.t/inTime,0,1),clamp((g.duration-g.t)/outTime,0,1));
+ return t*t*(3-2*t);
+}
+function reachCitizenHand(shoulder,elbow,wrist,target,side,weight){
+ const upper=.278,lower=.245;
+ const delta=target.map((v,i)=>wrist[i]+(v-wrist[i])*weight-shoulder[i]);
+ const length=Math.hypot(...delta);
+ if(length<.001)return;
+ const d=clamp(length,.10,upper+lower-.004),axis=delta.map(v=>v/length);
+ const along=(upper*upper+d*d-lower*lower)/(2*d);
+ const bend=Math.sqrt(Math.max(0,upper*upper-along*along));
+ const pole=[side*.7,-.8,.1],projection=dot(pole,axis);
+ const outward=norm(pole.map((v,i)=>v-axis[i]*projection));
+ for(let i=0;i<3;i++){
+  wrist[i]=shoulder[i]+axis[i]*d;
+  elbow[i]=shoulder[i]+axis[i]*along+outward[i]*bend;
+ }
+}
+function citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe){
+ if(crouch>.002){
+  const t=n.streetGesture.t,thread=Math.sin(t*9+side*1.4);
+  reachCitizenHand(shoulder,elbow,wrist,[frontShoe*.087+side*(.041+.012*thread),.145+.026*thread,.33+.020*thread],side,crouch);
+  return;
+ }
+ const g=n.idleGesture;
+ if(!g||g.side!==side||g.kind==='phone')return;
+ const t=g.t,weight=gestureWeight(g,.38,.32);
+ if(!weight)return;
+ const movement=Math.sin(t*(g.kind==='hair'?7:16));
+ const target=g.kind==='hair'?[side*(.107+.019*movement),1.704+.028*movement,.026-.040*movement]:
+  [side*(.029+.010*movement),1.553+.008*movement,.128];
+ reachCitizenHand(shoulder,elbow,wrist,target,side,weight);
+}
 function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
  function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
- const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?'spit':n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null,t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit);
+ const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?.kind??(n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null),t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit);
+ const crouch=action==='laces'?gesture(.89,2.98,3.80):0,frontShoe=n.id%2?1:-1;
+ const lean=crouch*1.04,lc=Math.cos(lean),ls=Math.sin(lean);
+ const tc=Math.cos(turn),ts=Math.sin(turn),pivot=.882,crouchDrop=.46*crouch,hipZ=-.11*crouch;
  const bodyX=(p.pelvisX||0)*(1-sit);
- bone([bodyX,by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);
+ const body=[bodyX-pivot*ts*ls,by-crouchDrop+pivot*(1-lc),hipZ-pivot*tc*ls];
+ const torsoY=[ts*ls,lc,tc*ls];
+ bone(body,[tc,0,-ts],torsoY,[ts*lc,-ls,tc*lc]);
  const agree=n.socialGesture?.kind==='agree'&&n.socialGesture.until>speechClock;
  const nodTime=agree?clamp((speechClock-n.socialGesture.since)/.50,0,1):0;
  const walkHead=walk*(1-sit)*(p.lying?0:1);
- const pitch=nod+.09*Math.sin(Math.PI*nodTime)**2*(1-walkHead)+.019*Math.sin(2*phase+.25)*walkHead;
+ const phoneTilt=kind==='phone'?.22*(n.idleGesture?.kind==='phone'?gestureWeight(n.idleGesture):1):0;
+ const pitch=nod+lean*.83+phoneTilt+.09*Math.sin(Math.PI*nodTime)**2*(1-walkHead)+.019*Math.sin(2*phase+.25)*walkHead;
  const roll=-.017*Math.sin(phase-.3)*walkHead;
  const yaw=(p.gaze||0)+turn*.30;
  const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
@@ -520,9 +561,16 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
  const headY=up.map((v,i)=>v*cr-across[i]*sr);
  // Anchor the head to the torso at the neck joint through every rotation.
  const neck=1.47;
- bone([bodyX-neck*headY[0],by+neck*(1-headY[1]),-neck*headY[2]],headX,headY,[sy*cp,-sp,cy*cp]);
+ bone(body.map((v,i)=>v+neck*(torsoY[i]-headY[i])),headX,headY,[sy*cp,-sp,cy*cp]);
  for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q-.22),step=citizenGait(phase,side,walk,p.stride||.95);
- const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob,p.pelvisX||0,(p.slope||0)*W/H);
+ if(crouch){
+  const front=side===frontShoe,delay=front?0:.13;
+  const into=Math.sin(Math.PI*clamp((t-.08-delay)/.70,0,1));
+  const out=Math.sin(Math.PI*clamp((t-3.03-delay)/.64,0,1));
+  step.z+=(front?.218:-.13)*crouch;step.lift=step.lift*(1-crouch)+.062*(into+out);
+  step.pitch*=1-crouch;
+ }
+ const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob-crouchDrop,p.pelvisX||0,(p.slope||0)*W/H,hipZ);
  hip[1]-=drop;hip[2]=mix(hip[2],-.035);
  for(let i=0;i<3;i++){knee[i]=mix(knee[i],[side*.09,(seatHip-.03)/H,.31/W][i]);ankle[i]=mix(ankle[i],[side*.09,.105/H,.38/W][i]);}
  segment(knee,hip);segment(ankle,knee);
@@ -531,7 +579,13 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
  let swing=-swingPhase*walk*(.72+(n.id%11)*.025),elbowFlex=(.075+.23*Math.max(0,swing))*walk;
  let shoulder=[side*.19+(p.pelvisX||0)*.35,1.337+bob,-side*turn*.19],
  elbow=[side*.208,shoulder[1]-.278*Math.cos(swing*.40),shoulder[2]+.278*Math.sin(swing*.40)],
- wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.1,1.8);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}cityArms(n,p,side,shoulder,elbow,wrist,kind);if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...((kind==='type'||kind==='organ')&&sit>.85?[[1,0,0],[0,0,-1],[0,1,0]]:citizenWristAxes(elbow,wrist)));}return boneData;
+ wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.1,1.8);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}if(crouch){
+  const height=1.337-pivot;
+  shoulder[1]=by+pivot-crouchDrop+height*lc;shoulder[2]=hipZ+height*ls;
+ }
+ cityArms(n,p,side,shoulder,elbow,wrist,kind);
+ citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe);
+ if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...((kind==='type'||kind==='organ')&&sit>.85?[[1,0,0],[0,0,-1],[0,1,0]]:citizenWristAxes(elbow,wrist)));}return boneData;
 }
 const distantCitizenBones=new WeakMap();
 function renderCitizenBones(n,lod,distance){
@@ -583,7 +637,9 @@ function humanDraw(n,lod,distance){
  }
  if(lod<2&&distance<16)citizenExpression(n,speechClock,citizenFaceUniform);
  else citizenFaceUniform.fill(0);
- gl.uniform4fv(loc.uFace,citizenFaceUniform);gl.uniform4fv(loc['uBones[0]'],bones);draw(mesh.buf,mesh.count);actorStats.visible++;actorStats.triangles+=mesh.count/30;actorStats[['high','medium','low'][lod]]++;}
+ gl.uniform4fv(loc.uFace,citizenFaceUniform);
+ gl.uniform2f(loc.uEyeMotion,lod<2?n.pose.eyeX||0:0,lod<2?n.pose.eyeY||0:0);
+ gl.uniform4fv(loc['uBones[0]'],bones);draw(mesh.buf,mesh.count);actorStats.visible++;actorStats.triangles+=mesh.count/30;actorStats[['high','medium','low'][lod]]++;}
 function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
