@@ -276,7 +276,7 @@ function building(x,z,w,d,h,typ,name,front=1){
  const resPlans=[['Прихожая','Ванная','Кухня','Гостиная','Спальня','Гардероб','Детская','Прачечная'],['Спальня','Ванная','Детская','Лоджия','Спальня','Гардероб','Детская','Ванная']];
  for(let f=0;f<b.levels;f++){
   const mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[],y=base+f*floorH;const level={f,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[],doors:[],windows:[],opaqueBoxes:[],workstations:[]};b.floors.push(level);
-  function q(lx,ly,lz,ww,hh,dd,c,solid=false,g=0,kind='furniture',round=0){const xx=x+lx,zz=z+lz;if(round>0)modertonFurnitureShape((a,b,c)=>[xx+a,y+ly+b,zz+c],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,g,mesh):tri(a,b,c,n,col,g,mesh),0,0,0,ww,hh,dd,c,round);else box(xx,y+ly,zz,ww,hh,dd,c,g,mesh);level.opaqueBoxes.push({x:xx,y:y+ly,z:zz,w:ww/2,h:hh/2,d:dd/2,kind});if(solid&&ly-hh/2<1.82&&ly+hh/2>.10){const o={x:xx,z:zz,w:ww/2,d:dd/2};solids.push(o);shapes.push({...o,color:`rgb(${c.map(v=>Math.round(v*255)).join(',')})`,kind})}}
+  function q(lx,ly,lz,ww,hh,dd,c,solid=false,g=0,kind='furniture',round=0){const xx=x+lx,zz=z+lz;if(round>0)modertonFurnitureShape((a,b,c)=>[xx+a,y+ly+b,zz+c],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,g,mesh):tri(a,b,c,n,col,g,mesh),0,0,0,ww,hh,dd,c,round);else box(xx,y+ly,zz,ww,hh,dd,c,g,mesh);level.opaqueBoxes.push({x:xx,y:y+ly,z:zz,w:ww/2,h:hh/2,d:dd/2,kind});if(kind==='wall'&&!round)registerOccludingWall(b,level,xx,y+ly,zz,ww,hh,dd);if(solid&&ly-hh/2<1.82&&ly+hh/2>.10){const o={x:xx,z:zz,w:ww/2,d:dd/2};solids.push(o);shapes.push({...o,color:`rgb(${c.map(v=>Math.round(v*255)).join(',')})`,kind})}}
   function wallX(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,len,2.8,.16,c,true,.18,'wall')}
   function wallZ(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,.16,2.8,len,c,true,.18,'wall')}
   function obj(label,lx,lz,actions,description){const o={name:label,x:x+lx,z:z+lz,building:b,f,actions,description};objects.push(o);roomObjects.push(o)}
@@ -1334,7 +1334,7 @@ function buildAurora(){
  buildings.push(b);colliders.push({x,z,w:hw,d:hd,building:b});b.place={x,z:b.entryZ-.9,type:'shop',name:b.name,front,building:b};places.push(b.place);
  const C=Object.fromEntries(Object.entries({yellow:'ffc600',red:'d92328',white:'f8f8f3',black:'292b2d',grey:'a4a9a7',steel:'777e80',wall:'e9e8e0',wood:'79573c',wood2:'99734f',floor:'cbd0ce',glass:'b5d5df',green:'63a263',blue:'428bbd',pink:'e88ca4',orange:'ed923c',purple:'8564ab'}).map(([k,v])=>[k,rgb(v)]));
  rooms.push({name:'Торговый зал',x,z,w:hw-.10,d:hd-.10,f:0,furniture:[]});
- function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Aurora geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);let r={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(solid||kind==='wall')level.opaqueBoxes.push(r);if(solid){solids.push({x:r.x,z:r.z,w:r.w,d:r.d});shapes.push({...r,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}return r;}
+ function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Aurora geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);let r={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(solid||kind==='wall')level.opaqueBoxes.push(r);if(kind==='wall')registerOccludingWall(b,level,x+a,y+h,z+c,W,H,D);if(solid){solids.push({x:r.x,z:r.z,w:r.w,d:r.d});shapes.push({...r,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}return r;}
  function obj(name,a,c,actions,description,role){const o={name,x:x+a,z:z+c,f:0,building:b,actions,description,shopRole:role};objects.push(o);roomObjects.push(o);return o;}
  const textCache=new Map();
  function text(str,a,h,c,W,H,col,side=-1,glow=.15){const key=str+(H<.24?':small':'');let bits=textCache.get(key);if(!bits){const cv=document.createElement('canvas');cv.width=640;cv.height=128;const ctx=cv.getContext('2d');ctx.font='900 100px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,320,64,630);const d=ctx.getImageData(0,0,640,128).data;let L=640,R=0,T=128,B=0;for(let j=0;j<128;j++)for(let i=0;i<640;i++)if(d[(j*640+i)*4+3]>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}bits=[];const stride=H<.24?5:3;for(let j=T;j<=B;j+=stride){for(let i=L;i<=R;){if(d[(j*640+i)*4+3]<=140){i++;continue;}let k=i+1;while(k<=R&&d[(j*640+k)*4+3]>140)k++;bits.push([(i-L)/(R-L+1)-.5,(k-L)/(R-L+1)-.5,.5-(j-T)/(B-T+stride),.5-(j+stride-T)/(B-T+stride)]);i=k;}}textCache.set(key,bits);}for(const [u,v,t,k] of bits){const P=(s,r)=>[x+a+side*s*W,y+h+r*H,z+c];quad(P(u,t),P(v,t),P(v,k),P(u,k),[0,0,side],col,glow,mesh);}}
@@ -1677,8 +1677,74 @@ function appendShellGlass(out,glass){
   for(const k of corners)out.push(glass[k],glass[k+1],glass[k+2],glass[k+3],glass[k+4],glass[k+5],.32,.40,.46,glass[k+9]);
  }
 }
-for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
+// Opaque facade rectangles are separate from gameplay geometry.
+function registerOccludingWall(building,floor,x,y,z,w,h,d){
+ if(fallback||floor.shellEnd!==undefined)return;
+ const axis=w<d?0:2, depth=axis===0?w:d, span=axis===0?d:w;
+ if(depth>.32||span<2||h<1.25)return;
+ const along=axis===0?z:x,center=axis===0?x:z;
+ (building.occludingWalls??=[]).push({
+  axis,center,depth,minU:along-span/2,maxU:along+span/2,minY:y-h/2,maxY:y+h/2
+ });
+}
+function mergeOccludingWalls(walls){
+ const groups=new Map();
+ for(const wall of walls){
+  const key=[wall.axis,wall.center,wall.depth,wall.minU,wall.maxU].join(',');
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(wall);
+ }
+ const merged=[];
+ for(const group of groups.values()){
+  group.sort((a,b)=>a.minY-b.minY);
+  let previous=null;
+  for(const wall of group){
+   if(previous&&wall.minY<=previous.maxY)previous.maxY=Math.max(previous.maxY,wall.maxY);
+   else{previous={...wall};merged.push(previous);}
+  }
+ }
+ return merged;
+}
+const OCCLUSION_MARGIN=.06;
+function cameraOccluders(eye,m,planes){
+ const result=[];
+ for(const building of buildings){
+  if(!building.occludingWalls||dist(building,player)>24)continue;
+  for(const wall of building.occludingWalls){
+   const {axis,center,depth,minU,maxU,minY,maxY}=wall;
+   const along=2-axis,direction=Math.sign(center-eye[axis]);
+   const plane=center-direction*depth/2,distance=(plane-eye[axis])*direction;
+   if(distance<.4||maxU-minU<=OCCLUSION_MARGIN*2||maxY-minY<=OCCLUSION_MARGIN*2)continue;
+   if(!boxInFrustum(planes,axis===0?plane:minU,minY,axis===0?minU:plane,
+                               axis===0?plane:maxU,maxY,axis===0?maxU:plane))continue;
+   // Reject faces cut by the camera near plane.
+   const nearDepth=m[axis*4+3]*plane+m[along*4+3]*(m[along*4+3]>0?minU:maxU)
+     +m[7]*(m[7]>0?minY:maxY)+m[15];
+   if(nearDepth<=VIEW_NEAR+.04)continue;
+   result.push({...wall,along,direction,distance,score:(maxU-minU)*(maxY-minY)/(distance*distance)});
+  }
+ }
+ result.sort((a,b)=>b.score-a.score);
+ return result.slice(0,16);
+}
+function projectedIntervalFits(min,max,origin,near,far,wallMin,wallMax){
+ const lower=origin+(min-origin)*(min<origin?near:far);
+ const upper=origin+(max-origin)*(max>origin?near:far);
+ return lower>=wallMin+OCCLUSION_MARGIN&&upper<=wallMax-OCCLUSION_MARGIN;
+}
+function wallHidesBounds(wall,bounds,eye){
+ const {axis,along,direction,distance}=wall;
+ const {a,b}=bounds;
+ const closest=((direction>0?a[axis]:b[axis])-eye[axis])*direction;
+ if(closest<=distance+.05)return false;
+ const furthest=((direction>0?b[axis]:a[axis])-eye[axis])*direction;
+ const near=distance/closest,far=distance/furthest;
+ return projectedIntervalFits(a[along],b[along],eye[along],near,far,wall.minU,wall.maxU)
+     && projectedIntervalFits(a[1],b[1],eye[1],near,far,wall.minY,wall.maxY);
+}
 function inFrustum(bounds,planes){
  const {a,b}=bounds;
  return boxInFrustum(planes,a[0],a[1],a[2],b[0],b[1],b[2]);
@@ -4844,7 +4910,7 @@ trafficUpdate(dt);animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(d
 if(realGL)bindStreetContact();
 renderPuddleMirror(atm,m,eye,inside);
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};if(!fallback){const planes=frustum(m),visibleFloors=[];for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
+renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=inside?[]:cameraOccluders(eye,m,planes);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
 {const {a,b}=chunk.bounds;const dx=Math.max(0,a[0]-player.x,player.x-b[0]);const dz=Math.max(0,a[2]-player.z,player.z-b[2]);if(dx*dx+dz*dz>graphics.view*graphics.view)continue;}
 draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;}
 for(const b of buildings){
@@ -4854,9 +4920,13 @@ for(const b of buildings){
  const shell=b!==inside&&edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44);
  for(const f of b.floors){
   if(!inFrustum(f.bounds,planes))continue;
-  interiorLight(b);
   if(!shell)visibleFloors.push({b,f,distance});
   const count=shell?f.shellCount:f.count;
+  if(distance>=30&&b!==inside&&occluders.some(wall=>wallHidesBounds(wall,shell?f.shellBounds:f.bounds,eye))){
+   renderStats.occludedFloors++;renderStats.occludedTriangles+=count/30;
+   continue;
+  }
+  interiorLight(b);
   draw(shell?f.shellBuffer:f.buffer,count);
   renderStats.floors++;renderStats.triangles+=count/30;
  }
