@@ -322,6 +322,17 @@ if(uHigh>4.5&&vGlow>=0.&&vGlow<.14){
 }
 // Interior illumination belongs to the building being rendered, not to the viewer.
 vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);float indoor=step(.025,min(edge.x,edge.y));vec3 local=baseColor*material*(vec3(.57,.51,.43)+uDay*vec3(.11,.14,.18)+vec3(.22,.19,.15)*max(n.y,0.));local=mix(baseColor*material*(vec3(.035,.044,.060)+uDay*vec3(.28,.31,.34)),local,uBuildingPower);c=mix(c,local,indoor);
+ // Local warm light pools for the four hanging chandeliers and side sconces.
+ if(indoor>.5&&abs(uInteriorBox.x-147.5)<.01&&abs(uInteriorBox.y-22.5)<.01&&abs(uInteriorBox.z-10.5)<.01){
+  vec3 p=vec3(vPos.x-uInteriorBox.x,vPos.y-.22,vPos.z-uInteriorBox.y);
+  float nearestZ=clamp(floor((p.z+8.)/4.)*4.-6.,-6.,6.);
+  vec3 L=vec3(0.,5.60,nearestZ)-p;float D=length(L);
+  float att=1./(1.+.10*D*D);
+  float sideZ=clamp(floor((p.z+12.36)/4.15)*4.15-10.30,-10.30,10.30);
+  vec3 W=vec3(sign(p.x)*9.95,3.90,sideZ)-p;float WD=length(W);
+  float warm=att*(.20+.80*max(dot(n,L/max(D,.01)),0.))+.48/(1.+.32*WD*WD)*(.25+.75*max(dot(n,W/max(WD,.01)),0.));
+  c+=baseColor*material*vec3(1.,.77,.48)*warm*.74*uBuildingPower;
+ }
 if(uHigh>.5){
  vec3 view=normalize(uEye-vPos);
  float skyFacing=clamp(.48+.47*n.y,0.,1.);
