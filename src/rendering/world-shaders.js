@@ -188,8 +188,8 @@ if(vGlow>.175&&vGlow<.215){
    vec2 cell=floor(uv),j=fract(uv);
    float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
    float tone=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
-   float grainWood=.5+.5*sin(vPos.x*141.+sin(vPos.z*7.+row)*1.7);
-   material*=1.+fade*(.17*(tone-.5)+.065*(grainWood-.5)-.20*(1.-smoothstep(.004,.019,edge)));
+   float grainWood=.5+.5*sin(vPos.x*104.+sin(vPos.z*3.8+row)*1.7+sin(vPos.z*1.7+row*2.1)*1.2);
+   material*=1.+fade*(.13*(tone-.5)+.035*(grainWood-.5)-.14*(1.-smoothstep(.004,.015,edge)));
   }else if(vGlow<.205){
    vec2 uv=vPos.xz/.58,cell=floor(uv),j=fract(uv);
    float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));

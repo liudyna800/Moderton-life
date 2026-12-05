@@ -316,7 +316,7 @@ function building(x,z,w,d,h,typ,name,front=1){
 
   for(let si=0;si<2;si++){
    const side=si===0?-1:1;const aptNo=f*2+si+1;const plan=residential?(rows===4?(si===0?['Гостиная','Кухня','Спальня','Ванная']:['Кухня','Гостиная','Ванная','Спальня']):['Кухня-гостиная','Ванная','Спальня']):panoramic?([['Офис','Зал заседаний','Ресепшен','Открытый офис','Офис','Зона отдыха'],['Открытый офис','Офис','Зал заседаний','Офис','Архив','Открытый офис'],['Кабинет','Зал заседаний','Открытый офис','Кабинет','Офис','Зона отдыха']][f]):civic?([['Ресепшен','Зал приёма громадян','Отдел справок','Открытый офис','Кабинет','Секретариат'],['Кабинет мера','Приёмная','Зал заседаний','Юридический отдел','Архив','Финансовый отдел'],['Открытый офис','Кадровый отдел','Переговорная','Архив','Открытый офис','Кабинет']][f]):(nonResLayouts[typ]||nonResLayouts.work);
-   if(residential){const wc=rgb('d9d3c6'),door=1.22,mid=0,seg=(d-door)/2;wallZ(side*half,-door/2-seg/2,seg,wc);wallZ(side*half,door/2+seg/2,seg,wc);q(side*half,2.51,mid,.16,.58,door,wc);for(const a of [-1,1])q(side*half,1.1,a*door/2,.22,2.2,.065,wood);q(side*half,2.23,0,.23,.08,door+.1,wood);q(side*(half+privateWidth/2),.022,0,privateWidth,.044,d,rgb('c5a37e'),false,.19,'finish');q(side*half,.0435,0,.19,.003,door-.065,rgb('ad987e'),false,0,'threshold');for(let l=-d/2+1;l<d/2;l+=3)lampIn(side*(half+privateWidth/2),l);level.apartments.push({number:aptNo,side});registerDoor(b,level,"z",x+side*half,z,door-.065,"Квартира №"+aptNo);}
+   if(residential){const wc=rgb('d9d3c6'),door=1.22,mid=0,seg=(d-door)/2;wallZ(side*half,-door/2-seg/2,seg,wc);wallZ(side*half,door/2+seg/2,seg,wc);q(side*half,2.51,mid,.16,.58,door,wc,false,.18,'wall');for(const a of [-1,1])q(side*half,1.1,a*door/2,.22,2.2,.065,wood);q(side*half,2.23,0,.23,.08,door+.1,wood);q(side*(half+privateWidth/2),.022,0,privateWidth,.044,d,rgb('c5a37e'),false,.19,'finish');q(side*half,.0435,0,.19,.003,door-.065,rgb('ad987e'),false,0,'threshold');for(let l=-d/2+1;l<d/2;l+=3)lampIn(side*(half+privateWidth/2),l);level.apartments.push({number:aptNo,side});registerDoor(b,level,"z",x+side*half,z,door-.065,"Квартира №"+aptNo);}
    for(let r=0;r<rows;r++){
     const z0=-d/2+r*roomD,z1=z0+roomD,rz=(z0+z1)/2,rx=side*(roomEdge+roomW/2),door=1.18,seg=(roomD-door)/2,idx=si*rows+r;
     let kind=plan[Math.min(residential?r:idx,plan.length-1)]||'Комната';
@@ -324,7 +324,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     const tile=['Ванная','Санузел','Душевая','Кухня','Кухня-гостиная','Кухня кафе','Прачечная'].includes(kind), oldFloor=panoramic?rgb(f===0?'d8dedf':'c8d2d5'):civic?rgb(f===0?'d5d6d1':'b9a78e'):tile?rgb('c9ceca'):pick([rgb('c6b195'),rgb('b89978'),rgb('cbb69a'),rgb('d1c2a7')]), gym=kind==='Спортзал', floor=gym?rgb('59676a'):tile?rgb('d7d9d3'):oldFloor.map((v,i)=>Math.min(1,v*[1.04,.94,.85][i]));
     if(!civic&&!panoramic)q(rx,.022,rz,roomW,.044,roomD,floor,false,gym?.21:tile?.20:.19,'finish'); shapes.push({x:x+rx,z:z+rz,w:roomW/2-.1,d:roomD/2-.1,color:`rgb(${floor.map(v=>Math.round(v*255)).join(',')})`,kind:'floor'});
     const oldWC=panoramic?rgb('e1e7e8'):civic?rgb('e3e1d9'):pick([rgb('ddd7cc'),rgb('d7ddd7'),rgb('e3d7ca'),rgb('d6e0e3')]), wc=tile?rgb('d9e3e2'):gym?rgb('c7d7d3'):oldWC.map(v=>Math.min(1,v*1.06));
-    wallZ(side*roomEdge,rz-door/2-seg/2,seg,wc); wallZ(side*roomEdge,rz+door/2+seg/2,seg,wc); q(side*roomEdge,2.49,rz,.16,.62,door,wc); for(const a of[-1,1])q(side*roomEdge,1.1,rz+a*door/2,.21,2.2,.075,wood); q(side*roomEdge,2.23,rz,.21,.08,door+.1,wood);
+    wallZ(side*roomEdge,rz-door/2-seg/2,seg,wc); wallZ(side*roomEdge,rz+door/2+seg/2,seg,wc); q(side*roomEdge,2.49,rz,.16,.62,door,wc,false,.18,'wall'); for(const a of[-1,1])q(side*roomEdge,1.1,rz+a*door/2,.21,2.2,.075,wood); q(side*roomEdge,2.23,rz,.21,.08,door+.1,wood);
     registerDoor(b,level,"z",x+side*roomEdge,z+rz,door-.075,kind);if(r>0)wallX(rx,z0,roomW,wc);
     lampIn(rx,rz);
     // Furnishing coordinates are relative to the room, with independently validated footprints.
@@ -510,20 +510,6 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
-    // Architectural finish attaches only to solid wall segments. No geometry crosses openings.
-    const trim=rgb('f4f0e7'),skirt=rgb(gym?'34474c':tile?'aebbb9':civic?'b6a38a':'a18465'),accent=rgb(gym?'527f79':tile?'a4bab8':civic?'c0ad93':'c6ad8c');
-    const wallTrim=(axis,fixed,a,b,sign,band=true)=>{
-      if(b-a<.04)return;const put=(Y,H,T,col,offset=0)=>{const mid=(a+b)/2,at=fixed+sign*(.08+T/2+offset);if(axis==='x')q(mid,Y,at,b-a,H,T,col,false,0,'interior-trim');else q(at,Y,mid,T,H,b-a,col,false,0,'interior-trim');};
-      put(.105,.122,.028,skirt);put(.174,.016,.034,trim);put(2.735,.092,.032,trim);put(2.679,.021,.043,trim);if(band)put(gym?.98:tile?1.04:1.12,.030,.009,accent);
-    };
-    for(const [a,b] of [[z0+.09,rz-door/2-.065],[rz+door/2+.065,z1-.09]])wallTrim('z',side*roomEdge,a,b,side);
-    // Adjacent corridor side of these same wall sections; apartment doors are kept clear.
-    for(const [a,b] of [[z0+.09,rz-door/2-.065],[rz+door/2+.065,z1-.09]])wallTrim('z',side*roomEdge,a,b,-side,false);
-    const ax=rx-roomW/2+.10,bx=rx+roomW/2-.10;
-    wallTrim('x',z0,ax,bx,1,r>0);
-    wallTrim('x',z1,ax,bx,-1,r<rows-1);
-    // Facade windows can be panoramic; keep their middle and lower frames unobstructed.
-    if(!panoramic)wallTrim('z',side*w/2,z0+.10,z1-.10,-side,false);
     if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
 
    }
@@ -1678,7 +1664,7 @@ function appendShellGlass(out,glass){
   for(const k of corners)out.push(glass[k],glass[k+1],glass[k+2],glass[k+3],glass[k+4],glass[k+5],.32,.40,.46,glass[k+9]);
  }
 }
-for(const b of buildings)for(const f of b.floors){f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+for(const b of buildings)for(const f of b.floors){modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 function inFrustum(bounds,planes){const {a,b}=bounds;return planes.every(p=>p[0]*(p[0]>0?b[0]:a[0])+p[1]*(p[1]>0?b[1]:a[1])+p[2]*(p[2]>0?b[2]:a[2])+p[3]>=0);}
 let renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};
@@ -3793,6 +3779,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 129 · отделка без швов',['Плинтусы построены по фактическому контуру стен, а не по границам комнат','Стыки и углы соединены, дверные проёмы и лифты не перекрываются','Отделка коридоров, прихожих и специализированных зданий']],
  ['Обновление 128 · ремонт',['Исправлены соединения стоек и поручней беговых дорожек','Новые материалы обоев, паркета, плитки и спортивного пола','Плинтусы и карнизы по стенам без перекрытия дверей']],
  ['Обновление 127 · детали интерьеров',['Исправлены пересекающиеся поверхности тумбочек и краны','Новые плафоны, настольные лампы, дверные полотна и порталы лифтов','Обновлены мониторы и элементы офисной техники']],
  ['Обновление 126 · интерьеры',['Ровные полы и стыки всех квартирных проёмов','Новые тренажёры, рабочие места, стойки и мебель мэрии','Детали общественных зданий и исправления геометрии']],
