@@ -70,14 +70,15 @@ for(const b of new Set(homes.map(h=>h.b))){
  housingListings.push(listing);listedDoors.set(door,listing);
  (b.playerHousing??=[])[unit.f]=listing;
 }
-const householdOrder=homes.filter(h=>h.b.playerHousing?.[h.f]?.number!==h.number)
+const listedHousingIds=new Set(housingListings.map(h=>h.b.id+':'+h.f+':'+h.number));
+const householdOrder=homes.filter(h=>!listedHousingIds.has(h.b.id+':'+h.f+':'+h.number))
  .sort((a,b)=>a.f-b.f||a.b.id-b.b.id||a.number-b.number);
 const homeUse=new Map();
 function housingInside(unit,x,z){
  return (x-unit.door.x)*unit.side>.045&&Math.abs(x-unit.b.x)<unit.b.w/2&&Math.abs(z-unit.b.z)<unit.b.d/2;
 }
 function housingEntryBlocked(unit,actor,x,z){
- return !!unit&&housingInside(unit,x,z)&&!housingInside(unit,actor.x,actor.z)&&!cityLife?.housingAccess(unit,actor);
+ return !!unit&&housingInside(unit,x,z)&&!(buildingAt(actor)===unit.b&&housingInside(unit,actor.x,actor.z))&&!cityLife?.housingAccess(unit,actor);
 }
 function modertonFixtureApproach(m,p,solids){
  const dx=p.x-m.x,dz=p.z-m.z,front=dx*m.fx+dz*m.fz,side=Math.abs(dx*m.fz-dz*m.fx);
