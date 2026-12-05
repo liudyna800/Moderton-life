@@ -9,6 +9,7 @@
 | Пресеты графики | `config/graphics.js` |
 | Город, управление и поведение жителей | `src/game.js` |
 | Шейдеры мира | `src/rendering/world-shaders.js` |
+| Процедурные объёмные модели мебели и сантехники | `src/rendering/furniture.js` |
 | Реплики жителей | `src/data/dialogue.js` |
 | Геометрия вывески магазина | `src/data/storefront-art.js` |
 | Изображения | `assets/images/` |
