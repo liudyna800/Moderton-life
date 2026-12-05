@@ -203,6 +203,24 @@ if(vGlow>.175&&vGlow<.215){
   }
  }
 }
+if(vGlow>.225&&vGlow<.255){
+ float fade=1.-smoothstep(4.,24.,textureFootprint);
+ if(vGlow<.235){
+  float u=abs(n.x)>.85?vPos.z:vPos.x;
+  float v=abs(n.y)>.7?vPos.z:vPos.y;
+  float grainline=sin(v*83.+sin(u*4.7)*1.4+sin(u*13.1+v*5.3)*.8);
+  float natural=noise3(vec3(u*2.3,v*37.,7.));
+  material*=1.+fade*(.085*grainline+.14*(natural-.5));
+ }else if(vGlow<.245){
+  if(abs(n.y)<.3){
+   float u=abs(n.x)>.7?vPos.z:vPos.x;
+   vec2 uv=vec2(u/.74+mod(floor(vPos.y/.32),2.)*.5,vPos.y/.32);
+   vec2 j=fract(uv);float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
+   float tone=noise3(vec3(floor(uv),3.));
+   material*=1.+fade*(.12*(tone-.5)-.17*(1.-smoothstep(.006,.022,edge)));
+  }
+ }else material*=1.+fade*(.085*(noise3(vPos*6.)-.5)+.045*(grain-.5));
+}
 if(uHigh>.5 && vGlow>=0. && vGlow<.1){
  float surface=broad;
  float asphalt=step(abs(vPos.y-.005),.002)*step(.98,n.y);
@@ -377,7 +395,7 @@ else if(isStreetLens){
  c=mix(c*.72,vec3(1.50,1.35,1.10),lampOn);
 }else if(vGlow>3.){c=baseColor*(.58+.35*uDay)+vec3(1.,.92,.72)*night*2.05*uBuildingPower;}
 else if(vGlow>2.){vec3 view=normalize(uEye-vPos);float spec=pow(max(dot(n,normalize(sun+view)),0.),24.);c+=uSunTint*spec*uDirect*.24*solar;}
-else c+=baseColor*((abs(vGlow-.125)<.004||(vGlow>.175&&vGlow<.215))?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
+else c+=baseColor*((abs(vGlow-.125)<.004||(vGlow>.175&&vGlow<.215)||(vGlow>.225&&vGlow<.255))?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
 // Local pools of warm light beneath the nearest street luminaires.
 if(night>.005 && indoor<.5 && !isStreetLens){
  vec4 illumination=texture2D(uCityLights,clamp((vPos.xz+110.)/280.,0.,1.))*2.;

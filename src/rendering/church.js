@@ -5,13 +5,14 @@ function buildModertonChurch(){
  const mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[];
  const level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
  const b={id:buildings.length,x,z,w,d,front,type:'church',name:'Церковь · органный зал',church:true,levels:1,floors:[level],entryZ:z+hd};
- const C=Object.fromEntries(Object.entries({stone:'e0d9cb',inside:'f2ede1',oak:'986b42',lightOak:'c29b70',dark:'36434b',roof:'4e5960',bronze:'bc9461',silver:'bac6ca',floor:'d6c9b5',white:'f5f1e8',black:'262d32',glass:'a6c5d4',blue:'668da5',gold:'d6ba78',red:'875d53',green:'789489'}).map(([k,v])=>[k,rgb(v)]));
+ const C=Object.fromEntries(Object.entries({stone:'d5c3ae',inside:'eee7da',oak:'805335',lightOak:'ad8056',dark:'36434b',roof:'48515a',darkOak:'61442f',trim:'f2e8d7',brick:'a98a72',stoneDark:'b1a28e',cushion:'655047',bronze:'bc9461',silver:'bac6ca',floor:'d6c9b5',white:'f5f1e8',black:'262d32',glass:'a6c5d4',blue:'668da5',gold:'d6ba78',red:'875d53',green:'789489'}).map(([k,v])=>[k,rgb(v)]));
  buildings.push(b);colliders.push({x,z,w:hw,d:hd,building:b});
  const place={x,z:b.entryZ+1.2,type:'church',name:b.name,front,building:b,description:'Современная европейская церковь с трубным органом.'};b.place=place;places.push(place);
  rooms.push({name:'Церковный зал',x,z,w:hw-.2,d:hd-.2,f:0,furniture:[]});
  const q=(a,h,c,W,T,D,col,solid=false,kind='detail',glow=0)=>{
   if(![a,h,c,W,T,D,...col].every(Number.isFinite)||Math.min(W,T,D)<=0)throw Error('Church invalid geometry');
-  box(x+a,y+h,z+c,W,T,D,col,glow,mesh);
+  const material=glow===0?(col===C.oak||col===C.lightOak||col===C.darkOak?.23:col===C.stone||col===C.stoneDark||col===C.brick?.24:0):glow;
+  box(x+a,y+h,z+c,W,T,D,col,material,mesh);
   if(solid||kind==='wall'){const o={x:x+a,y:y+h,z:z+c,w:W/2,h:T/2,d:D/2,kind};level.opaqueBoxes.push(o);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({...o,color:'#aa9580',kind});}}
  };
  const P=(a,h,c)=>[x+a,y+h,z+c];
@@ -21,29 +22,36 @@ function buildModertonChurch(){
  function wallPiece(axis,fixed,a,c,lo,hi,sign){
   if(c-a<.001||hi-lo<.001)return;
   const mid=(a+c)/2,h=(lo+hi)/2,solid=lo<1.85&&hi>.08;
-  if(axis==='x')q(mid,h,fixed,c-a,hi-lo,th,C.stone,solid,'wall',.125);
-  else q(fixed,h,mid,th,hi-lo,c-a,C.stone,solid,'wall',.125);
+  if(axis==='x')q(mid,h,fixed,c-a,hi-lo,th,C.stone,solid,'wall',.24);
+  else q(fixed,h,mid,th,hi-lo,c-a,C.stone,solid,'wall',.24);
   const k=fixed-sign*(th/2+.003),pt=(u,h)=>axis==='x'?[u,h,k]:[k,h,u],n=axis==='x'?[0,0,-sign]:[-sign,0,0];
-  face([pt(a,lo),pt(c,lo),pt(c,hi),pt(a,hi)],n,C.inside,.18);
+  face([pt(a,lo),pt(c,lo),pt(c,hi),pt(a,hi)],n,C.inside,.25);
  }
  // Foundation and a flush stone floor.
  q(0,-.12,0,w,.24,d,C.stone);q(0,.022,0,w-.30,.044,d-.30,C.floor,false,'finish',.20);
+ q(0,.0455,.95,2.36,.003,20.5,C.stoneDark,false,'finish',.20);q(0,.048,.95,2.12,.002,20.25,C.white,false,'finish',.20);
+ for(const a of [-1,1])q(a*1.085,.050,.95,.035,.002,20.25,C.brick);
+ for(const a of [-1,1]){q(a*(hw-.19),.102,0,.07,.12,d-.38,C.oak);q(a*(hw-.19),.174,0,.08,.024,d-.38,C.lightOak);q(a*(hw-.19),7.12,0,.11,.18,d-.38,C.trim);}
+ for(const a of [-1,1])q(a*5.91,.103,hd-.19,8.97,.12,.07,C.oak);
+ q(0,.103,-hd+.19,w-.38,.12,.07,C.oak);
  // Each lateral opening is cut in the masonry before inserting the fitted glazing.
  for(const side of [-1,1]){
   let cursor=-hd+.16;
   for(const c of [-8.3,-4.15,0,4.15,8.3]){
-   const a=c-.98,k=c+.98,lo=.95,hi=5.95;
+   const a=c-.79,k=c+.79,lo=1.30,hi=6.08;
    wallPiece('z',side*hw,cursor,a,0,H,side);
    wallPiece('z',side*hw,a,k,0,lo,side);
    wallPiece('z',side*hw,a,k,hi,H,side);
    emitBuildingWindow(level,'z',side,x+side*hw,z,y,a,k,lo,hi,th,.075,C.dark,C.stone,C.glass,false);
    for(const [n,col] of [[0,C.blue],[1,C.gold],[2,C.green]])for(const s of [-1,1]){
-    const top=lo+.70+n*1.53,at=side*(hw-.012);
-    const a0=c+s*.48-.32,a1=c+s*.48+.32;
+    const top=lo+.48+n*1.37,at=side*(hw-.012);
+    const a0=c+s*.37-.24,a1=c+s*.37+.24;
     face([[at,top,a0],[at,top,a1],[at,top+.55,a1],[at,top+.55,a0]],[-side,0,0],col,.15);
    }
    // Horizontal bronze glazing rails.
-   for(const h of [2.6,4.25])q(side*hw,h,c,.12,.048,1.83,C.bronze);
+   for(const h of [2.85,4.5])q(side*hw,h,c,.12,.048,1.42,C.bronze);
+   for(const a of [-1,1])q(side*(hw+.17),3.68,c+a*.92,.13,5.02,.22,C.stoneDark);
+   q(side*(hw+.19),6.17,c,.18,.19,2.10,C.stoneDark);q(side*(hw+.20),1.21,c,.20,.15,2.08,C.stoneDark);
    cursor=k;
   }
   wallPiece('z',side*hw,cursor,hd-.16,0,H,side);
@@ -56,12 +64,16 @@ function buildModertonChurch(){
  // Rear sanctuary wall; front entrance with a genuine 2.4 metre opening.
  wallPiece('x',-hd,-hw-.16,hw+.16,0,H,-1);
  wallPiece('x',hd,-hw-.16,-1.3,0,H,1);wallPiece('x',hd,1.3,hw+.16,0,H,1);
- wallPiece('x',hd,-1.3,1.3,2.67,H,1);
+ wallPiece('x',hd,-1.3,1.3,2.67,4.66,1);wallPiece('x',hd,-1.3,1.3,7.02,H,1);
+ emitBuildingWindow(level,'x',1,x,z+hd,y,-1.3,1.3,4.66,7.02,th,.06,C.dark,C.stone,C.glass,false);
+ const roseY=5.84,N=32;
+ for(let i=0;i<N;i++){const a=i*Math.PI*2/N,b=(i+1)*Math.PI*2/N;const ring=(t,R,k)=>[Math.cos(t)*R,roseY+Math.sin(t)*R,k];const outer=t=>{const co=Math.cos(t),si=Math.sin(t),R=Math.min(1.307/Math.max(Math.abs(co),.0001),1.187/Math.max(Math.abs(si),.0001));return ring(t,R,hd+.205);};const inner=t=>ring(t,1.00,hd+.205);face([outer(a),outer(b),inner(b),inner(a)],[0,0,1],C.stone,.24);face([ring(a,1.08,hd+.235),ring(b,1.08,hd+.235),ring(b,.96,hd+.235),ring(a,.96,hd+.235)],[0,0,1],C.stoneDark,.24);const ia=ring(a,.94,hd+.11),ib=ring(b,.94,hd+.11);tri(P(0,roseY,hd+.11),P(...ia),P(...ib),[0,0,1],[C.blue,C.gold,C.green,C.red][Math.floor(i/4)%4],.2,glassMesh);}
+ for(let i=0;i<8;i++){const a=i*Math.PI/4,co=Math.cos(a),si=Math.sin(a),u=.043;face([[0-u*si,roseY+u*co,hd+.25],[.96*co-u*si,roseY+.96*si+u*co,hd+.25],[.96*co+u*si,roseY+.96*si-u*co,hd+.25],[u*si,roseY-u*co,hd+.25]],[0,0,1],C.bronze);}
  for(const a of [-1,1])q(a*1.245,1.31,hd,.11,2.62,.40,C.oak,true,'wall');
  q(0,2.625,hd,2.6,.09,.40,C.oak);q(0,.041,hd,2.35,.006,.38,C.bronze);
  const door=registerDoor(b,level,'x',x,z+hd,2.38,'Вход · Церковь',true);door.panelBottom=.046;door.panelTop=2.58;
  // Simple contemporary pitched roof, closed gables and structural ceiling ribs.
- const ridge=9.35,ew=hw+.45,ed=hd+.44;
+ const ridge=11.65,ew=hw+.45,ed=hd+.44;
  for(const s of [-1,1]){
   const nn=norm([s*(ridge-H),ew,0]);
   face([[0,ridge,-ed],[s*ew,H,-ed],[s*ew,H,ed],[0,ridge,ed]],nn,C.roof);
@@ -79,29 +91,44 @@ function buildModertonChurch(){
   for(const k of [-1,1])face([[A[0],A[1]-t,c+k*.1],[A[0],A[1],c+k*.1],[B[0],B[1],c+k*.1],[B[0],B[1]-t,c+k*.1]],[0,0,k],C.oak);
  }
  // A restrained cross on the front gable, stone portal and weather canopy.
- q(0,8.32,hd+.17,.17,1.35,.16,C.bronze);q(0,8.55,hd+.18,.82,.17,.16,C.bronze);
- q(0,3.15,hd+.38,4.0,.15,.92,C.roof);
- for(const a of [-1,1])q(a*1.72,1.50,hd+.11,.25,3,.28,C.stone);
+ q(0,9.35,hd+.20,.18,1.60,.16,C.bronze);q(0,9.64,hd+.21,.98,.17,.16,C.bronze);
+ for(const a of [-1,1]){q(a*1.61,1.38,hd+.20,.36,2.76,.44,C.stoneDark);q(a*1.61,.13,hd+.23,.51,.26,.50,C.stone);q(a*1.61,2.71,hd+.23,.49,.17,.50,C.trim);}
+ q(0,2.91,hd+.20,3.82,.29,.49,C.stone);
+ roofTri([-1.99,3.055,hd+.45],[1.99,3.055,hd+.45],[0,4.02,hd+.45],[0,0,1],C.stoneDark);
+ roofTri([-1.99,3.055,hd+.01],[0,4.02,hd+.01],[1.99,3.055,hd+.01],[0,0,-1],C.stone);
+ for(const a of [-1,1])face([[0,4.02,hd+.01],[a*1.99,3.055,hd+.01],[a*1.99,3.055,hd+.45],[0,4.02,hd+.45]],norm([a*.965,1.99,0]),C.roof);
+ // Genuine open belfry, integrated behind the last pew.
+ const tx=-7.65,tz=10.65,tw=3.2,td=2.55;
+ q(tx,4.65,tz,tw,9.30,td,C.stone,true,'wall');
+ for(const a of [-1,1])q(tx+a*1.46,4.65,tz+.10,.21,9.30,td+.18,C.stoneDark);
+ q(tx,9.32,tz,tw+.28,.24,td+.28,C.trim);
+ for(const a of [-1,1])for(const k of [-1,1])q(tx+a*1.35,10.76,tz+k*1.035,.50,2.65,.50,C.stone);
+ for(const a of [-1,1]){q(tx+a*1.45,12.03,tz,.32,.32,td,C.stone);q(tx,12.03,tz+a*1.13,tw,.32,.32,C.stone);}
+ modertonLathe(P,(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,0,mesh):tri(a,b,c,n,col,0,mesh),tx,9.68,tz,[[0,.61],[.15,.52],[.56,.35],[.91,.27],[1.00,.15]],C.bronze,20);
+ q(tx,11.10,tz,2.55,.14,.18,C.darkOak);q(tx,10.82,tz,.14,.61,.14,C.dark);
+ const top=14.25,low=12.20,ax=1.86,az=1.54;
+ q(tx,12.18,tz,ax*2,.15,az*2,C.roof);
+ for(const a of [-1,1]){roofTri([tx-a*ax,low,tz+a*az],[tx+a*ax,low,tz+a*az],[tx,top,tz],norm([0,az,a*(top-low)]),C.roof);roofTri([tx+a*ax,low,tz-az],[tx+a*ax,low,tz+az],[tx,top,tz],norm([a*(top-low),ax,0]),C.roof);}
+ q(tx,14.74,tz,.13,1.0,.13,C.bronze);q(tx,14.87,tz,.69,.12,.13,C.bronze);
+ for(const a of [-1,1]){q(a*(hw+.18),.23,0,.16,.42,d-.32,C.stoneDark);for(const k of [-1,1])q(a*(hw+.17),3.70,k*(hd-.35),.19,7.4,.45,C.stoneDark);q(a*(hw+.19),7.22,0,.19,.21,d+.25,C.trim);q(a*(hw/2+.81),.23,hd+.18,hw-1.62,.42,.15,C.stoneDark);}
  level.shellEnd=mesh.length;
  // Central aisle, eight rows of oak pews on both sides.
  const pewW=6.5,pewD=.78;
  for(let i=0;i<8;i++)for(const s of [-1,1]){
   const a=s*4.65,c=8.0-i*1.48;
-  q(a,.48,c,pewW,.095,.49,C.lightOak);
-  q(a,.86,c+.25,pewW,.50,.10,C.oak);
-  q(a,1.125,c+.25,pewW,.075,.13,C.lightOak);
-  for(const u of [-pewW/2+.11,0,pewW/2-.11]){
-   q(a+u,.255,c,.13,.42,.58,C.oak);
-   q(a+u,.67,c+.18,.13,.94,.14,C.oak);
-  }
-  q(a,.32,c+.29,pewW-.25,.075,.13,C.oak);
+  q(a,.48,c,pewW,.095,.51,C.lightOak);
+ q(a,.54,c-.015,pewW-.19,.027,.38,C.cushion);
+ q(a,.84,c+.25,pewW,.48,.095,C.oak);q(a,.63,c+.194,pewW-.12,.055,.025,C.darkOak);q(a,1.10,c+.25,pewW,.085,.14,C.lightOak);
+ for(const u of [-pewW/2+.12,-pewW/4,0,pewW/4,pewW/2-.12]){q(a+u,.255,c,.12,.45,.56,C.darkOak);q(a+u,.67,c+.18,.12,.94,.14,C.oak);q(a+u,.12,c,.19,.13,.64,C.oak);}
+ for(const u of [-pewW/2+.08,pewW/2-.08]){q(a+u,.77,c,.13,.57,.46,C.oak);q(a+u,1.07,c,.17,.07,.55,C.lightOak);}
+ q(a,.32,c+.29,pewW-.25,.075,.13,C.darkOak);
   const o={x:x+a,z:z+c,w:pewW/2,d:pewD/2};
   solids.push(o);shapes.push({...o,color:'#99744d',kind:'furniture'});
  }
  // Sanctuary furniture is at floor level so the navigation mesh needs no special stairs.
- q(0,.022,-9.25,9.1,.045,4.5,C.white,false,'finish',.20);
+ q(0,.046,-9.25,9.1,.004,4.5,C.white,false,'finish',.20);
  q(0,.52,-8.6,2.20,.95,.82,C.stone,true,'furniture');
- q(0,1.025,-8.6,2.48,.10,1.02,C.white);
+ q(0,1.025,-8.6,2.48,.10,1.02,C.white);for(const a of [-1,1]){q(a*.91,.51,-8.6,.13,.84,.85,C.stoneDark);q(a*.91,.12,-8.6,.25,.14,.91,C.trim);}q(0,.62,-8.16,.13,.51,.025,C.bronze);q(0,.72,-8.16,.33,.10,.025,C.bronze);
  q(0,1.085,-8.6,1.25,.014,.51,C.red);
  q(0,3.33,-hd+.33,.19,2.25,.14,C.oak);q(0,3.66,-hd+.34,1.40,.19,.14,C.oak);
  q(-3.45,.55,-7.4,.48,1.01,.48,C.oak,true,'furniture');q(-3.45,1.12,-7.4,.79,.15,.59,C.lightOak);
@@ -136,7 +163,8 @@ function buildModertonChurch(){
  for(const s of [-1,1])q(ox+s*.49,.28,oz+2.02,.10,.49,.36,C.oak);
  // Warm hanging luminaires and visible suspended cables.
  for(const c of [-6,-2,2,6])for(const a of [-4.8,4.8]){
-  q(a,6.60,c,.026,1.22,.026,C.dark);
+  const anchor=ridge-.14-(ridge-H)*Math.abs(a)/ew;
+  q(a,(anchor+6.12)/2,c,.026,anchor-6.12,.026,C.dark);
   lathe(a,5.96,c,[[0,.25],[.045,.34],[.10,.34],[.16,.27]],C.bronze,16);
   q(a,5.94,c,.47,.045,.47,C.white,false,'detail',1.15);
  }
