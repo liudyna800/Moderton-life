@@ -116,3 +116,69 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
  }
  return false;
 }
+
+function modertonPublicFurniture(label,p,w,d,h,C,options={}){
+ const {timber,fabric,cream,stone,steel,black}=C;
+ const rgb=s=>[0,2,4].map(i=>parseInt(s.slice(i,i+2),16)/255);
+ const tint=(c,k)=>c.map(x=>Math.min(1,x*k));
+ const dark=rgb('283238'),alloy=rgb('a2afb1'),rubber=rgb('363e41'),accent=rgb('4f817e'),oak=tint(timber,1.08);
+ const r=(x,y,z,W,H,D,c,k=.025)=>Math.min(W,H,D)<.065?p(x,y,z,W,H,D,c):p.r(x,y,z,W,H,D,c,k);
+ const leg=(x,z,Y=.70)=>r(x,Y/2,z,.065,Y,.065,steel,.012);
+ const top=(Y=.755)=>{r(0,Y,0,w,.072,d,oak,.017);p(0,Y-.07,0,w-.13,.065,d-.12,timber);for(const a of [-1,1])for(const b of [-1,1])leg(a*(w/2-.09),b*(d/2-.09),Y-.036);};
+ const monitor=(x,z,W=.62)=>{r(x,.813,z,.29,.043,.23,black);r(x,.94,z,.072,.22,.07,steel);r(x,1.105,z-.025,W,.38,.055,black,.015);p(x,1.11,z+.008,W-.055,.325,.008,rgb('658d9e'));p(x,1.248,z+.014,W-.07,.025,.004,rgb('c9dce0'));for(let i=0;i<3;i++)p(x-W*.18,1.19-i*.052,z+.016,W*.47,.011,.004,rgb('d1e0e3'));p(x+W*.26,1.065,z+.016,W*.20,.15,.004,rgb('456773'));};
+ if(label==='Рабочий стол'){
+  top();monitor(0,-d*.20,Math.min(.74,w*.48));
+  const xx=-w*.12,zz=d*.22;r(xx,.815,zz,.41,.027,.15,black);
+  for(let i=0;i<3;i++)for(let j=0;j<10;j++)p(xx-.171+j*.038,.833,zz-.047+i*.043,.029,.008,.031,alloy);
+  r(w*.25,.826,zz,.077,.045,.112,black,.014);p(w*.25,.849,zz+.014,.011,.007,.022,steel);
+  const pc=w*.32;r(pc,.34,-d*.16,.19,.57,.37,dark,.018);p(pc,.43,-d*.16+.19,.14,.29,.012,black);
+  for(let i=0;i<5;i++)p(pc,.39+i*.033,-d*.16+.20,.10,.009,.005,steel);
+  p(pc,.56,-d*.16+.202,.026,.018,.008,rgb('8abda6'),.4);
+  if(options.civic){r(-w*.33,.32,-d*.12,.25,.53,.39,timber,.02);for(let i=0;i<3;i++){p(-w*.33,.16+i*.15,-d*.12+.198,.22,.13,.012,oak);p(-w*.33,.18+i*.15,-d*.12+.209,.09,.022,.021,alloy);}}
+  return true;
+ }
+ if(label==='Стол заседаний'){
+  top(.78);
+  for(const a of [-1,1]){r(a*w*.29,.38,0,.10,.68,d*.68,timber,.018);p(a*w*.29,.06,0,.20,.035,d*.8,steel);}
+  for(let i=-2;i<=2;i++){const x=i*w*.17;p(x,.827,.12,.20,.014,.25,cream);p(x,.837,.12,.13,.006,.16,rgb('abb7b6'));r(x,.855,-.19,.10,.045,.10,black);p(x,.929,-.19,.022,.11,.022,steel);r(x,.982,-.14,.032,.033,.105,black,.008);}
+  return true;
+ }
+ if(label==='Стойка приёма'){
+  r(0,.48,d*.35,w-.07,.88,.13,fabric,.025);
+  for(const a of [-1,1])r(a*(w/2-.065),.46,0,.13,.88,d-.05,timber,.018);
+  r(0,.90,0,w,.072,d,oak,.018);r(0,1.025,d*.32,w,.065,d*.30,stone,.015);
+  p(0,.10,d*.43,w-.13,.09,.025,steel);for(let i=0;i<6;i++)p((i-2.5)*w*.13,.50,d*.43,.018,.55,.014,tint(fabric,.72));
+  r(-w*.30,.95,-d*.18,.25,.026,.18,cream);r(w*.26,.97,-d*.10,.21,.10,.19,black);
+  return true;
+ }
+ if(label==='Скамья ожидания'){
+  for(const a of [-1,1])for(const b of [-1,1])leg(a*(w/2-.11),b*(d/2-.075),.40);
+  p(0,.37,0,w-.11,.07,d-.10,steel);for(let i=0;i<3;i++){const x=(i-1)*w/3;r(x,.46,.025,w/3-.023,.105,d-.035,fabric,.025);r(x,.69,-d*.35,w/3-.023,.34,.10,tint(fabric,1.13),.023);}
+  return true;
+ }
+ if(label==='Экран презентаций'){
+  r(0,.068,0,w*.70,.075,d*.88,dark);r(0,.70,0,.095,1.27,.09,steel);r(0,1.40,0,w,.65,.065,black,.014);
+  p(0,1.40,.038,w-.075,.575,.009,rgb('83a7b2'));p(0,1.60,.044,w*.86,.046,.004,cream);
+  for(let i=0;i<5;i++)p(-w*.28+i*w*.12,1.24+i*.028,.045,w*.067,.10+i*.056,.005,accent);
+  return true;
+ }
+ if(label==='Тренажёр'){
+  if(options.variant%2===0){
+   // treadmill: separated running belt, rollers, motor shell, rail frame and console
+   r(0,.135,0,w-.025,.19,d-.025,dark,.035);r(0,.235,.105,w*.72,.042,d*.76,rubber,.010);
+   for(const a of [-1,1]){r(a*w*.42,.23,0,w*.13,.065,d-.055,alloy,.014);r(a*w*.40,.67,-d*.37,.073,.92,.082,steel,.015);r(a*w*.40,1.13,-d*.18,.08,.085,.43,dark,.016);}
+   r(0,.275,-d*.40,w*.90,.19,d*.17,dark,.032);r(0,1.28,-d*.36,w*.84,.22,.22,black,.025);
+   p(0,1.30,-d*.36+.115,w*.64,.12,.008,rgb('7eacaa'));for(let i=0;i<3;i++)p((i-1)*.11,1.24,-d*.36+.118,.05,.023,.012,i===1?rgb('b45848'):alloy);
+   for(const a of [-1,1])r(a*w*.39,.043,d*.37,.12,.08,.12,rubber,.014);
+  }else{
+   // exercise bench: stable base, separate padded seat/back, frame and end grips
+   for(const z of [-d*.35,d*.35])r(0,.065,z,w-.035,.095,.14,steel,.017);
+   r(0,.14,0,.10,.12,d*.80,dark,.012);for(const z of [-d*.29,d*.24])r(0,.29,z,.105,.38,.105,steel,.015);
+   r(0,.49,-d*.18,w*.68,.13,d*.54,black,.035);r(0,.49,d*.27,w*.61,.13,d*.29,black,.032);
+   for(const a of [-1,1]){r(a*w*.43,.42,-d*.35,.075,.65,.075,steel,.014);r(a*w*.43,.75,-d*.35,.10,.08,.19,rubber,.015);}
+   p(0,.45,.11,w*.46,.018,.022,accent);
+  }
+  return true;
+ }
+ return false;
+}
