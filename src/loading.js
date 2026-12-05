@@ -2,10 +2,42 @@
 const screen=document.getElementById('modertonBoot'),status=document.getElementById('mlBootStatus'),percent=document.getElementById('mlBootPercent'),fill=document.getElementById('mlBootFill'),track=document.getElementById('mlBootTrack'),step=document.getElementById('mlBootStep'),detail=document.getElementById('mlBootDetail'),errorBox=document.getElementById('mlBootError');
 const modules=[{"src":"./config/graphics.js","label":"Настройки графики"},{"src":"./src/rendering/world-shaders.js?v=136","label":"Шейдеры и освещение"},{"src":"./src/data/storefront-art.js","label":"Материалы города"},{"src":"./src/data/dialogue.js","label":"База диалогов"},{"src":"./assets/audio/voice/index.js","label":"Библиотека голосов"},{"src":"./src/audio/voice.js","label":"Звуковой движок"},{"src":"./src/rendering/furniture.js?v=129","label":"Модели мебели"},{"src":"./src/rendering/interior-trim.js?v=129","label":"Интерьеры зданий"},{"src":"./src/rendering/church.js?v=141","label":"Архитектура церкви"},{"src":"./src/ai/dialogue.js?v=168","label":"Память и нейросеть"},{"src":"./dist/game.js?v=170","label":"Игровой движок"}];
 let phase=0,finished=false,failed=false;
+
+// Loading soundtrack is independent of the engine and never delays boot.
+function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
+ let stopped=false,muted=false,playing=false,attempt=0,fadeTimer=0;
+ const targetVolume=.65,fadeMs=1500;
+ media.preload='auto';media.loop=false;media.volume=targetVolume;
+ function label(text,pressed){button.textContent=text;button.setAttribute('aria-pressed',String(pressed));}
+ function stop(){attempt++;media.pause();media.volume=0;try{media.currentTime=0;}catch{}playing=false;}
+ async function play(){
+  if(stopped||muted||playing)return;
+  const token=++attempt;media.volume=targetVolume;
+  try{await media.play();if(stopped||muted||token!==attempt){media.pause();return;}playing=true;label('Звук: включён',true);}
+  catch{if(!stopped&&!muted&&token===attempt)label('Включить звук',false);}
+ }
+ function gesture(){if(!stopped&&!muted&&!playing)void play();}
+ function toggle(event){event.stopPropagation();if(stopped)return;if(playing){muted=true;stop();label('Звук: выключен',false);}else{muted=false;void play();}}
+ function fade(){
+  if(stopped)return;stopped=true;attempt++;button.disabled=true;
+  document.removeEventListener('pointerdown',gesture,true);document.removeEventListener('keydown',gesture,true);button.removeEventListener('click',toggle);
+  if(media.paused||!playing){stop();return;}
+  const initial=media.volume,started=performance.now();
+  fadeTimer=setInterval(()=>{const t=Math.min(1,(performance.now()-started)/fadeMs);media.volume=Math.max(0,initial*(1-t)*(1-t));if(t>=1){clearInterval(fadeTimer);stop();}},40);
+ }
+ media.addEventListener('ended',()=>{playing=false;if(!stopped)label('Повторить звук',false);});
+ media.addEventListener('error',()=>{playing=false;if(!stopped){label('Звук недоступен',false);button.disabled=true;}});
+ button.addEventListener('click',toggle);
+ document.addEventListener('pointerdown',gesture,true);document.addEventListener('keydown',gesture,true);
+ label('Включить звук',false);void play();
+ return {fade};
+}
+const bootSound=createBootSound(document.getElementById('mlBootSound'));
+
 function stage(n,label,description){if(finished||failed)return;phase=Math.max(phase,n);const p=Math.round(phase/14*100);status.textContent=label;percent.firstChild.nodeValue=String(p).padStart(2,'0');fill.style.width=p+'%';track.setAttribute('aria-valuenow',String(p));step.textContent=String(phase).padStart(2,'0')+' / 14';detail.textContent=description||'Подготовка компонентов';}
-function fail(message){if(finished||failed)return;failed=true;screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;}
+function fail(message){if(finished||failed)return;failed=true;bootSound.fade();screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;}
 document.getElementById('mlBootRetry').addEventListener('click',()=>location.reload());
-window.modertonBoot={stage,fail,ready(){if(finished||failed)return;stage(14,'Город готов','Первый кадр отрисован');finished=true;screen.setAttribute('aria-busy','false');screen.classList.add('ml-boot-out');setTimeout(()=>{screen.hidden=true;},450);}};
+window.modertonBoot={stage,fail,ready(){if(finished||failed)return;stage(14,'Город готов','Первый кадр отрисован');finished=true;bootSound.fade();screen.setAttribute('aria-busy','false');screen.classList.add('ml-boot-out');setTimeout(()=>{screen.hidden=true;},450);}};
 window.addEventListener('error',e=>{if(finished||failed)return;if(e.target instanceof HTMLScriptElement||e instanceof ErrorEvent)fail('Не удалось загрузить или выполнить компонент игры. Попробуйте перезапуск.');},true);
 window.addEventListener('unhandledrejection',()=>{if(!finished&&!failed)fail('Ошибка при подготовке игрового мира. Попробуйте перезапуск.');});
 function load(module){return new Promise((resolve,reject)=>{const el=document.createElement('script');el.src=module.src;el.async=false;el.onload=resolve;el.onerror=()=>reject(Error(module.label));document.body.appendChild(el);});}
