@@ -3465,6 +3465,37 @@ let puddleTargets=[null,null],puddleSize='';
 function puddleVP(view,waterHeight){
  return mul(view,[1,0,0,0,0,-1,0,0,0,0,1,0,0,waterHeight*2,0,1]);
 }
+// Draw dynamic objects into the reflected scene without advancing animation or
+// overwriting the visibility lists used by the main render pass.
+function drawPuddleActors(reflected,planes){
+ gl.uniform1f(loc.uVehicle,1);
+ for(const c of cars){
+  const p=carPosition(c),distance=dist(p,player);
+  if(distance>66||!carVisible(p,reflected))continue;
+  const mesh=getVehicle(c,distance<30?0:1);
+  gl.uniform4f(loc.uCarPose,p.x,roadY,p.z,p.yaw);
+  draw(mesh.body.buf,mesh.body.count);
+  gl.uniform1f(loc.uVehicle,2);
+  gl.uniform2f(loc.uWheelRoll,Math.cos(c.roll),Math.sin(c.roll));
+  draw(mesh.wheels.buf,mesh.wheels.count);
+  gl.uniform1f(loc.uVehicle,1);
+ }
+ gl.uniform1f(loc.uVehicle,0);
+ gl.uniform1f(loc.uActor,1);
+ citizenFaceUniform.fill(0);
+ gl.uniform4fv(loc.uFace,citizenFaceUniform);
+ for(const n of npcs.concat(trafficVisitors)){
+  if(n.liftRide||buildingAt(n)||dist(n,player)>66)continue;
+  const x=n.pose.rx??n.x,z=n.pose.rz??n.z,y=n.pose.ground;
+  if(!Number.isFinite(y)||!inFrustum({a:[x-1.4,y-.4,z-1.4],b:[x+1.4,y+2.8,z+1.4]},planes))continue;
+  const distance=dist(n,player),lod=distance<18?1:2;
+  const mesh=gpuHuman(n,lod),bones=actorBones(n,n.pose,distance<26);
+  gl.uniform4fv(loc['uBones[0]'],bones);
+  draw(mesh.buf,mesh.count);
+ }
+ gl.uniform1f(loc.uActor,0);
+ interiorLight(null);
+}
 function drawPuddlePlane(target,height,atm,view,eye){
  const reflected=puddleVP(view,height),planes=frustum(reflected);
  gl.bindFramebuffer(gl.FRAMEBUFFER,target.frame);gl.viewport(0,0,target.w,target.h);
@@ -3484,7 +3515,7 @@ function drawPuddlePlane(target,height,atm,view,eye){
   interiorLight(b);
   for(const f of b.floors)if(inFrustum(f.bounds,planes))draw(f.shellBuffer,f.shellCount);
  }
- interiorLight(null);drawSky(atm,true);
+ interiorLight(null);drawPuddleActors(reflected,planes);drawSky(atm,true);
 }
 let streetContactTexture=null;
 function buildStreetContactMap(size){
