@@ -32,6 +32,7 @@ const modertonVoice = (() => {
   async function readClip(phrase) {
     if (!Object.hasOwn(modertonVoiceIndex, phrase)) return null;
     const [file, offset, length] = modertonVoiceIndex[phrase];
+    if (typeof file !== 'string' || !Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0) throw new Error('Invalid voice index');
     const bytes = await loadPack(file);
     if (offset + length > bytes.byteLength) throw new Error("Incomplete voice pack");
     return bytes.slice(offset, offset + length);
