@@ -1,0 +1,42 @@
+/* Moderton Life — launch identity. No remote fonts, libraries or animated canvas. */
+#modertonBoot{position:fixed;inset:0;z-index:2147483000;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;overflow:auto;box-sizing:border-box;padding:clamp(20px,4vw,64px);padding-top:max(22px,env(safe-area-inset-top));padding-bottom:max(24px,env(safe-area-inset-bottom));background:#09141c;color:#f4f7f6;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;transition:opacity .42s ease;pointer-events:auto;text-align:left;min-width:0}
+#modertonBoot[hidden]{display:none!important}
+#modertonBoot.ml-boot-out{opacity:0;pointer-events:none}
+#modertonBoot *{box-sizing:border-box}
+#modertonBoot .ml-boot-scene{position:fixed;inset:0;z-index:-2;background:linear-gradient(90deg,rgba(7,16,24,.97) 0%,rgba(7,16,24,.86) 31%,rgba(7,16,24,.22) 76%),linear-gradient(0deg,#09141c 0%,transparent 35%,transparent 72%,rgba(9,20,28,.75)),url("../assets/images/city-cover.webp") center right/cover no-repeat;pointer-events:none}
+#modertonBoot .ml-boot-grid{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(12.5% - 1px),#7dc7ce26 calc(12.5% - 1px),#7dc7ce26 12.5%),radial-gradient(ellipse at 80% 65%,#6cb7c52b,transparent 42%)}
+#modertonBoot .ml-boot-top,#modertonBoot .ml-boot-bottom{display:flex;align-items:center;justify-content:space-between;gap:20px;color:#a5b9be;font-weight:650;font-size:10px;letter-spacing:.15em;line-height:1.5}
+#modertonBoot .ml-boot-edition{display:flex;align-items:center;gap:12px}
+#modertonBoot .ml-boot-dot{width:7px;height:7px;border-radius:50%;background:#92e4cd;box-shadow:0 0 15px #92e4cd99}
+#modertonBoot .ml-boot-rule{height:1px;width:32px;background:#7caaad66}
+#modertonBoot .ml-boot-version{white-space:nowrap;font-variant-numeric:tabular-nums}
+#modertonBoot .ml-boot-version span,#modertonBoot .ml-boot-signature span{color:#64838a}
+#modertonBoot .ml-boot-main{width:min(100%,680px);margin:auto 0;padding:clamp(18px,5vh,52px) 0}
+#modertonBoot .ml-boot-mark{display:grid;place-items:center;width:clamp(46px,6.1vw,76px);aspect-ratio:1;border:1px solid #8bc9c44d;border-radius:17px;background:linear-gradient(145deg,#a5eee91e,#1c354b25);color:#a1e6d7;box-shadow:0 10px 38px #0003;margin-bottom:clamp(12px,2.6vh,28px)}
+#modertonBoot .ml-boot-mark svg{width:80%;height:80%}
+#modertonBoot .ml-boot-kicker{margin:0 0 10px;font-size:clamp(9px,1vw,12px);letter-spacing:.24em;font-weight:750;color:#abd6cd}
+#modertonBoot h1{margin:0;font-size:clamp(42px,8.1vw,112px);font-weight:850;line-height:.87;letter-spacing:-.075em;color:#f2f7f6;text-shadow:0 10px 50px #0004}
+#modertonBoot h1>span{display:block;color:#a2e5d6;font-weight:300;letter-spacing:.08em;font-size:.72em;margin-top:.09em}
+#modertonBoot .ml-boot-period{color:#efd0a3}
+#modertonBoot .ml-boot-description{font-size:clamp(13px,1.45vw,18px);color:#bacbd0;margin:clamp(12px,2.8vh,28px) 0 clamp(18px,3.8vh,38px);line-height:1.5;max-width:39ch}
+#modertonBoot .ml-boot-card{width:min(100%,510px);padding:clamp(15px,2.3vw,25px);border:1px solid #a6ced52b;border-radius:16px;background:linear-gradient(120deg,#13252feF,#10212bdb);box-shadow:0 18px 60px #0004}
+#modertonBoot .ml-boot-progress-top{display:flex;align-items:center;justify-content:space-between;gap:14px}
+#modertonBoot .ml-boot-label{color:#83a6ad;font-weight:700;letter-spacing:.18em;font-size:9px}
+#modertonBoot #mlBootStatus{margin:5px 0 0;font-size:clamp(13px,1.5vw,17px);font-weight:650;color:#e2efef}
+#modertonBoot .ml-boot-percent{font-size:clamp(28px,4vw,43px);font-weight:300;line-height:1;font-variant-numeric:tabular-nums;color:#b9f3df;letter-spacing:-.07em}
+#modertonBoot .ml-boot-percent span{font-size:.43em;letter-spacing:0;margin-left:3px;color:#83bdb4}
+#modertonBoot .ml-boot-track{height:5px;border-radius:8px;background:#27404a;margin:20px 0 11px;overflow:hidden}
+#modertonBoot #mlBootFill{height:100%;width:0;background:linear-gradient(90deg,#70b5c0,#baf4d8);border-radius:8px;transition:width .25s ease;box-shadow:0 0 16px #9de6ce77;position:relative}
+#modertonBoot #mlBootFill:after{content:"";position:absolute;top:0;right:0;width:14px;height:100%;background:#f0fff5}
+#modertonBoot .ml-boot-step-row{display:flex;justify-content:space-between;gap:12px;font-size:10px;color:#88a5ac;letter-spacing:.04em}
+#modertonBoot .ml-boot-stats{display:flex;align-items:center;gap:clamp(13px,4vw,54px)}
+#modertonBoot .ml-boot-stats>div{display:flex;flex-direction:column;gap:1px}
+#modertonBoot .ml-boot-stats strong{font-size:clamp(18px,2.4vw,27px);font-weight:500;letter-spacing:-.04em;color:#dcebea}
+#modertonBoot .ml-boot-stats span{font-size:9px;letter-spacing:.12em;white-space:nowrap}
+#modertonBoot #mlBootError{margin-top:14px;border-top:1px solid #c5a98b42;padding-top:14px}
+#modertonBoot #mlBootErrorText{font-size:13px;color:#ffdab7;line-height:1.5;margin:0 0 12px}
+#modertonBoot #mlBootRetry{display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px 15px;border-radius:8px;background:#d2e7df;color:#10232a;border:0;font:650 13px system-ui;cursor:pointer}
+#modertonBoot .ml-boot-noscript{position:absolute;inset:auto 20px 20px;background:#13252f;padding:18px;border-radius:12px}
+@media(max-width:640px){#modertonBoot{padding:20px 22px}#modertonBoot .ml-boot-scene{background:linear-gradient(0deg,#09141c 3%,rgba(9,20,28,.86) 42%,rgba(9,20,28,.3) 90%),url("../assets/images/city-cover.webp") 65% center/cover no-repeat}#modertonBoot .ml-boot-edition{font-size:9px;gap:7px}#modertonBoot .ml-boot-rule,#modertonBoot .ml-boot-version span,#modertonBoot .ml-boot-signature{display:none}#modertonBoot .ml-boot-version{font-size:8px}#modertonBoot h1{font-size:clamp(39px,12vw,72px)}}
+@media(max-height:520px) and (orientation:landscape){#modertonBoot{padding:12px 28px}#modertonBoot .ml-boot-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,1fr);column-gap:22px;align-items:center;width:min(100%,980px);padding:9px 0}#modertonBoot .ml-boot-mark{width:38px;margin:0 0 7px}#modertonBoot .ml-boot-kicker{grid-column:1;font-size:8px;margin:0 0 6px}#modertonBoot h1{grid-column:1;font-size:clamp(38px,6.5vw,65px)}#modertonBoot .ml-boot-description{grid-column:1;margin:8px 0 0;font-size:11px}#modertonBoot .ml-boot-card{grid-column:2;grid-row:1/5;align-self:center}#modertonBoot .ml-boot-stats strong{font-size:17px}}
+@media(prefers-reduced-motion:reduce){#modertonBoot,#modertonBoot #mlBootFill{transition:none}}

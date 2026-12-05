@@ -96,6 +96,7 @@ function frame(now){
  try{
   runFrame(now);
   frameErrors=0;
+  if(!document.hidden&&lastRender)window.modertonBoot?.ready();
  }catch(error){
   if(realGL?.isContextLost())return;
   console.error('Moderton Life frame',error);
@@ -112,6 +113,7 @@ function frame(now){
    return;
   }
   frameStopped=true;paused=true;resetTouchMovement();
+  window.modertonBoot?.fail('Первый игровой кадр не удалось отрисовать. Перезапустите игру.');
   showGraphicsRecovery(save(),'Игровой кадр не удалось восстановить');
  }
 }
