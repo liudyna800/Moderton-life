@@ -717,3 +717,5 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
  .modertonPhoneScreen .phoneAppHeader h2 {font-size:17px}
  .modertonPhoneScreen .phoneAppHeader .phoneAppIcon {width:25px;height:25px}
 }
+
+#citizenTalk .talkComposer{display:flex;gap:5px;margin:4px 0;touch-action:manipulation}#citizenTalk .talkComposer input{flex:1;min-width:0;padding:7px;border:1px solid #76968f;border-radius:7px;background:#f5faf8;color:#122b25;font:inherit;font-size:12px;touch-action:manipulation}#citizenTalk .talkComposer button{min-height:36px;padding:5px 9px;font-size:11px;touch-action:manipulation}#citizenTalk .talkComposer input:disabled,#citizenTalk .talkComposer button:disabled{opacity:.6}
