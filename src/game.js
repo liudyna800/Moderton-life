@@ -228,6 +228,9 @@ function lamp(x,z,dx,dz,road,axis){
  housing([[4.595,.335,.135,-.025],[4.625,.41,.185,0],[4.73,.43,.20,0],[4.80,.35,.15,-.018],[4.82,.27,.10,-.025]],steel);
  housing([[4.585,.322,.135,.025],[4.604,.345,.149,.025],[4.625,.345,.149,.025]],trim);
  housing([[4.570,.28,.105,.035],[4.583,.30,.119,.035],[4.596,.30,.119,.035]],lens,streetLampLens,20);
+ // Rear cooling ribs, individual service panel and visible LED modules.
+ for(let i=0;i<5;i++){const at=point(reach-.20+i*.087,4.795,0);box(...at,.032,.026,.21,trim,2.2,S,angle);}
+ for(const v of [-.078,.078]){const at=point(reach+.03,4.563,v);box(...at,.39,.012,.045,lens,streetLampLens,S,angle);}
  lampRecords.push({x,z,g,dx,dz,road,axis,headX:hx,headZ:hz,headY:g+4.57,reach,model:'LED-curve'});
 }
 function streetLamps(){
@@ -395,10 +398,15 @@ function building(x,z,w,d,h,typ,name,front=1){
       }
       const angle=o.rot*Math.PI/2,co=Math.cos(angle),sn=Math.sin(angle);
       function p(a,hy,c,w1,h1,d1,color,glow=0){let du=a*co-c*sn,dv=a*sn+c*co;q(wx(o.u+du),hy+.044,wz(o.v+dv),o.rot%2?d1:w1,h1,o.rot%2?w1:d1,color,false,glow,'detail');}
-      model(p);
+      const worldPoint=(a,hy,c)=>[x+wx(o.u+a*co-c*sn),y+hy+.044,z+wz(o.v+a*sn+c*co)];
+      const emitFurniture=(a,b,c,d,n,col)=>{if(d)quad(a,b,c,d,n,col,0,mesh);else tri(a,b,c,n,col,0,mesh);};
+      p.r=(a,hy,c,W,H,D,col,r=.03)=>modertonFurnitureShape(worldPoint,emitFurniture,a,hy,c,W,H,D,col,r);
+      p.b=(a,hy,c,W,H,D,col,r=.04,t=.045)=>modertonFurnitureShape(worldPoint,emitFurniture,a,hy,c,W,H,D,col,r,true,t);
+      const upgraded=modertonFurnitureModel(label,p,ww,dd,hh,{timber,fabric,cream,stone,steel,black},panoramic);
+      if(!upgraded)model(p);
       // Apartment detailing stays inside the already validated furniture footprint.
       // It adds no new colliders or random choices and preserves the city layout.
-      if(residential){
+      if(residential&&!upgraded){
        const accent=rgb('b99a71'),shadow=rgb('695747'),pale=rgb('f4eee4');
        if(label==='Кровать'){
         p(0,.615,.60,1.30,.018,.045,pale);
@@ -1577,6 +1585,9 @@ function signalHead(x,y,z,fx,fz,axis,nx,nz,arm,side){
  shell(w,h,.038,-depth/2,depth/2,signalDark);shell(w-.026,h-.026,.029,depth/2+.002,depth/2+.012,signalTrim);
  // Rear bracket, cable entry and two stainless fasteners.
  block(0,-h*.30,-.178,.16,.09,.10,signalMetal);block(0,h*.30,-.178,.16,.09,.10,signalMetal);
+ block(0,0,-depth/2-.009,w-.065,h-.10,.018,signalRubber);
+ for(const a of [-1,1])for(const b of [-1,1])block(a*(w/2-.048),b*(h/2-.075),-depth/2-.022,.026,.026,.014,signalMetal);
+ for(let j=0;j<4;j++)block(0,-h*.15+j*.042,-depth/2-.022,w*.46,.015,.012,signalTrim);
  const colors=ped?['red','green']:['red','yellow','green'],active={},detail={};
  const ring=(out,cy,r0,r1,d0,d1,c,N=20)=>{for(let j=0;j<N;j++){const a=j*2*Math.PI/N,b=(j+1)*2*Math.PI/N,p=(t,r,d)=>point(Math.cos(t)*r,cy+Math.sin(t)*r,d);quad(p(a,r0,d0),p(b,r0,d0),p(b,r1,d1),p(a,r1,d1),norm(normal(Math.cos((a+b)/2),Math.sin((a+b)/2),.5)),c,0,out);}};
  function disk(out,a,cy,r,d,col,glow=0,N=18){for(let j=0;j<N;j++){const t=j*2*Math.PI/N,k=(j+1)*2*Math.PI/N;tri(point(a,cy,d+.002),point(a+r*Math.cos(t),cy+r*Math.sin(t),d),point(a+r*Math.cos(k),cy+r*Math.sin(k),d),normal(0,0,1),col,glow,out);}}
@@ -3762,6 +3773,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 125 · объёмная мебель',['Новые модели кроватей, диванов, шкафов, столов и техники','Объёмная сантехника с углублениями, обновлённые фонари и светофоры','Планировка, коллизии и маршруты сохранены']],
  ['Обновление 124 · квартиры',['Новые детали мебели в спальнях, кухнях и ванных','Обновлённая отделка потолков и жилых фасадов','Планировка и проходы жителей сохранены']],
  ['Детали улиц',['Таблички с номерами кварталов','Ограничительные столбики со светлыми полосами','Металлические велостойки','Припаркованные городские велосипеды','Газетные автоматы у тротуаров','Нарисованные мелом классики','Часы на остановках показывают игровое время']],
  ['Решения жителей и водителей',['В дождь свободные пешеходы ищут место под навесом','Жители откладывают отдых на мокрых скамейках','Под дождём пешеходы ускоряют шаг','Покупатели сравнивают очереди в магазинах','Время выхода на смену зависит от расстояния и этажа','При выборе собеседника жители узнают знакомых','Водители снижают скорость во время дождя','Пешеходы оценивают скорость приближающейся машины и видимость на переходе']],
