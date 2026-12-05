@@ -3102,7 +3102,7 @@ const bloomFS=`precision highp float;
 varying vec2 uv;
 uniform sampler2D uImage,uBloom,uLighting,uBlurDepth;
 uniform vec2 uStep,uSceneTexel,uBlurRange;
-uniform float uStage,uNight,uMega,uUseLighting,uFarBlur;
+uniform float uStage,uNight,uMega,uUseLighting,uFarBlur,uInteriorPost;
 uniform vec3 uRayColor;
 vec3 bright(vec2 p){
  vec3 color=texture2D(uImage,p).rgb;
@@ -3169,7 +3169,9 @@ void main(){
    wide+=texture2D(uBloom,uv+vec2(0.,uStep.y)).rgb+texture2D(uBloom,uv-vec2(0.,uStep.y)).rgb;
    halo=mix(halo,wide*.25,.33);
   }
-  color=scene+halo*(1.-scene)*(.44+.46*uNight+uMega*.16);
+  // Broad screen-space glow makes close indoor silhouettes look like duplicate outlines.
+  float glow=mix(.44+.46*uNight+uMega*.16,.13+.19*uNight,uInteriorPost);
+  color=scene+halo*(1.-scene)*glow;
  }
  gl_FragColor=vec4(color,1.);
 }`;
@@ -3312,7 +3314,7 @@ function beginBloom(){
    buf=gl.createBuffer();if(!buf)throw Error('Bloom vertex buffer unavailable');
    gl.bindBuffer(gl.ARRAY_BUFFER,buf);
    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-   const uniforms=Object.fromEntries(['uImage','uBloom','uLighting','uStep','uStage','uNight','uMega','uUseLighting','uRayColor','uBlurDepth','uSceneTexel','uBlurRange','uFarBlur'].map(k=>[k,gl.getUniformLocation(program,k)]));
+   const uniforms=Object.fromEntries(['uImage','uBloom','uLighting','uStep','uStage','uNight','uMega','uUseLighting','uRayColor','uBlurDepth','uSceneTexel','uBlurRange','uFarBlur','uInteriorPost'].map(k=>[k,gl.getUniformLocation(program,k)]));
    bloomPipeline={program,buf,position:gl.getAttribLocation(program,'position'),uniforms,
     limit:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))};
   }catch(e){
@@ -3357,10 +3359,14 @@ function screenSun(atm,m,inside){
 }
 function finishBloom(atm,m,inside){
  const [scene,blur,ping,light]=bloomTargets;
+ // SSAO is computed at reduced resolution with a large kernel, which produces
+ // displaced furniture halos indoors. Use the existing local lighting/contact
+ // shadows instead, and leave the full exterior pass unchanged.
+ const useLighting=!!light&&!inside;
  const {program,buf,position,uniforms}=bloomPipeline;
  gl.disable(gl.DEPTH_TEST);
  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
- if(light){
+ if(useLighting){
   const lighting=lightingPipeline, q=Math.tan(Math.PI/5.5);
   const [sunU,sunV,strength]=screenSun(atm,m,inside);
   gl.bindFramebuffer(gl.FRAMEBUFFER,light.frame);gl.viewport(0,0,light.w,light.h);
@@ -3380,14 +3386,15 @@ function finishBloom(atm,m,inside){
  gl.uniform1i(uniforms.uImage,0);gl.uniform1i(uniforms.uBloom,3);
  gl.uniform1f(uniforms.uNight,1-atm.daylight);
  gl.uniform1i(uniforms.uLighting,7);gl.uniform1f(uniforms.uMega,megaMode?1:0);
- gl.uniform1f(uniforms.uUseLighting,light?1:0);
- gl.uniform1f(uniforms.uFarBlur,megaMaxMode&&fullFragmentPrecision&&scene.depthTexture?1:0);
+ gl.uniform1f(uniforms.uUseLighting,useLighting?1:0);
+ gl.uniform1f(uniforms.uInteriorPost,inside?1:0);
+ gl.uniform1f(uniforms.uFarBlur,!inside&&megaMaxMode&&fullFragmentPrecision&&scene.depthTexture?1:0);
  gl.uniform1i(uniforms.uBlurDepth,2);
  gl.uniform2f(uniforms.uBlurRange,VIEW_NEAR,VIEW_FAR);
  gl.uniform2f(uniforms.uSceneTexel,1/scene.w,1/scene.h);
  gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,scene.depthTexture||scene.color);
  gl.uniform3f(uniforms.uRayColor,atm.tint[0],atm.tint[1]*.91,atm.tint[2]*.76);
- gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,light?light.color:scene.color);
+ gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,useLighting?light.color:scene.color);
  // Keep both samplers complete and distinct from the current draw attachment.
  gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,scene.color);
  gl.activeTexture(gl.TEXTURE0);
@@ -3807,6 +3814,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 131 · устранение ореолов',['Отключено грубое экранное затенение SSAO в помещениях','Уменьшено свечение вокруг мебели, сохранены контактные тени','Уличная постобработка осталась без изменений']],
  ['Обновление 130 · тени помещений',['Контактные тени жителей внутри зданий больше не зависят от солнца','Мягкие тени ограничены границами комнаты и этажом','Устранено смешивание внешней карты солнечных теней с внутренним освещением']],
  ['Обновление 129 · отделка без швов',['Плинтусы построены по фактическому контуру стен, а не по границам комнат','Стыки и углы соединены, дверные проёмы и лифты не перекрываются','Отделка коридоров, прихожих и специализированных зданий']],
  ['Обновление 128 · ремонт',['Исправлены соединения стоек и поручней беговых дорожек','Новые материалы обоев, паркета, плитки и спортивного пола','Плинтусы и карнизы по стенам без перекрытия дверей']],
