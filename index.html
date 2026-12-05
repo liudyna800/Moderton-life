@@ -2784,14 +2784,26 @@ function realDialogue(a,b,topic){const L=b.life,plan=actualPlan(b),mem=L.memory.
  else if(topic==='library'){variants=[['Что изучаешь?',plan],['Часто читаешь?',L.p.study>10?'Чтение — одно из любимых занятий.':'Иногда захожу в библиотеку.'],['Как проходит день?',wellbeing]];}
  else if(['street','travel'].includes(topic)){variants=[['Куда направляешься?',plan],['Как проходит день?',wellbeing],['Что нового?',mem],['Много дел сегодня?',plan]];}
  else{variants=[['Что нового?',mem],['Чем занят?',plan],['Как настроение?',wellbeing],['Как проходит день?',plan]];}
- const prepared=expandedDialogue[topic]||expandedDialogue.general;
+ const prepared=dialogueTopics[topic]||dialogueTopics.general;
  const recent=b.dialogueRecent||(b.dialogueRecent=[]);
  // Contextual answers about plans, shopping lists, needs and memories stay dynamic.
- const usePrepared=Math.random()<.70;
+ const usePrepared=Math.random()<.55;
  const pool=usePrepared?prepared:variants;
  const fresh=pool.filter(pair=>!recent.includes(pair[0]));
  const pair=speechPick(fresh.length?fresh:pool);
  recent.push(pair[0]);if(recent.length>12)recent.shift();return pair;}
+
+// Additional context-specific prepared exchanges.
+const everydayDialogue={"street":[["Как тебе дорога через","Что скажешь про маршрут через","Удобно идти через","Ты часто проходишь через","Стоит ли сворачивать к"],["парк","площадь","остановку","центр","перекрёсток","библиотеку","набережную","магазин","соседний квартал","городскую раду"],["Обычно там спокойно.","Я иду там, когда не спешу.","По тротуару там удобно пройти.","Иногда выбираю этот путь.","Зависит от погоды и времени.","Да, дорогу там легко найти.","В часы пик там оживлённее.","Мне нравится этот маршрут.","Там можно немного передохнуть.","Рядом есть пешеходный переход."]],"work":[["Как у вас обстоят дела с","Уже разобрались с","Есть новости про","Как продвигается","Ты успеваешь закончить"],["документами","отчётом","заявками","письмами","планом на день","расписанием","задачами отдела","рабочими вопросами","подготовкой встречи","проверкой данных"],["Продвигается спокойно.","Понемногу разбираюсь.","Сначала проверю детали.","Часть уже готова.","Сегодня занимаюсь этим.","Ещё нужно немного времени.","Записал, чтобы не забыть.","Обсудим, когда будет возможность.","Проверяю всё по порядку.","Надеюсь закончить в течение смены."]],"home":[["Ты уже занялся","У вас дома всё в порядке с","Как дела с","Сегодня дойдёт очередь до","Не забыл про"],["уборкой","посудой","стиркой","покупками","ужином","завтраком","комнатными растениями","хранением продуктов","домашними делами","порядком в комнате"],["Постепенно этим занимаюсь.","Ещё осталось немного дел.","Планирую заняться позже.","Сегодня всё идёт спокойно.","Сначала закончу другие дела.","Уже обратил на это внимание.","Хочу разобраться в течение дня.","Пока всё под контролем.","Спасибо, что напомнил.","Найду для этого время."]],"shop":[["Как тебе выбор в отделе","Ты уже посмотрел","Что думаешь насчёт","Сравнивал ли ты","Есть ли что-нибудь интересное среди"],["напитков","хлеба","молочных продуктов","круп","овощей","фруктов","сладостей","чая","товаров для дома","товаров на полке"],["Я ещё сравниваю варианты.","Посмотрю внимательнее.","Выбор сегодня неплохой.","Пока не решил, что взять.","Сначала проверю цены.","Нужно посмотреть, что есть дома.","Я обычно выбираю по необходимости.","Можно спокойно всё рассмотреть.","Возьму только то, что нужно.","Сначала проверю список покупок."]],"park":[["Как тебе","Что скажешь про","Ты заметил","Тебе нравится","Часто ли ты замечаешь"],["цветы в парке","дорожки в парке","место у фонтана","скамейки","деревья у дорожки","спортивную площадку","тихий уголок","зелёные клумбы","место для прогулок","площадку рядом"],["Здесь приятно провести время.","Сегодня здесь спокойно.","Люблю иногда сюда приходить.","Здесь можно немного отдохнуть.","Сейчас самое время прогуляться.","Хорошее место для короткого отдыха.","Мне нравится, что вокруг зелено.","Рад, что мы сюда зашли.","Приятно сменить обстановку.","Здесь удобно встретиться."]]};
+const everydayAliases={"family":"home","neighbors":"home","chores":"home","kitchen":"home","colleagues":"work","computer":"work","workbreak":"work","checkout":"shop","service":"shop","parkFriends":"park","leisure":"park","sport":"park","travel":"street","morning":"street","evening":"street","general":"street"};
+for(const [topic,[questions,subjects,replies]] of Object.entries(everydayDialogue)){
+ const target=dialogueTopics[topic]||(dialogueTopics[topic]=[]);
+ for(const q of questions)for(const subject of subjects)for(const answer of replies)
+  target.push([q+' '+subject+'?',answer]);
+}
+for(const [alias,source] of Object.entries(everydayAliases))
+ dialogueTopics[alias]=(dialogueTopics[alias]||[]).concat(dialogueTopics[source].slice(-500));
+
 function niceShift(t){return Math.max(0,Math.floor(t%1440));}
 function startConversation(a,b,walking=false){if(a===b||a.conversation||b.conversation)return null;if(streetChatRisk(a)||streetChatRisk(b)){pedestrianAudit.blockedChats++;return null;}const topic=topicFor(a,b),pair=realDialogue(a,b,topic);let other=realDialogue(b,a,topic);for(let i=0;i<3&&other[0]===pair[0];i++)other=realDialogue(b,a,topic);const key=pairKey(a,b),familiar=(acquaintance.get(key)||0)>0;const greet=familiar?'О, снова встретились!':speechPick(greetings);let lines=walking?[[a,pair[0]],[b,pair[1]]]:[[a,greet],[b,speechPick(replyGreetings)],[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]],[a,speechPick(farewells)]];if(a.seated||b.seated)lines=[[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]]];if(a.task?.host===b.id||b.task?.host===a.id){
  const guest=a.task?.host===b.id?a:b,host=guest===a?b:a;
