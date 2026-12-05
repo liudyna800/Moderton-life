@@ -47,10 +47,3 @@
 #modertonBoot #mlBootSound:disabled{opacity:.55;cursor:default}
 @media(max-width:640px){#modertonBoot .ml-boot-controls{gap:5px;flex-wrap:wrap;justify-content:flex-end}#modertonBoot #mlBootSound{font-size:9px;padding:5px 8px}}
 
-#modertonBoot #mlBootAudioChoice{margin-top:17px;padding-top:14px;border-top:1px solid #9dc9c833}
-#modertonBoot #mlBootAudioChoice[hidden]{display:none!important}
-#modertonBoot #mlBootAudioChoice p{margin:0 0 11px;color:#b2c8ca;font-size:12px;line-height:1.45}
-#modertonBoot .ml-boot-audio-actions{display:flex;gap:8px;flex-wrap:wrap}
-#modertonBoot .ml-boot-audio-actions button{padding:10px 14px;border-radius:8px;font:650 12px system-ui;cursor:pointer;border:1px solid #a2e5d657}
-#modertonBoot #mlBootStartSound{background:#b9eada;color:#102722;flex:1}
-#modertonBoot #mlBootStartSilent{background:#142932;color:#bbd2d4}
