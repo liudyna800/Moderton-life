@@ -1823,28 +1823,58 @@ const civicUsed=new Set();for(const [i,n] of [...civicStaff].sort((a,b)=>Number(
 // Saved games restore the civic workforce to their scheduled workplace because positions were not stored in prior versions.
 const churchVenue=buildings.find(b=>b.church);
 // Audio remains a separate binary file, never embedded in game.js.
-const churchConcertAudio=(()=>{
- let audio=null,localURL=null,loaded=false,fileName='',loading=false,playedDay=-1,startedDay=-1,lastTry=0;
+const churchConcertAudio=(function createChurchConcertAudio(){
+ const PATH='./assets/audio/church-organ.mp3';
+ let audio=null,graph=null,localURL=null,fileName='',preview=false,lastError='',pending=false,serial=0,nextTry=0,failures=0,endedDay=-1,activeDay=-1,needsSync=true,lastClock=null,elapsed=1,smoothed=0,lastMix=null;
+ const audit={seeks:0,plays:0,mixUpdates:0,errors:0,streams:0};
  function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('moderton-church-audio',1);r.onupgradeneeded=()=>r.result.createObjectStore('tracks');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
- async function restore(){try{const d=await db();const r=d.transaction('tracks').objectStore('tracks').get('daily');r.onsuccess=()=>{if(r.result?.blob&&!localURL){localURL=URL.createObjectURL(r.result.blob);fileName=r.result.name;loaded=true;reset();}d.close();};r.onerror=()=>d.close();}catch{}}
- function reset(){if(audio){audio.pause();audio=null;}startedDay=-1;}
- async function importTrack(file){if(!file||file.size>30000000||!(/audio/.test(file.type)||/\.mp3$/i.test(file.name)))throw Error('Выберите MP3 до 30 МБ');reset();if(localURL)URL.revokeObjectURL(localURL);localURL=URL.createObjectURL(file);fileName=file.name;loaded=true;playedDay=-1;let persistent=false;try{const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('tracks','readwrite');tx.objectStore('tracks').put({blob:file,name:file.name},'daily');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});d.close();persistent=true;}catch{}return persistent;}
- function pause(){preview=false;audio?.pause();}
- let preview=false,lastError='';
- function element(){if(!audio){audio=new Audio(localURL||'./assets/audio/church-organ.mp3');audio.preload='metadata';audio.onerror=()=>{lastError='Не удалось загрузить MP3';loading=false;};}return audio;}
- function tryPlay(a){if(loading||!a.paused)return;loading=true;Promise.resolve(a.play()).then(()=>{lastError='';}).catch(e=>{lastError=e.name==='NotAllowedError'?'Нажмите на экран для разрешения звука':e.name;}).finally(()=>{loading=false;});}
- function tick(force=false){if(preview)return;const playing=minutes>=720&&minutes<950&&publicHours(churchVenue)&&!paused&&!document.hidden;
- const config=cityAudio?.config;if(!playing||config?.enabled===false){audio?.pause();return;}
- const a=element(),pos=(minutes-720)/.65;
- if(startedDay!==day){startedDay=day;if(a.readyState>=1)a.currentTime=0;}
- const d=Math.hypot(player.x-(churchVenue.x+6.65),player.z-(churchVenue.z-9.8));a.volume=clamp((config?.master??.75)*(buildingAt(player)===churchVenue?.88:Math.max(0,.24*(1-d/42)))/(1+d*.018),0,1);
- if(a.readyState>=1&&Number.isFinite(a.duration)){if(pos>=a.duration){a.pause();return;}if(Math.abs(a.currentTime-pos)>4){try{a.currentTime=pos;}catch{}}}
- if(a.volume<.002){a.pause();return;}if(a.paused&&(force||performance.now()-lastTry>1800)){lastTry=performance.now();if(a.error)a.load();tryPlay(a);}
+ async function restore(){try{const d=await db(),r=d.transaction('tracks').objectStore('tracks').get('daily');r.onsuccess=()=>{if(r.result?.blob&&!localURL){localURL=URL.createObjectURL(r.result.blob);fileName=r.result.name;resetTrack();}d.close();};r.onerror=()=>d.close();}catch{}}
+ function resetTrack(){serial++;pending=false;failures=0;nextTry=0;endedDay=-1;activeDay=-1;needsSync=true;lastClock=null;lastError='';if(audio){audio.pause();audio.src=localURL||PATH;audio.load();}}
+ async function importTrack(file){if(!file||file.size>30000000||!(/audio/.test(file.type)||/\.mp3$/i.test(file.name)))throw Error('Выберите MP3 до 30 МБ');if(localURL)URL.revokeObjectURL(localURL);localURL=URL.createObjectURL(file);fileName=file.name;resetTrack();let persistent=false;try{const d=await db();await new Promise((resolve,reject)=>{const tx=d.transaction('tracks','readwrite');tx.objectStore('tracks').put({blob:file,name:file.name},'daily');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});d.close();persistent=true;}catch{}return persistent;}
+ function element(){
+  if(graph?.context.state==='closed'){try{audio?.pause();graph.dispose();}catch{}audio=null;graph=null;pending=false;serial++;needsSync=true;lastMix=null;}
+  if(!audio){const a=new Audio();a.preload='metadata';a.volume=0;a.src=localURL||PATH;audio=a;audit.streams++;
+   a.addEventListener('ended',()=>{if(audio!==a)return;if(!preview)endedDay=day;else preview=false;});
+   a.addEventListener('error',()=>{if(audio!==a)return;lastError='Ошибка загрузки MP3';pending=false;failures=Math.max(failures,1);nextTry=performance.now()+15000;audit.errors++;});
+  }
+  if(!graph){const attached=cityAudio?.attachChurchMedia?.(audio);if(attached){graph=attached;audio.volume=1;lastMix=null;}}
+  return audio;
  }
- function togglePreview(){const a=element();if(preview){pause();return false;}preview=true;a.volume=.65;try{a.currentTime=0;}catch{}tryPlay(a);return true;}
- function gesture(){if(!preview)tick(true);}document.addEventListener('pointerdown',gesture,{capture:true,passive:true});document.addEventListener('keydown',gesture,true);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});restore();
- return {tick,pause,importTrack,togglePreview,description:()=>loaded?fileName:'church-organ.mp3 · запись из файлов игры',status:()=>({error:lastError,ready:audio?.readyState||0,playing:!!audio&&!audio.paused})};
+ function pause(){preview=false;serial++;pending=false;if(audio&&!audio.paused)audio.pause();lastClock=null;lastMix=null;}
+ function play(a,force=false){if(pending||!a.paused||!force&&(failures>=3||performance.now()<nextTry))return;pending=true;nextTry=performance.now()+3500;const id=++serial;audit.plays++;try{Promise.resolve(a.play()).then(()=>{if(id!==serial)return;lastError='';failures=0;}).catch(e=>{if(id!==serial)return;lastError=e.name==='NotAllowedError'?'Нажмите на экран для разрешения звука':String(e.name||e);if(e.name!=='NotAllowedError')failures++;nextTry=performance.now()+5000;}).finally(()=>{if(id===serial)pending=false;});}catch(e){pending=false;lastError=String(e);failures++;nextTry=performance.now()+5000;}}
+ function acoustics(){
+  const dx=Math.abs(player.x-churchVenue.x)-churchVenue.w/2,dz=Math.abs(player.z-churchVenue.z)-churchVenue.d/2;
+  const signed=Math.max(dx,dz)>0?-Math.hypot(Math.max(dx,0),Math.max(dz,0)):Math.min(-dx,-dz);
+  const s=clamp((signed+1.8)/4.0,0,1),inside=s*s*(3-2*s),d=Math.hypot(player.x-(churchVenue.x+6.65),player.z-(churchVenue.z-9.8));
+  const outer=Math.max(0,1-d/42),gain=(.11*outer*(1-inside)+.53*inside)/(1+d*.016);
+  return {gain,cut:1800+inside*6600,echo:.025+inside*.075};
+ }
+ function mix(a,m,dt){
+  if(graph){if(!lastMix||Math.abs(m.gain-lastMix.gain)>.002||Math.abs(m.cut-lastMix.cut)>45||Math.abs(m.echo-lastMix.echo)>.002){graph.mix(m.gain,m.cut,m.echo);lastMix={...m};audit.mixUpdates++;}}
+  else{const target=clamp(m.gain*(cityAudio?.config?.master??.75)*.74,0,1);smoothed+=(target-smoothed)*(1-Math.exp(-Math.max(.08,dt)*4));a.volume=clamp(smoothed,0,1);}
+ }
+ function align(a,pos){if(!needsSync||a.readyState<1||a.seeking||!Number.isFinite(a.duration))return;if(pos>=a.duration){endedDay=day;needsSync=false;if(!a.paused)a.pause();return;}try{if(Math.abs(a.currentTime-pos)>.75){a.currentTime=Math.max(0,pos);audit.seeks++;}needsSync=false;}catch{needsSync=false;}}
+ function tick(dt=.18,force=false){
+  try{
+   if(preview)return;
+   elapsed+=Number.isFinite(dt)?Math.max(0,dt):.18;if(!force&&elapsed<.18)return;const step=Math.min(.5,elapsed);elapsed=0;
+   const enabled=cityAudio?.config?.enabled!==false,playing=churchVenue&&minutes>=720&&minutes<950&&publicHours(churchVenue)&&!paused&&!document.hidden&&enabled;
+   if(!playing){if(audio&&!audio.paused)audio.pause();lastClock=null;return;}
+   const pos=(minutes-720)/.65,m=acoustics(),clock=day*1440+minutes;
+   if(activeDay!==day){activeDay=day;endedDay=-1;needsSync=true;lastClock=null;failures=0;nextTry=0;}
+   if(lastClock!==null&&Math.abs(clock-lastClock)>4){needsSync=true;endedDay=-1;}lastClock=clock;
+   if(endedDay===day)return;
+   // Start only when audible. Once started, keep the same stream even outside.
+   if((!audio||audio.paused)&&m.gain<.002)return;
+   const a=element();mix(a,m,step);align(a,pos);if(endedDay===day)return;
+   if(a.error){if(force&&performance.now()>=nextTry&&failures<3){failures++;a.load();nextTry=performance.now()+15000;}return;}
+   if(a.paused)play(a,force);
+  }catch(e){audit.errors++;lastError=String(e);nextTry=performance.now()+10000;if(audio&&!audio.paused)try{audio.pause();}catch{}}
+ }
+ function togglePreview(){try{if(preview){pause();return false;}const a=element();preview=true;failures=0;nextTry=0;needsSync=true;if(a.error)a.load();if(a.readyState>=1&&!a.seeking)a.currentTime=0;mix(a,{gain:.48,cut:8400,echo:.10},.5);if(!graph){smoothed=.45;a.volume=.45;}play(a,true);return true;}catch(e){lastError=String(e);preview=false;return false;}}
+ function gesture(){if(!preview&&!paused&&!document.hidden)tick(.18,true);}
+ document.addEventListener('pointerdown',gesture,{capture:true,passive:true});document.addEventListener('keydown',gesture,true);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});restore();
+ return {tick,pause,importTrack,togglePreview,description:()=>fileName||'church-organ.mp3 · запись из файлов игры',status:()=>({error:lastError,ready:audio?.readyState||0,playing:!!audio&&!audio.paused,graph:!!graph,...audit})};
 })();
 function churchProgramPanel(){
  panel('<div class="brand">ЦЕРКОВЬ · РАСПИСАНИЕ</div><h2>Приход и органный зал</h2><p>Открыто ежедневно 08:00–20:00</p><p>09:00–10:20 · Утренняя молитва<br>12:00–15:50 · Органный концерт<br>16:00–17:30 · Вечерняя служба</p><p>Священник: <span id="churchPriestName"></span></p><p>Музыкальная запись: <span id="churchFileName"></span></p><label>Импорт MP3 для ежедневного концерта <input type="file" accept="audio/mpeg,.mp3" id="churchFile"></label><p id="churchImportStatus" class="small">Запись находится в файлах игры.</p><button id="churchAudioTest">Проверить музыку</button><p id="churchLiveStatus" class="small"></p><button id="churchBack">Назад</button>');
@@ -2505,13 +2535,13 @@ function updateBusinesses(dt=0,force=false){businessTick+=dt;if(!force&&business
  }if(dirty)refreshBusinessLighting();if(force)syncUniforms();}
 let churchDispatchClock=0;
 function dispatchChurch(dt){
- churchDispatchClock+=dt;if(churchDispatchClock<2)return;churchDispatchClock=0;
+ churchDispatchClock+=dt;if(churchDispatchClock<4)return;churchDispatchClock=0;
  if(!churchVenue||!publicHours(churchVenue)||!churchPriest)return;
  const event=churchEventKey(minutes),active=npcs.filter(n=>n.task?.b===churchVenue&&!n.priest).length,goal=event==='concert'?14:event==='visit'?4:9;
  if(churchPriest.task?.b!==churchVenue&&!churchPriest.liftRide&&!churchPriest.stairWalk&&!churchPriest.path.length&&!churchPriest.conversation){churchPriest.think=0;if(churchPriest.task&&churchPriest.arrived)churchPriest.task.duration=churchPriest.activity;}
  if(active>=goal)return;
  const candidates=npcs.filter(n=>!n.priest&&n.flexible&&n.task?.b!==churchVenue&&!n.path.length&&!n.liftRide&&!n.stairWalk&&!n.conversation&&!n.shoppingIntent&&!n.life.returnHome&&n.energy>=30&&n.food>=30&&n.hygiene>=25&&n.churchVisitEvent!==day+':'+event&&!['eat','wash','sleep'].includes(n.task?.mode)).sort((a,b)=>dist(a,churchVenue)-dist(b,churchVenue));
- for(const n of candidates.slice(0,2)){n.churchInvitation=day+':'+event;if(n.task&&n.arrived)n.task.duration=n.activity;n.think=0;}
+ for(const n of candidates.slice(0,1)){n.churchInvitation=day+':'+event;if(n.task&&n.arrived)n.task.duration=n.activity;n.think=0;}
 }
 function npcUpdate(dt){restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+1)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];if(trafficFinishCrossing(n,dt))continue;
 if(holdCitizenForTalk(n))continue;if(n.flexible&&n.job!=='самозанятый'&&n.lastPaid!==day&&minutes>=480+(n.id%120)){n.wallet=Math.min(1e7,n.wallet+180+n.id%5*15);n.lastPaid=day;}if(n.gateCooldown)n.gateCooldown.left=Math.max(0,n.gateCooldown.left-dt);const held=n.path.find(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n);if(held){n.gateHeld=(n.gateHeld||0)+dt;if(n.gateHeld>14){stabilityAudit.gateExpirations++;retreatGate(n,held.gate);continue;}}n.greetCooldown=Math.max(0,(n.greetCooldown||0)-dt);n.food=clamp(n.food-dt*.024,0,100);n.energy=clamp(n.energy-dt*.015,0,100);n.social=clamp(n.social-dt*.018,0,100);n.hygiene=clamp(n.hygiene-dt*.014,0,100);n.life.clean=clamp(n.life.clean-dt*.012,0,100);n.life.mood=clamp(n.life.mood+dt*((n.food+n.energy+n.social+n.hygiene)/400-.65)*.20,0,100);n.chat=Math.max(0,n.chat-dt);if(n.stairWalk){if(n.conversation)endConversation(n.conversation);updateStairCitizen(n,dt);continue;}if(n.liftRide){n.liftRide.left-=dt;if(n.liftRide.left<=0){const ride=n.liftRide;if(leaveLift(n,ride)){n.state='Вышел из лифта';citizenAudit.liftTrips++;}else{ride.left=.35;ride.waited=(ride.waited||0)+.35;crowdAudit.liftWaits++;if(ride.waited>10)rescueLift(n,ride);}}continue;}const businessHere=buildingAt(n),h=businessHere?.business;if(h?.phase==='closing'&&h.closingKeeper===n&&npcs.some(o=>o!==n&&buildingAt(o)===businessHere)){n.state='Проверяет здание перед закрытием';n.think=0;continue;}smartReview(n);reconsiderLeisure(n);if(streetHabit(n,dt))continue;
@@ -4717,7 +4747,7 @@ if(npcAccumulator+1e-6>=1/simulationRate()){
  const t0=performance.now();npcUpdate(step);
  simulationMs=simulationMs*0.9+(performance.now()-t0)*0.1;simulationTicks++;
 }
-trafficUpdate(dt);animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick();cityLife?.tick(dt);if(now-saveT>=12000){saveT=now;save()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,sunlight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
+trafficUpdate(dt);animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(now-saveT>=12000){saveT=now;save()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,sunlight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
 if(realGL)bindStreetContact();
 renderPuddleMirror(atm,m,eye,inside);
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -4827,7 +4857,7 @@ cityAudio=(()=>{
  voiceBuffer(q.text).then(b=>{if(ticket!==voiceTicket||paused||!canPlay('people')||!cfg.voice)return;const p=position(n,15);if(!p){voiceBusyUntil=tickClock;return;}if(b){currentVoice=bufferShot(b,'people',p,.9,pitch,'speech');if(currentVoice){currentVoice.actor=n;audit.voiceLines++;voiceBusyUntil=tickClock+b.duration/pitch+.18;return;}}try{const voices=window.speechSynthesis?.getVoices()?.filter(v=>v.localService&&/^ru/i.test(v.lang));if(voices?.length&&window.SpeechSynthesisUtterance){const u=new SpeechSynthesisUtterance(q.text);u.voice=voices[n.id%voices.length];u.lang='ru-RU';u.rate=.93+n.id%5*.035;u.pitch=.88+n.id%7*.06;u.volume=clamp(p.gain*cfg.master*cfg.people*.8,0,1);voiceNative=true;u.onend=u.onerror=()=>{if(ticket===voiceTicket){voiceNative=false;voiceBusyUntil=tickClock+.15;}};speechSynthesis.speak(u);audit.nativeLines++;voiceBusyUntil=tickClock+Math.min(8,1+q.text.length*.074);return;}}catch{}event('murmur',n,'people',.8,14,pitch);audit.murmurs++;voiceBusyUntil=tickClock+1.1;}).catch(()=>{audit.errors++;voiceBusyUntil=tickClock;});}
  function surface(n){if(n.stairActive||n.stairWalk)return 'stairs';const b=buildingAt(n);if(b){if(b.mcd||b.aurora||b.bank||b.kiosk)return 'tile';if(b.type==='home'||b.type==='residence'){const floor=b.floors[n.floor||0];const room=floor?roomForPoint(floor,n):null;return room&&/спальн|гостин/i.test(room.name)?'carpet':room&&/кухн|ванн|туалет/i.test(room.name)?'tile':'wood';}return 'concrete';}if(weather.wet>.45)return 'wetStep';if(onRoad(n.x,n.z))return 'asphalt';const p=parkAt(n);if(p&&!parkPath(n.x-p.x,n.z-p.z))return 'grass';return 'concrete';}
  const activitySound={breakfast:['cooking','dish','eat'],tea:['cup','drink'],picnic:['bag','eat','drink'],dishes:['waterTap','dish'],mealprep:['cooking','dish'],unpack:['bag','zipper'],auroraBrowse:['bag','paper'],auroraVisit:['scanner','register'],readhome:['paper'],study:['paper','keyboard'],journal:['paper'],research:['keyboard','paper'],browse:['paper'],checklist:['paper'],exercise:['ball','breath'],stretch:['breath'],plants:['waterTap'],laundry:['waterTap','shower'],cleanroom:['bag','paper'],dress:['zipper'],trash:['trash'],spit:['cough'],workbreak:['cup','chair'],work:['keyboard','mouse','paper','printer'],mcdOrder:['scanner','register','bag'],mcdMeal:['dish','eat','drink'],coffee:['cup','drink'],eat:['eat','dish'],cook:['cooking','dish'],wash:['waterTap'],shower:['shower'],toilet:['toilet'],tidy:['paper','chair'],shop:['bag','scanner'],auroraShop:['bag','scanner'],bankVisit:['keyboard','coins'],read:['paper'],library:['paper'],sport:['ball','breath'],gym:['ball','breath'],phone:['phone'],tv:['chair'],rest:['chair'],sleep:['bed']};
- function scanPeople(){if(currentVoice?.actor&&shots.has(currentVoice)){const p=position(currentVoice.actor,15);if(p)setChain(currentVoice,p,.9);else stopVoice();}const nearest=[...npcs,...trafficVisitors].filter(n=>!n.liftRide&&dist(n,player)<15).sort((a,b)=>dist(a,player)-dist(b,player)).slice(0,fastMode?12:22);let count=0;for(const n of nearest){let st=actors.get(n);if(!st){st={x:n.x,z:n.z,t:tickClock,travel:0,mode:null,activity:0};actors.set(n,st);continue;}const d=Math.hypot(n.x-st.x,n.z-st.z),elapsed=tickClock-st.t;st.x=n.x;st.z=n.z;st.t=tickClock;if(elapsed<.75&&d<2.1&&!n.seated&&!n.lying){st.travel+=d;if(st.travel>.57){st.travel%=.57;if(count++<5)event(surface(n),n,'people',.53,13,.9+n.id%9*.027);}}else st.travel=0;
+ function scanPeople(){if(currentVoice?.actor&&shots.has(currentVoice)){const p=position(currentVoice.actor,15);if(p)setChain(currentVoice,p,.9);else stopVoice();}const nearest=[...npcs,...trafficVisitors].filter(n=>!n.liftRide&&dist(n,player)<15).sort((a,b)=>dist(a,player)-dist(b,player)).slice(0,fastMode?12:22);let count=0;for(const n of nearest){let st=actors.get(n);if(!st){st={x:n.x,z:n.z,t:tickClock,travel:0,mode:null,activity:0};actors.set(n,st);continue;}const d=Math.hypot(n.x-st.x,n.z-st.z),elapsed=tickClock-st.t;st.x=n.x;st.z=n.z;st.t=tickClock;if(elapsed<.75&&d<2.1&&!n.seated&&!n.lying){st.travel+=d;if(st.travel>.57){st.travel%=.57;if(count++<5)event(surface(n),n,'people',.37,13,.9+n.id%9*.027);}}else st.travel=0;
  const mode=n.arrived&&!n.path?.length?n.task?.mode:null;if(mode!==st.mode){st.mode=mode;st.activity=tickClock+rand()*1.2;if(n.seated)event('chair',n,'people',.5,8);}if(mode&&activitySound[mode]&&tickClock>st.activity){const list=activitySound[mode];event(list[Math.floor(rand()*list.length)],n,'people',.45,9);st.activity=tickClock+2+rand()*5;}if(n.task?.mode==='trash'&&n.task.binDone&&!st.trash){event('trash',n,'people',.75,9);st.trash=true;}if(n.task?.mode!=='trash')st.trash=false;if(n.streetGesture?.done&&!st.gesture){event('cough',n,'people',.38,9);st.gesture=true;}if(!n.streetGesture)st.gesture=false;
  }}
  function scanDoors(){for(const d of doors){if(dist(d,player)>17)continue;let st=doorState.get(d);if(!st){doorState.set(d,{open:d.open,target:d.target,t:tickClock});continue;}if(tickClock-st.t<.6){if(st.target!==d.target&&Math.abs(d.open-d.target)>.05)event(d.entry&&(d.building?.mcd||d.building?.aurora||d.building?.bank)?'glassSlide':/лифт/i.test(d.name)?'metalSlide':d.target?'doorOpen':'doorClose',d,'world',.85,14);if(st.open>.04&&d.open<=.04)event('doorLatch',d,'world',.9,12);}Object.assign(st,{open:d.open,target:d.target,t:tickClock});}}
@@ -4845,7 +4875,25 @@ cityAudio=(()=>{
  document.addEventListener('visibilitychange',pageVisibility);addEventListener('pagehide',()=>{mutedByPage=true;silenceWorld();sync();});const gestureUnlock=e=>{if(e.isTrusted&&cfg.enabled&&(ctx?.state!=='running'||mutedByPage))unlock(true);};for(const name of ['pointerdown','pointerup','touchend','keydown','click'])document.addEventListener(name,gestureUnlock,{capture:true,passive:true});addEventListener('pageshow',pageVisibility);addEventListener('focus',pageVisibility);$('audioRecover').onclick=()=>{cfg.enabled=true;if(cfg.master===0)cfg.master=.75;if(cfg.ui===0)cfg.ui=.55;store();unlock(true);setTimeout(()=>{event('success',null,'ui',1);audioIndicator();},180);};audioIndicator();
  document.addEventListener('click',e=>{if(e.target.closest?.('button')&&!e.target.closest?.('[data-sound],#voiceTest')){if(performance.now()-lastUI>45){lastUI=performance.now();event('uiClick',null,'ui',.75);}}},true);
  function status(){return {context:ctx?.state||'unavailable',enabled:cfg.enabled,types:Object.keys(bank).length,variants:Object.keys(bank).filter(k=>!loopKeys.has(k)).length*8+loopKeys.size,embeddedVoices:modertonVoice.count,activeShots:shots.size,activeLoops:loops.size,cache:cache.size,decoded:decoded.size,...audit};}
- return {tick,event,say,action,unlock,settings,silenceWorld,stopVoice,status,config:cfg,previewAll(){if(!canPlay('ui'))return 0;for(const name in bank)for(let v=0;v<(loopKeys.has(name)?1:8);v++)make(name,v);return audit.generated;}};
+ // One lightweight media graph, sharing the existing audio context and master limiter.
+ const churchMediaGraphs=new WeakMap();
+ function attachChurchMedia(element){
+  if(!ctx||ctx.state!=='running'||!master)return null;
+  const old=churchMediaGraphs.get(element);if(old)return old;
+  let source=null,filter=null,level=null,delay=null,wet=null;
+  try{
+   filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=2200;filter.Q.value=.3;
+   level=ctx.createGain();level.gain.value=0;
+   delay=ctx.createDelay(.25);delay.delayTime.value=.135;
+   wet=ctx.createGain();wet.gain.value=.035;
+   filter.connect(level);level.connect(master);level.connect(delay);delay.connect(wet);wet.connect(master);
+   source=ctx.createMediaElementSource(element);source.connect(filter);
+   const context=ctx;
+   const graph={context,mix(gain,cut,echo){const t=context.currentTime;for(const [p,v,tau] of [[level.gain,gain,.21],[filter.frequency,cut,.24],[wet.gain,echo,.26]]){p.cancelScheduledValues(t);p.setTargetAtTime(v,t,tau);}},dispose(){for(const node of [source,filter,level,delay,wet])try{node.disconnect();}catch{}}};
+   churchMediaGraphs.set(element,graph);return graph;
+  }catch(e){audit.errors++;audit.lastError='church audio: '+String(e);if(source)try{source.connect(master);}catch{}for(const node of [filter,level,delay,wet])try{node?.disconnect();}catch{}return null;}
+ }
+ return {tick,event,say,action,unlock,settings,silenceWorld,stopVoice,status,config:cfg,attachChurchMedia,previewAll(){if(!canPlay('ui'))return 0;for(const name in bank)for(let v=0;v<(loopKeys.has(name)?1:8);v++)make(name,v);return audit.generated;}};
 })();
 
 // 0.95: optional civic activities and city phone. Uses existing navigation, money and venues.
