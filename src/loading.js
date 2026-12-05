@@ -5,32 +5,43 @@ let phase=0,finished=false,failed=false;
 
 // Loading soundtrack is independent of the engine and never delays boot.
 function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
- let stopped=false,muted=false,playing=false,attempt=0,fadeTimer=0;
- const targetVolume=.65,fadeMs=1500;
- media.preload='auto';media.loop=false;media.volume=targetVolume;
+ let stopped=false,muted=false,pending=null,fadeTimer=0,serial=0;
+ const targetVolume=1,fadeMs=2200;
+ media.preload='auto';media.loop=true;media.volume=targetVolume;
  function label(text,pressed){button.textContent=text;button.setAttribute('aria-pressed',String(pressed));}
- function stop(){attempt++;media.pause();media.volume=0;try{media.currentTime=0;}catch{}playing=false;}
- async function play(){
-  if(stopped||muted||playing)return;
-  const token=++attempt;media.volume=targetVolume;
-  try{await media.play();if(stopped||muted||token!==attempt){media.pause();return;}playing=true;label('Звук: включён',true);}
-  catch{if(!stopped&&!muted&&token===attempt)label('Включить звук',false);}
+ function stop(){serial++;pending=null;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
+ function play(){
+  if(stopped||muted)return Promise.resolve('silent');
+  if(!media.paused&&!pending)return Promise.resolve('playing');
+  if(pending)return pending;
+  const token=++serial;media.volume=targetVolume;
+  const run=Promise.resolve().then(()=>media.play());
+  pending=run.then(()=>{if(stopped||muted||token!==serial)return 'silent';label('Звук: включён',true);return 'playing';},error=>{if(stopped||muted||token!==serial)return 'silent';label('Включить звук',false);return error?.name==='NotAllowedError'?'blocked':'unavailable';}).finally(()=>{if(token===serial)pending=null;});
+  return pending;
  }
- function gesture(){if(!stopped&&!muted&&!playing)void play();}
- function toggle(event){event.stopPropagation();if(stopped)return;if(playing){muted=true;stop();label('Звук: выключен',false);}else{muted=false;void play();}}
+ // Call play directly within a trusted click, even on browsers requiring transient activation.
+ function gesturePlay(){
+  if(stopped)return Promise.resolve('silent');
+  muted=false;serial++;pending=null;media.volume=targetVolume;
+  const token=serial;
+  let run;try{run=media.play();}catch(e){return Promise.resolve('unavailable');}
+  pending=Promise.resolve(run).then(()=>{if(stopped||muted||token!==serial)return 'silent';label('Звук: включён',true);return 'playing';},()=>{if(token===serial)label('Включить звук',false);return 'unavailable';}).finally(()=>{if(token===serial)pending=null;});
+  return pending;
+ }
+ function silence(){muted=true;stop();label('Звук: выключен',false);}
+ function toggle(event){event.stopPropagation();if(stopped)return;if(!media.paused||pending&&!muted){silence();}else void gesturePlay();}
  function fade(){
-  if(stopped)return;stopped=true;attempt++;button.disabled=true;
-  document.removeEventListener('pointerdown',gesture,true);document.removeEventListener('keydown',gesture,true);button.removeEventListener('click',toggle);
-  if(media.paused||!playing){stop();return;}
+  if(stopped)return;stopped=true;serial++;pending=null;button.disabled=true;button.removeEventListener('click',toggle);
+  if(media.paused){stop();return;}
   const initial=media.volume,started=performance.now();
-  fadeTimer=setInterval(()=>{const t=Math.min(1,(performance.now()-started)/fadeMs);media.volume=Math.max(0,initial*(1-t)*(1-t));if(t>=1){clearInterval(fadeTimer);stop();}},40);
+  fadeTimer=setInterval(()=>{const t=Math.min(1,(performance.now()-started)/fadeMs);media.volume=Math.max(0,initial*(1-t));if(t>=1){clearInterval(fadeTimer);stop();}},35);
+  // A background tab may throttle intervals. Stop audio even if the animation is delayed.
+  setTimeout(()=>{clearInterval(fadeTimer);stop();},fadeMs+200);
  }
- media.addEventListener('ended',()=>{playing=false;if(!stopped)label('Повторить звук',false);});
- media.addEventListener('error',()=>{playing=false;if(!stopped){label('Звук недоступен',false);button.disabled=true;}});
+ media.addEventListener('error',()=>{if(!stopped){label('Звук недоступен',false);button.disabled=true;}});
  button.addEventListener('click',toggle);
- document.addEventListener('pointerdown',gesture,true);document.addEventListener('keydown',gesture,true);
- label('Включить звук',false);void play();
- return {fade};
+ label('Включить звук',false);
+ return {play,gesturePlay,silence,fade};
 }
 const bootSound=createBootSound(document.getElementById('mlBootSound'));
 
@@ -45,5 +56,18 @@ async function boot(){try{for(let i=0;i<modules.length;i++){if(failed)return;sta
 stage(0,'Запуск симуляции','Подключение компонентов');
 // Give the browser one opportunity to paint the loading screen before synchronous world construction.
 // A background tab does not depend on requestAnimationFrame to start.
-if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
+let bootStarted=false;
+function begin(){if(bootStarted||failed)return;bootStarted=true;document.getElementById('mlBootAudioChoice').hidden=true;document.getElementById('mlBootSound').disabled=false;if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));}
+async function prepareAudio(){
+ const choice=document.getElementById('mlBootAudioChoice'),soundButton=document.getElementById('mlBootSound');
+ const outcome=await Promise.race([bootSound.play(),new Promise(resolve=>setTimeout(()=>resolve('slow'),1800))]);
+ if(failed)return;
+ if(outcome!=='blocked'){begin();return;}
+ // Autoplay permission is controlled by the browser, not by stored game settings.
+ soundButton.disabled=true;choice.hidden=false;
+ status.textContent='Готов к запуску';detail.textContent='Выберите режим звука';
+ document.getElementById('mlBootStartSound').onclick=()=>{if(bootStarted)return;void bootSound.gesturePlay();begin();};
+ document.getElementById('mlBootStartSilent').onclick=()=>{if(bootStarted)return;bootSound.silence();begin();};
+}
+void prepareAudio();
 })();
