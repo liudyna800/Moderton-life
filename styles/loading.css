@@ -42,10 +42,6 @@
 @media(prefers-reduced-motion:reduce){#modertonBoot,#modertonBoot #mlBootFill{transition:none}}
 
 #modertonBoot .ml-boot-controls{display:flex;align-items:center;gap:12px}
-#modertonBoot #mlBootSound{font:600 10px/1.3 system-ui,sans-serif;color:#cde9e3;background:#142731;border:1px solid #90bdb74d;border-radius:20px;padding:7px 12px;white-space:nowrap;cursor:pointer}
-#modertonBoot #mlBootSound[aria-pressed="true"]{color:#b6f2d9;border-color:#98d3b877}
-#modertonBoot #mlBootSound:disabled{opacity:.55;cursor:default}
-@media(max-width:640px){#modertonBoot .ml-boot-controls{gap:5px;flex-wrap:wrap;justify-content:flex-end}#modertonBoot #mlBootSound{font-size:9px;padding:5px 8px}}
 
 
 /* Three-second studio ident. Only composited transforms and opacity animate. */
@@ -70,8 +66,15 @@
 /* The ident stays visible while the audio buffer is prepared; no premature fade. */
 #modertonBoot .ml-intro.ml-intro-active{animation:none}
 #modertonBoot .ml-intro.ml-intro-finish{opacity:0;transition:opacity .35s ease}
-#modertonBoot #mlIntroAudioStatus{margin-top:17px;color:#72989e;font-size:10px;letter-spacing:.12em;font-weight:500}
 @media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro.ml-intro-finish{transition:none}}
 
-#modertonBoot #mlLoadingAudioStatus{margin-top:12px;color:#9dc0bf;font-size:11px;line-height:1.5;letter-spacing:0}
-#modertonBoot #mlIntroAudioStatus{max-width:38ch;line-height:1.5;letter-spacing:.035em;color:#a7c4c5}
+
+#modertonBoot .ml-intro-play{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-width:clamp(150px,28vw,216px);min-height:52px;margin-top:30px;padding:14px 30px;border:1px solid #c5f1df;border-radius:9px;background:linear-gradient(135deg,#dbf7e9,#9dd8c8);box-shadow:0 9px 34px #77c6b62c;color:#102a29;font:700 15px/1.2 system-ui,sans-serif;letter-spacing:.07em;cursor:pointer;transition:transform .18s ease,box-shadow .18s ease}
+#modertonBoot .ml-intro-play svg{width:21px;height:21px}
+#modertonBoot .ml-intro-play:hover{transform:translateY(-2px);box-shadow:0 12px 42px #9cdecb50}
+#modertonBoot .ml-intro-play:focus-visible{outline:2px solid #f5d4a4;outline-offset:5px}
+#modertonBoot .ml-intro-play:active{transform:scale(.98)}
+#modertonBoot .ml-intro-play:disabled{pointer-events:none;opacity:.75}
+#modertonBoot .ml-intro-active .ml-intro-play{animation:mlIntroReveal .7s .35s both}
+@media(max-height:420px){#modertonBoot .ml-intro-play{margin-top:16px;min-height:42px;padding:9px 24px}}
+@media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro-active .ml-intro-play{animation:none;transition:none}}
