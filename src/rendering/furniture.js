@@ -19,7 +19,7 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
  const B=(x,y,z,W,H,D,c,r=.04,t=.045)=>p.b(x,y,z,W,H,D,c,r,t);
  const legs=(W,D,Y=.12)=>{for(const a of [-1,1])for(const b of [-1,1])R(a*(W/2-.075),Y/2,b*(D/2-.075),.075,Y,.075,steel,.012);};
  const pulls=(x,y,z,W=.13)=>{p(x-W*.36,y,z-.015,.025,.035,.028,steel);p(x+W*.36,y,z-.015,.025,.035,.028,steel);R(x,y,z,W,.027,.027,metal,.008);};
- const cabinet=(W,D,H,c=timber)=>{p(0,.055,0,W-.09,.11,D-.075,dark);R(0,(H+.10)/2,0,W-.016,H-.10,D-.018,c,.018);p(0,H-.025,0,W,.05,D,stone);const count=Math.max(1,Math.round(W/.48)),panel=W/count;for(let i=0;i<count;i++){const x=-W/2+panel*(i+.5);R(x,(H+.10)/2,D/2-.004,panel-.022,H-.17,.022,tint(c,1.08),.007);pulls(x,H*.73,D/2+.012,Math.min(.17,panel*.55));}};
+ const cabinet=(W,D,H,c=timber)=>{p(0,.050,0,W-.09,.10,D-.075,dark);R(0,(H+.054)/2,0,W-.016,H-.146,D-.018,c,.018);p(0,H-.023,0,W,.046,D,stone);const count=Math.max(1,Math.round(W/.48)),panel=W/count;for(let i=0;i<count;i++){const x=-W/2+panel*(i+.5);R(x,(H+.10)/2,D/2-.004,panel-.022,H-.17,.022,tint(c,1.08),.007);pulls(x,H*.73,D/2+.012,Math.min(.17,panel*.55));}};
  if(label==='Кровать'){
   legs(w,d,.13);R(0,.22,0,w-.04,.22,d-.035,timber,.035);
   R(0,.405,0,w-.07,.20,d-.08,linen,.045);
@@ -47,11 +47,11 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
   p(0,h-.035,0,w,.07,d,edge);return true;
  }
  if(['Комод','Тумбочка','Полотенца','Шкаф документов'].includes(label)){
-  let H=label==='Тумбочка'?.55:h;legs(w,d,.085);R(0,(H+.08)/2,0,w-.025,H-.08,d-.025,timber,.019);
+  let H=label==='Тумбочка'?.55:h;legs(w,d,.085);R(0,(H+.043)/2,0,w-.025,H-.127,d-.025,timber,.019);
   let count=label==='Тумбочка'?2:3,dh=(H-.12)/count;
   for(let i=0;i<count;i++){const Y=.085+dh*(i+.5);R(0,Y,d/2-.004,w-.035,dh-.018,.028,oak,.008);pulls(0,Y,d/2+.013,Math.min(.21,w*.43));}
   p(0,H-.018,0,w,.036,d,stone);
-  if(label==='Тумбочка'){R(0,.58,0,.15,.04,.15,steel,.012);p(0,.665,0,.032,.15,.032,steel);R(0,.765,0,.18,.15,.18,cream,.035);}
+  if(label==='Тумбочка'){p.t(0,H+.002,0,[[0,.076],[.015,.076],[.026,.058]],steel,16);p.t(0,H+.029,0,[[0,.014],[.14,.014]],metal,10);p.t(0,H+.159,0,[[0,.105],[.014,.105],[.13,.065],[.14,.064]],cream,20);p.t(0,H+.155,0,[[0,.077],[.003,.077]],white,16,1.2);}
   if(label==='Полотенца')for(let i=0;i<2;i++)R(0,H+.033+i*.05,0,w*.77,.055,d*.77,i?cream:fabric,.015);
   return true;
  }
@@ -90,22 +90,30 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
  if(label==='Кухонная мойка'||label==='Раковина'){
   const kitchen=label==='Кухонная мойка',Y=kitchen?.92:.86;
   cabinet(w,d,Y-.07);
-  B(0,Y-.015,0,w-.035,.17,d-.025,kitchen?metal:white,.065,.075);
-  R(0,Y-.065,0,.075,.012,.075,steel,.005);
-  R(0,Y+.08,-d*.32,.055,.22,.055,metal,.012);R(0,Y+.18,-d*.19,.055,.055,.22,metal,.012);
-  p(.075,Y+.06,-d*.32,.075,.028,.035,steel);
+  B(0,Y-.015,0,w-.035,.17,d-.025,kitchen?metal:white,.065,.085);
+  const rim=Y+.07,rear=-d/2+.052;
+  p.t(0,Y-.051,0,[[0,.033],[.008,.033]],steel,12);
+  p.t(0,rim+.001,rear,[[0,.032],[.015,.032]],metal,12);
+  p.t(0,rim+.016,rear,[[0,.019],[.14,.019]],metal,12);
+  p(0,rim+.145,rear+.075,.038,.035,.188,metal);p(0,rim+.121,rear+.15,.032,.035,.032,steel);
+  p(.048,rim+.024,rear,.067,.022,.030,steel);
   if(!kitchen){R(0,1.46,-d/2+.023,w-.09,.65,.046,steel,.012);p(0,1.46,-d/2+.05,w-.15,.59,.014,rgb('b3cbd2'));p(-w*.26,1.54,-d/2+.059,.035,.28,.004,rgb('e7eff0'));}
   return true;
  }
  if(label==='Ванна / душ'){
   R(0,.095,0,w-.08,.19,d-.08,cream,.035);
-  B(0,.405,0,w,.43,d,white,.09,.085);
-  R(w*.33,.26,0,.075,.012,.075,steel,.007);
-  R(-w*.37,.68,-d*.18,.06,.18,.06,metal,.01);R(-w*.29,.77,-d*.18,.26,.055,.055,metal,.012);
-  p(-w*.40,.65,-d*.25,.10,.037,.08,steel);return true;
+  B(0,.405,0,w,.43,d,white,.09,.12);
+  p.t(w*.24,.267,0,[[0,.038],[.008,.038]],steel,14);
+  const end=-w/2+.061,rim=.62;
+  p.t(end,rim+.001,0,[[0,.037],[.015,.037]],metal,14);
+  p.t(end,rim+.016,0,[[0,.021],[.15,.021]],metal,14);
+  p(end+.104,rim+.155,0,.245,.042,.042,metal);
+  p(end+.211,rim+.125,0,.034,.049,.034,steel);
+  for(const side of [-1,1]){p.t(end,rim+.001,side*.11,[[0,.029],[.045,.024]],metal,12);p(end,rim+.048,side*.11,.025,.015,.052,steel);}
+  return true;
  }
  if(label==='Унитаз'){
-  R(0,.16,.07,w*.70,.32,d*.55,cream,.07);
+  R(0,.115,.07,w*.70,.23,d*.55,cream,.055);
   B(0,.37,.08,w,.22,d*.68,white,.065,.065);
   R(0,.585,-d*.31,w*.84,.44,d*.31,white,.035);p(0,.80,-d*.31,w*.85,.028,d*.31,cream);
   R(.08,.821,-d*.31,.065,.013,.045,steel,.004);return true;
@@ -125,7 +133,7 @@ function modertonPublicFurniture(label,p,w,d,h,C,options={}){
  const r=(x,y,z,W,H,D,c,k=.025)=>Math.min(W,H,D)<.065?p(x,y,z,W,H,D,c):p.r(x,y,z,W,H,D,c,k);
  const leg=(x,z,Y=.70)=>r(x,Y/2,z,.065,Y,.065,steel,.012);
  const top=(Y=.755)=>{r(0,Y,0,w,.072,d,oak,.017);p(0,Y-.07,0,w-.13,.065,d-.12,timber);for(const a of [-1,1])for(const b of [-1,1])leg(a*(w/2-.09),b*(d/2-.09),Y-.036);};
- const monitor=(x,z,W=.62)=>{r(x,.813,z,.29,.043,.23,black);r(x,.94,z,.072,.22,.07,steel);r(x,1.105,z-.025,W,.38,.055,black,.015);p(x,1.11,z+.008,W-.055,.325,.008,rgb('658d9e'));p(x,1.248,z+.014,W-.07,.025,.004,rgb('c9dce0'));for(let i=0;i<3;i++)p(x-W*.18,1.19-i*.052,z+.016,W*.47,.011,.004,rgb('d1e0e3'));p(x+W*.26,1.065,z+.016,W*.20,.15,.004,rgb('456773'));};
+ const monitor=(x,z,W=.62)=>{p.t(x,.792,z,[[0,.105],[.015,.105],[.025,.085]],black,14);r(x,.925,z,.065,.22,.065,steel);p(x,1.105,z-.036,W*.20,.13,.04,steel);p.r(x,1.105,z-.025,W,.38,.057,black,.012);p(x,1.11,z+.009,W-.044,.328,.008,rgb('426779'));p(x,1.255,z+.015,W-.055,.027,.003,rgb('b9d2dc'));for(let i=0;i<4;i++)p(x-W*.18,1.21-i*.043,z+.018,W*.45,.011,.003,rgb('d1e0e3'));p(x+W*.26,1.095,z+.017,W*.20,.155,.003,rgb('527f92'));p(x, .969,z+.017,W-.055,.022,.003,rgb('263b47'));for(let i=0;i<5;i++)p(x-W*.16+i*.036,.97,z+.020,.023,.012,.003,rgb(['729fa4','b9b382','74929f','93ac9a','ad8578'][i]));p(x+W*.43,.932,z+.010,.012,.008,.008,rgb('85c8a7'),.5);};
  if(label==='Рабочий стол'){
   top();monitor(0,-d*.20,Math.min(.74,w*.48));
   const xx=-w*.12,zz=d*.22;r(xx,.815,zz,.41,.027,.15,black);
@@ -181,4 +189,13 @@ function modertonPublicFurniture(label,p,w,d,h,C,options={}){
   return true;
  }
  return false;
+}
+
+function modertonLathe(point,emit,x,y,z,rings,color,N=12){
+ const origin=point(0,0,0);
+ const norm=(a)=>{const l=Math.hypot(...a)||1;return a.map(v=>v/l);};
+ const vertex=(ring,j)=>{const a=j*Math.PI*2/N;return point(x+ring[1]*Math.cos(a),y+ring[0],z+ring[1]*Math.sin(a));};
+ const normal=(a,b,c)=>point(a,b,c).map((v,i)=>v-origin[i]);
+ for(let k=0;k<rings.length-1;k++){const A=rings[k],B=rings[k+1];if(B[0]<=A[0])throw Error("Lathe rings must increase");const slope=(A[1]-B[1])/(B[0]-A[0]);for(let j=0;j<N;j++){let a=(j+.5)*Math.PI*2/N;const n=norm([Math.cos(a),slope,Math.sin(a)]);emit(vertex(A,j),vertex(A,j+1),vertex(B,j+1),vertex(B,j),normal(...n),color);}}
+ for(const [k,sign] of [[0,-1],[rings.length-1,1]]){const R=rings[k],center=point(x,y+R[0],z);for(let j=0;j<N;j++)emit(center,vertex(R,j),vertex(R,j+1),null,normal(0,sign,0),color);}
 }
