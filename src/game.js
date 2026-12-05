@@ -2882,9 +2882,36 @@ if(!inFrustum({a:[Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4],b:[Math.max(n
 humanPose(n,dt);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
 
 // Project the animated skeleton onto nearby ground, then feather the silhouette edges.
+function modertonIndoorShadow(n,b,f,ground,bones,emit,quality){
+ if(n.stairActive||n.stairWalk)return;
+ const x=bones(0,.10)[0],z=bones(0,.10)[2];
+ const room=f.rooms.find(r=>Math.abs(x-r.x)<r.w&&Math.abs(z-r.z)<r.d);
+ const bound={a:b.x-b.w/2+.10,c:b.x+b.w/2-.10,b:b.z-b.d/2+.10,d:b.z+b.d/2-.10};
+ if(room&&!b.mcd&&!b.bank&&!b.aurora&&!b.kiosk){bound.a=Math.max(bound.a,room.x-room.w+.10);bound.c=Math.min(bound.c,room.x+room.w-.10);bound.b=Math.max(bound.b,room.z-room.d+.10);bound.d=Math.min(bound.d,room.z+room.d-.10);}
+ const on=(X,Z)=>X>=bound.a&&X<=bound.c&&Z>=bound.b&&Z<=bound.d;
+ const lit=b.business?.lights!==false;
+ function oval(cx,cz,rx,rz,strength,rotation=0){
+  if(!on(cx,cz))return;
+  // Shrink near walls instead of projecting the decal across rooms or outdoors.
+  const safe=Math.min(cx-bound.a,bound.c-cx,cz-bound.b,bound.d-cz),radius=Math.max(rx,rz);
+  const scale=Math.max(0,Math.min(1,safe/Math.max(.001,radius)));
+  if(scale<.10)return;rx*=scale;rz*=scale;
+  const N=quality?16:10,co=Math.cos(rotation),si=Math.sin(rotation);
+  const ring=(i,k,a)=>{const t=i*2*Math.PI/N,u=Math.cos(t)*rx*k,v=Math.sin(t)*rz*k;return [cx+u*co-v*si,cz+u*si+v*co,a];};
+  for(let i=0;i<N;i++){const a=ring(i,.45,strength*.74),b=ring(i+1,.45,strength*.74),c=ring(i,1,0),d=ring(i+1,1,0);
+   for(const p of [[cx,cz,strength],a,b,a,c,d,a,d,b])emit(...p);
+  }
+ }
+ const feet=[bones(4,0),bones(10,0)];
+ if(!n.lying)for(const p of feet)if(p[1]-ground<.24)oval(p[0],p[2],.135,.19,lit?.25:.12,n.yaw||0);
+ if(!quality)return;
+ const lx=room?.x??x,lz=room?.z??z,dx=x-lx,dz=z-lz,L=Math.hypot(dx,dz);
+ // A low-opacity soft body shadow supplements the feet. Indoor lights do not follow the sun.
+ const shift=Math.min(.29,L*.16),ux=L>.01?dx/L:0,uz=L>.01?dz/L:0;
+ oval(x+ux*shift,z+uz*shift,n.lying?.36:.25,n.lying?.62:.37,lit?.15:.07,n.yaw||0);
+}
 function humanShadows(a){
  const daylight=clamp(a.direct*1.5,0,1);
- if(daylight<=.01)return;
  const sunDivisor=Math.max(.30,a.sun[1]);
  const parts=[
   [0,.85,0,1.47,.21],[1,1.52,1,1.66,.102],
@@ -2895,7 +2922,8 @@ function humanShadows(a){
  ];
  for(let i=0;i<citizenShadowActors.length;i++){
   const {n,indoor}=citizenShadowActors[i];
-  if(n.lying||indoor&&(n.floor||0)!==(player.floor||0))continue;
+  if(indoor&&(n.floor||0)!==(player.floor||0))continue;
+  if(!indoor&&(n.lying||daylight<=.01))continue;
   const ground=actorGround(n),base=i*168;
   const surface=(x,z)=>indoor?ground:groundHeight(x,z);
   const world=(bone,y)=>{
@@ -2907,6 +2935,7 @@ function humanShadows(a){
   function vertex(x,z,alpha){
    shadeMesh.push(x,surface(x,z)+.010,z,0,1,0,alpha,0,0,-3.25);
   }
+  if(indoor){const f=indoor.floors[n.floor||0];if(f)modertonIndoorShadow(n,indoor,f,ground,world,(x,z,alpha)=>shadeMesh.push(x,ground+.006,z,0,1,0,alpha,0,0,-3.30),highMode);continue;}
   function strip(a,b,r,alpha){
    const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
    const ux=len>.001?dx/len:1,uz=len>.001?dz/len:0;
@@ -2933,7 +2962,6 @@ function humanShadows(a){
    const p=world(foot,0);
    if(p[1]-ground<.22)strip([p[0],p[2]-.04],[p[0],p[2]+.10],.16,.30*daylight);
   }
-  if(indoor)continue;
   let reachX=-a.sun[0]/sunDivisor,reachZ=-a.sun[2]/sunDivisor;
   let opacity=daylight*.41;
   if(opacity<.025)continue;
@@ -3779,6 +3807,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 130 · тени помещений',['Контактные тени жителей внутри зданий больше не зависят от солнца','Мягкие тени ограничены границами комнаты и этажом','Устранено смешивание внешней карты солнечных теней с внутренним освещением']],
  ['Обновление 129 · отделка без швов',['Плинтусы построены по фактическому контуру стен, а не по границам комнат','Стыки и углы соединены, дверные проёмы и лифты не перекрываются','Отделка коридоров, прихожих и специализированных зданий']],
  ['Обновление 128 · ремонт',['Исправлены соединения стоек и поручней беговых дорожек','Новые материалы обоев, паркета, плитки и спортивного пола','Плинтусы и карнизы по стенам без перекрытия дверей']],
  ['Обновление 127 · детали интерьеров',['Исправлены пересекающиеся поверхности тумбочек и краны','Новые плафоны, настольные лампы, дверные полотна и порталы лифтов','Обновлены мониторы и элементы офисной техники']],

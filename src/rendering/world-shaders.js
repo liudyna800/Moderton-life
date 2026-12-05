@@ -152,6 +152,7 @@ if(vGlow>=10.){float lit=clamp(vGlow-10.-2.*step(12.,vGlow),0.,1.)*night*uBuildi
   lit*=.72;
  }
  float fog=1.-exp(-length(vPos-uEye)*.0026);gl_FragColor=vec4(mix(mix(cold,warm,lit),uFog,fog*.55),1.);return;}
+if(vGlow< -3.275&&vGlow> -3.5){gl_FragColor=vec4(vec3(.115,.105,.095),clamp(vColor.r,0.,.40));return;}
 if(vGlow< -3.12){
  vec3 citizenShade=mix(vec3(.042,.064,.100),vec3(.082,.104,.125),uDay);
  gl_FragColor=vec4(citizenShade,clamp(vColor.r,0.,.76));return;
@@ -281,7 +282,7 @@ if(vGlow<-.5 && vGlow> -1.5){ // Bark: vertical fissures and mottled ridges
   nd=max(nd,.34*max(dot(-n,sun),0.)*canopy);
  }
 }
-float hemi=.50+.31*n.y;vec3 ambient=uSkyTint*(.18+.48*uDay)*hemi+vec3(.026,.034,.056)+vec3(.10,.13,.19)*night*(.50+.50*max(n.y,0.));float solar=sunVisibility(n,nd);vec3 direct=uSunTint*(nd*uDirect*.82*solar);vec3 c=baseColor*material*(ambient+direct);
+float hemi=.50+.31*n.y;vec3 ambient=uSkyTint*(.18+.48*uDay)*hemi+vec3(.026,.034,.056)+vec3(.10,.13,.19)*night*(.50+.50*max(n.y,0.));vec2 interiorClearance=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);float solar=min(interiorClearance.x,interiorClearance.y)>.025?1.:sunVisibility(n,nd);vec3 direct=uSunTint*(nd*uDirect*.82*solar);vec3 c=baseColor*material*(ambient+direct);
 if(uHigh>4.5 && uInteriorBox.z<.1 && vGlow>=0.&&vGlow<.1&&vPos.y>.33&&vPos.y<1.22
  &&baseColor.r>baseColor.g*1.17&&baseColor.g>baseColor.b*1.14){
  // Wood slats and street furniture show their grain at pedestrian distance.
@@ -302,7 +303,7 @@ if(uHigh>4.5&&vGlow>=0.&&vGlow<.14){
  }
 }
 // Interior illumination belongs to the building being rendered, not to the viewer.
-vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);float indoor=step(.025,min(edge.x,edge.y));vec3 local=baseColor*material*(vec3(.57,.51,.43)+uDay*vec3(.11,.14,.18)+vec3(.22,.19,.15)*max(n.y,0.));local=mix(baseColor*material*(vec3(.035,.044,.060)+uDay*vec3(.28,.31,.34)),local,uBuildingPower);c=mix(c,local,indoor*.92);
+vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);float indoor=step(.025,min(edge.x,edge.y));vec3 local=baseColor*material*(vec3(.57,.51,.43)+uDay*vec3(.11,.14,.18)+vec3(.22,.19,.15)*max(n.y,0.));local=mix(baseColor*material*(vec3(.035,.044,.060)+uDay*vec3(.28,.31,.34)),local,uBuildingPower);c=mix(c,local,indoor);
 if(uHigh>.5){
  vec3 view=normalize(uEye-vPos);
  float skyFacing=clamp(.48+.47*n.y,0.,1.);
