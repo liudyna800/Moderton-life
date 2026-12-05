@@ -329,3 +329,223 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
 #panel .organ-pedals .white.is-down{background:#edb35d}
 .organ-help{font-size:11px;line-height:1.4;color:#cbb89f;margin:9px 0 4px}#organStatus{color:#dec090;font-size:12px}
 @media(max-width:650px){#panel:has(.organ-console){padding:5px}.organ-console{padding:7px}.organ-head h2{font-size:17px}.organ-manual{padding:6px 4px}.organ-key small{display:none}.organ-key span{font-size:8px}.organ-controls input{width:66px}.organ-help{font-size:10px}.organ-stops{gap:3px}#panel .organ-stops button{font-size:10px;padding:5px 4px}}
+
+/* Compact touch HUD for phones and short landscape viewports. */
+@media (max-width: 520px) and (orientation: portrait),
+       (max-width: 1020px) and (max-height: 450px) and (orientation: landscape) {
+  body:not(.desktop-controls) {
+    --phone-left: max(6px, env(safe-area-inset-left));
+    --phone-right: max(6px, env(safe-area-inset-right));
+    --phone-bottom: max(6px, env(safe-area-inset-bottom));
+    --hudInset: max(4px, env(safe-area-inset-top));
+    --hudHeight: 44px;
+    --dial: 44px;
+    --joy: 78px;
+    --map-size: 66px;
+  }
+
+  body:not(.desktop-controls) #hud {
+    left: var(--phone-left);
+    right: var(--phone-right);
+  }
+  body:not(.desktop-controls) #hud .glass {
+    gap: 7px;
+    padding: 3px 98px 3px 8px;
+    border-radius: 10px;
+  }
+  body:not(.desktop-controls) #hudBrand,
+  body:not(.desktop-controls) #hud #date,
+  body:not(.desktop-controls) #hud #where,
+  body:not(.desktop-controls) #hud #fps,
+  body:not(.desktop-controls) #weatherWord { display: none; }
+  body:not(.desktop-controls) #hud .clock { font-size: 18px; }
+  body:not(.desktop-controls) #hud .money { font-size: 13px; }
+  body:not(.desktop-controls) #hud #weatherBtn { min-height: 34px; padding: 3px 6px; }
+  body:not(.desktop-controls) #hud #stats,
+  body:not(.desktop-controls) #hud:not(.expanded) #stats {
+    flex: 0 1 224px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-left: auto;
+  }
+  body:not(.desktop-controls) .hudNeed svg { display: block; width: 10px; height: 10px; }
+  body:not(.desktop-controls) .hudNeed .stat b { font-size: 10px; }
+  body:not(.desktop-controls) .hudNeed .bar { height: 3px; margin-top: 3px; }
+
+  body:not(.desktop-controls) #right {
+    top: calc(var(--hudInset) + var(--hudHeight) + 5px);
+    right: var(--phone-right);
+    width: var(--map-size);
+  }
+  body:not(.desktop-controls) #topControls {
+    top: calc(var(--hudInset) + 2px);
+    right: calc(var(--phone-right) + 2px);
+    gap: 2px;
+  }
+  body:not(.desktop-controls) #topControls button { width: 44px; height: 40px; }
+  body:not(.desktop-controls) #topControls svg { width: 17px; height: 17px; }
+  body:not(.desktop-controls) #mapOpen { padding: 2px; border-radius: 11px; }
+  body:not(.desktop-controls) #map { border-radius: 8px; }
+  body:not(.desktop-controls) #mapBadge { right: 3px; bottom: 3px; font-size: 8px; }
+
+  body:not(.desktop-controls) #taskDock {
+    top: calc(var(--hudInset) + var(--hudHeight) + 5px);
+    left: var(--phone-left);
+  }
+  body:not(.desktop-controls) #taskDock #maptoggle { min-height: 34px; padding: 4px 7px; font-size: 10px; }
+  body:not(.desktop-controls) #taskDock #quest { touch-action: pan-y; }
+
+  body:not(.desktop-controls) #streetChat {
+    top: calc(var(--hudInset) + var(--hudHeight) + 5px);
+    left: calc(var(--phone-left) + 68px);
+    right: calc(var(--phone-right) + var(--map-size) + 5px);
+    width: auto;
+    max-width: 330px;
+    margin-inline: auto;
+    transform: none;
+  }
+  body:not(.desktop-controls) #chatToggle {
+    min-height: 28px;
+    margin-bottom: 2px;
+    padding: 2px 7px;
+    white-space: nowrap;
+  }
+  body:not(.desktop-controls) #chatLog { max-height: none; }
+  body:not(.desktop-controls) #streetChat .chatLine {
+    margin: 0;
+    padding: 3px 6px;
+    font-size: 10px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  body:not(.desktop-controls) #streetChat .chatLine:not(:last-child) { display: none; }
+  body:not(.desktop-controls) #guidance {
+    top: calc(var(--hudInset) + var(--hudHeight) + 64px);
+    left: 50%;
+    right: auto;
+    max-width: min(300px, calc(100% - 2 * var(--map-size) - 30px));
+    transform: translateX(-50%);
+    gap: 5px;
+    padding: 4px 6px;
+  }
+  body:not(.desktop-controls) #guidanceDistance { font-size: 14px; }
+  body:not(.desktop-controls):has(#guidance:not([hidden])) #taskDock #quest { margin-top: 5px; }
+  body:not(.desktop-controls) .speechBubble { max-width: min(165px, 39vw); padding: 4px 6px; font-size: 10px; }
+
+  body:not(.desktop-controls) #joystick {
+    display: block;
+    left: var(--phone-left);
+    bottom: var(--phone-bottom);
+  }
+  body:not(.desktop-controls) #actions {
+    inset: auto var(--phone-right) var(--phone-bottom) auto;
+    display: grid;
+    grid-template: repeat(2, var(--dial)) / repeat(2, var(--dial));
+    gap: 4px;
+  }
+  body:not(.desktop-controls) #actions #cityPhone,
+  body:not(.desktop-controls) #actions #run,
+  body:not(.desktop-controls) #actions #jump,
+  body:not(.desktop-controls) #actions #interact {
+    position: static;
+    grid-area: auto;
+    min-width: 0;
+    gap: 1px;
+  }
+  body:not(.desktop-controls) #actions .cityControl svg,
+  body:not(.desktop-controls) #actions #cityPhone svg { width: 17px; height: 17px; }
+  body:not(.desktop-controls) #actions .cityControl span { font-size: 8px; }
+
+  body:not(.desktop-controls) #citizenTalk {
+    bottom: var(--phone-bottom);
+    width: min(460px, calc(100% - var(--phone-left) - var(--phone-right) - 204px));
+    max-height: calc(100dvh - var(--hudInset) - var(--hudHeight) - var(--phone-bottom) - 10px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    touch-action: pan-y;
+    padding: 5px;
+    border-radius: 10px;
+  }
+  body:not(.desktop-controls) #talkIdentity { font-size: 11px; }
+  body:not(.desktop-controls) #talkClose {
+    min-width: 40px;
+    min-height: 34px;
+    padding: 2px 6px;
+  }
+  body:not(.desktop-controls) #talkLine {
+    margin: 3px 0 4px;
+    padding: 4px 6px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  body:not(.desktop-controls) #talkChoices {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+  }
+  body:not(.desktop-controls) #talkChoices button {
+    min-height: 34px;
+    padding: 3px 5px;
+    font-size: 11px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    touch-action: pan-y;
+  }
+  body:not(.desktop-controls) #prompt {
+    bottom: calc(var(--phone-bottom) + 7px);
+    max-width: calc(100% - var(--phone-left) - var(--phone-right) - 204px);
+    padding: 4px 6px;
+    font-size: 10px;
+  }
+  body:not(.desktop-controls):has(#citizenTalk[style*="display: block"]) #cityQuick,
+  body:not(.desktop-controls):has(#citizenTalk[style*="display: block"]) #prompt {
+    visibility: hidden;
+  }
+  body:not(.desktop-controls) #cityQuick {
+    bottom: calc(var(--phone-bottom) + 34px);
+    max-width: calc(100% - var(--phone-left) - var(--phone-right) - 204px);
+    padding: 5px 8px;
+    min-height: 34px;
+  }
+}
+
+@media (max-width: 520px) and (orientation: portrait) {
+  body:not(.desktop-controls) {
+    --hudHeight: 65px;
+    --joy: clamp(82px, 24vw, 96px);
+    --map-size: 74px;
+  }
+  body:not(.desktop-controls) #hud .glass {
+    display: grid;
+    grid-template-columns: repeat(3, max-content) 1fr;
+    gap: 2px 8px;
+    padding: 2px 7px 4px;
+  }
+  body:not(.desktop-controls) #hud #stats,
+  body:not(.desktop-controls) #hud:not(.expanded) #stats {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
+  body:not(.desktop-controls) #topControls button { height: 34px; }
+  body:not(.desktop-controls) #citizenTalk {
+    bottom: calc(var(--phone-bottom) + var(--joy) + 13px);
+    width: min(400px, calc(100% - var(--phone-left) - var(--phone-right)));
+    max-height: calc(100dvh - var(--hudInset) - var(--hudHeight) - var(--phone-bottom) - var(--joy) - 22px);
+  }
+  body:not(.desktop-controls) #talkChoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:not(.desktop-controls) #talkChoices button { min-height: 42px; }
+  body:not(.desktop-controls) #prompt,
+  body:not(.desktop-controls) #cityQuick {
+    bottom: calc(var(--phone-bottom) + var(--joy) + 14px);
+    max-width: min(260px, 84vw);
+  }
+  body:not(.desktop-controls):has(#cityQuick:not([hidden])) #prompt {
+    bottom: calc(var(--phone-bottom) + var(--joy) + 52px);
+  }
+}
+
+@media (max-width: 620px) and (max-height: 450px) and (orientation: landscape) {
+  body:not(.desktop-controls) #talkChoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
