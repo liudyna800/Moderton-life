@@ -148,9 +148,9 @@ function buildModertonChurch(){
  }
  level.shellEnd=mesh.length;
  // Central aisle, eight rows of oak pews on both sides.
- const pewW=6.5,pewD=.78;
+ const pewW=5.65,pewD=.78;
  for(let i=0;i<8;i++)for(const s of [-1,1]){
-  const a=s*4.65,c=8.0-i*1.48;
+  const a=s*4.65,c=7.85-i*1.62;
   q(a,.48,c,pewW,.095,.51,C.lightOak);
  q(a,.54,c-.015,pewW-.19,.027,.38,C.cushion);
  q(a,.84,c+.25,pewW,.48,.095,C.oak);q(a,.63,c+.194,pewW-.12,.055,.025,C.darkOak);q(a,1.10,c+.25,pewW,.085,.14,C.lightOak);
