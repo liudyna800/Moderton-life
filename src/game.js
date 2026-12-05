@@ -1461,6 +1461,7 @@ for(let i=-3;i<=3;i++){const q={x:auroraCross.x,z:auroraCross.z+i*1.2,w:2.3,d:.5
 for(const x of [136.5,158.5]){tree(x,79.5);bench(x,54.3);lamp(x,51.2,0,-1,45,'x');}
 for(const z of [61,74])lamp(131.5,z,-1,0,90,'z');
 seed=auroraSeed;
+const {buildModertonChurch,modertonOrganPanel}=createModertonChurch({base,buildings,colliders,places,roomObjects,rgb,box,quad,tri,norm,emitBuildingWindow,registerDoor,modertonLathe,panel,hidePanel,$});
 const churchPlot={x:147.5,z:22.4,w:35,d:29.2};civicPaveRects.push(churchPlot);
 {const keepSeed=seed;const church=buildModertonChurch();const p=(a,b,c,d)=>box((a+b)/2,paveY-.12,(c+d)/2,b-a,.24,d-c,col.walk);p(130,137,7.8,37);p(158,165,7.8,37);p(137,158,7.8,10.5);p(137,158,34.5,37);for(const a of [133.2,161.8]){tree(a,12);tree(a,30);bench(a,34.8);lamp(a,36.0,0,-1,45,'x');}seed=keepSeed;}
 

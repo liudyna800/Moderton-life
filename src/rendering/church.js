@@ -1,3 +1,5 @@
+function createModertonChurch(dependencies){
+const {base,buildings,colliders,places,roomObjects,rgb,box,quad,tri,norm,emitBuildingWindow,registerDoor,modertonLathe,panel,hidePanel,$}=dependencies;
 function buildModertonChurch(){
  const x=147.5,z=22.5,w=21,d=24,hw=w/2,hd=d/2,y=base,front=1,H=7.4,th=.32;
  const mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[];
@@ -153,4 +155,7 @@ function modertonOrganPanel(o){
  const down=e=>{if(!$('organKeys')){cleanup();return;}const i=keys.indexOf(e.key.toLowerCase());if(i>=0){e.preventDefault();e.stopImmediatePropagation();play(i);}},up=e=>{const i=keys.indexOf(e.key.toLowerCase());if(i>=0)release(i);};
  function cleanup(){for(const i of [...voices.keys()])release(i);window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up,true);window.removeEventListener('blur',blur);observer.disconnect();if(ctx){const old=ctx;setTimeout(()=>old.close().catch(()=>{}),500);ctx=null;}}
  const blur=()=>{for(const i of [...voices.keys()])release(i);};const observer=new MutationObserver(()=>{if(!$('organKeys'))cleanup();});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener('keydown',down,true);window.addEventListener('keyup',up,true);window.addEventListener('blur',blur);$('organClose').onclick=()=>{cleanup();hidePanel();};
+}
+
+return {buildModertonChurch,modertonOrganPanel};
 }
