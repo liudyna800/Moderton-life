@@ -549,3 +549,8 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
 @media (max-width: 620px) and (max-height: 450px) and (orientation: landscape) {
   body:not(.desktop-controls) #talkChoices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.city95tutorial{margin:3px 0 10px;padding:6px 8px;border:1px solid #83b1a449;border-radius:8px;background:#162a33;color:#def1e9;touch-action:pan-y}
+.city95tutorial summary{cursor:pointer;font-weight:700;min-height:30px;padding:6px 0;touch-action:pan-y}
+.city95tutorial ol{margin:4px 0 8px;padding-left:20px;font-size:12px;line-height:1.4}
+.city95tutorial li+li{margin-top:5px}
