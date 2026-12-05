@@ -78,3 +78,8 @@
 #modertonBoot .ml-intro-active .ml-intro-play{animation:mlIntroReveal .7s .35s both}
 @media(max-height:420px){#modertonBoot .ml-intro-play{margin-top:16px;min-height:42px;padding:9px 24px}}
 @media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro-active .ml-intro-play{animation:none;transition:none}}
+
+/* Explicit pre-start view: the loader and technical UI cannot appear before Play. */
+#modertonBoot.ml-await-play>.ml-boot-top,#modertonBoot.ml-await-play>.ml-boot-main,#modertonBoot.ml-await-play>.ml-boot-bottom,#modertonBoot.ml-await-play>.ml-boot-scene,#modertonBoot.ml-await-play>.ml-boot-grid{visibility:hidden}
+#modertonBoot.ml-await-play .ml-intro{opacity:1;animation:none}
+#modertonBoot.ml-await-play .ml-intro-play{visibility:visible;pointer-events:auto}
