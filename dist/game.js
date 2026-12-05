@@ -2847,7 +2847,7 @@ function crowdProjectedGap(x,z,vx,vz,ox,oz,ovx,ovz,horizon){
  const t=clamp(-(rx*dx+rz*dz)/(dx*dx+dz*dz+1e-8),0,horizon);
  return Math.hypot(rx+dx*t,rz+dz*t);
 }
-function crowdStep(n,dx,dz,goal,dt=.05){
+function crowdStep(n,dx,dz,goal,dt=.05,crossingRecovery=false){
  const length=Math.hypot(dx,dz);if(length<1e-7)return 0;
  const a=Math.atan2(dx,dz),b=buildingAt(n),f=n.floor||0;
  const near=crowdPeers(n,n.x,n.z,f,2.7).filter(o=>buildingAt(o)===b||dist(n,crowdBody(o))<.8);
@@ -2878,7 +2878,9 @@ function crowdStep(n,dx,dz,goal,dt=.05){
   const steps=Math.max(1,Math.ceil(amount/.075));
   for(let i=1;i<=steps;i++){
    const t=i/steps,X=n.x+(x-n.x)*t,Z=n.z+(z-n.z)*t;
-   if(blocked(X,Z,n)||onRoad(X,Z)&&(!crosswalkAt(X,Z,.83)||trafficReady&&trafficPedWait(n,{x:X,z:Z})))return null;
+   if(blocked(X,Z,n)||crossingRecovery&&trafficWalkBlocked(X,Z,n))return null;
+   if(onRoad(X,Z)&&(!crosswalkAt(X,Z,.83)&&
+      !(crossingRecovery&&withinCrossingRecovery(n.crossingExit,X,Z))||trafficReady&&trafficPedWait(n,{x:X,z:Z})))return null;
    if(exit&&dist({x:X,z:Z},exit)<.75&&dist({x:X,z:Z},exit)<dist(n,exit)-1e-5)return null;
    for(const p of bodies)if(!modertonCrowdGap(p.before,Math.hypot(X-p.x,Z-p.z),p.gap))return null;
   }
@@ -3236,7 +3238,7 @@ const trafficTurns=new Map();for(const e of trafficEdges)for(const next of e.b.o
 // All heads and admission decisions share this one controller. Long pedestrian window,
 // followed by clearance; an occupied crossing extends all-red rather than displaying false green.
 function trafficScheduledSignal(n){const t=(trafficClock+n.offset)%54;if(t<11)return {axis:'z',color:'green',left:11-t};if(t<14)return {axis:'z',color:'yellow',left:14-t};if(t<17)return {axis:null,color:'red',left:17-t};if(t<28)return {axis:'x',color:'green',left:28-t};if(t<31)return {axis:'x',color:'yellow',left:31-t};if(t<34)return {axis:null,color:'red',left:34-t};if(t<48)return {axis:'ped',color:'green',left:48-t};return {axis:null,color:'red',left:54-t};}
-function trafficSignal(n){const sig=trafficScheduledSignal(n);if(n.out.length<3)return sig;if(sig.axis==='ped'&&n.owner)return {axis:null,color:'red',left:sig.left,hold:'vehicle'};if((sig.axis==='x'||sig.axis==='z')&&(n.pedOccupied||n.owner&&trafficAxis(n.owner.edge)!==sig.axis))return {axis:null,color:'red',left:sig.left,hold:n.pedOccupied?'pedestrian':'vehicle'};return sig;}
+function trafficSignal(n){const sig=trafficScheduledSignal(n);if(n.out.length<3)return sig;if(sig.axis==='ped'&&(n.owner||n.pedClearing))return {axis:null,color:'red',left:sig.left,hold:n.owner?'vehicle':'pedestrian'};if((sig.axis==='x'||sig.axis==='z')&&(n.pedOccupied||n.owner&&trafficAxis(n.owner.edge)!==sig.axis))return {axis:null,color:'red',left:sig.left,hold:n.pedOccupied?'pedestrian':'vehicle'};return sig;}
 function trafficAxis(e){return e.dx?'x':'z';}
 function trafficNearNode(p){let best=null,d=11;for(const n of trafficNodes){const k=dist(n,p);if(n.out.length>=3&&k<d){d=k;best=n;}}return best;}
 function trafficLanePose(e,s){return {x:e.p0.x+e.dx*s,z:e.p0.z+e.dz*s,yaw:e.yaw};}
@@ -3249,8 +3251,14 @@ function trafficNext(c){let e=c.plan[0];if(!e||e.a!==c.edge.b||!trafficTurns.has
 const cars=[];for(let i=0;i<50;i++){const e=trafficEdges[(i*17)%trafficEdges.length];cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
 function trafficOccupied(e,except){return cars.some(c=>c!==except&&((c.edge===e&&c.mode==='lane'&&c.s<6.4)||(c.next===e&&c.mode==='turn')||(c.edge===e&&c.mode==='parkOut'&&c.mergeS<6.4)));}
 let trafficCrossers=[];function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
-function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>onRoad(p.x,p.z)&&(crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
-function trafficRefreshCrossers(){trafficCrossers=[player,...npcs,...trafficVisitors].filter(n=>!n.floor&&!n.liftRide&&onRoad(n.x,n.z)&&!buildingAt(n));for(const n of trafficNodes)if(n.out.length>=3)n.pedOccupied=trafficPedInJunction(n);}
+function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>onRoad(p.x,p.z)&&(p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
+function trafficRefreshCrossers(){
+ trafficCrossers=[player,...npcs,...trafficVisitors].filter(n=>!n.floor&&!n.liftRide&&onRoad(n.x,n.z)&&!buildingAt(n));
+ for(const n of trafficNodes)if(n.out.length>=3){
+  n.pedClearing=trafficCrossers.some(p=>p.crossingExit?.node===n&&p.crossingExit.recovering);
+  n.pedOccupied=n.pedClearing||trafficPedInJunction(n);
+ }
+}
 function trafficAhead(c,pose){let gap=Infinity;const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);for(const o of cars){if(o===c||o.mode==='parked')continue;if(c.mode==='lane'&&o.mode==='lane'&&c.edge===o.edge&&o.s>c.s)gap=Math.min(gap,o.s-c.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&c.edge===o.edge&&o.s<8)gap=Math.min(gap,c.edge.len-c.s+o.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&o.next===c.edge&&c.s<2)gap=Math.min(gap,0);else if(o.mode==='parkIn'||o.mode==='parkOut'||c.mode==='parkIn'||c.mode==='parkOut'){const p=trafficCarPose(o),dx=p.x-pose.x,dz=p.z-pose.z,forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;if(forward>0&&forward<10&&Math.abs(lateral)<2.0)gap=Math.min(gap,forward-5.0);}}return gap;}
 function trafficBrake(c,limit,dt){const old=c.actualSpeed;c.actualSpeed=old>limit?Math.max(limit,old-dt*7):Math.min(limit,old+dt*2.25);c.brake=c.actualSpeed<old-.01||limit<.1;return c.actualSpeed*dt;}
 function trafficBodiesOverlap(a,b){const dx=b.x-a.x,dz=b.z-a.z;if(dx*dx+dz*dz>25)return false;const ac=Math.cos(a.yaw),as=Math.sin(a.yaw),bc=Math.cos(b.yaw),bs=Math.sin(b.yaw),dot=Math.abs(ac*bc+as*bs),cross=Math.abs(ac*bs-as*bc),w=1.01,l=2.25;return Math.abs(dx*ac-dz*as)<w+w*dot+l*cross&&Math.abs(dx*as+dz*ac)<l+l*dot+w*cross&&Math.abs(dx*bc-dz*bs)<w+w*dot+l*cross&&Math.abs(dx*bs+dz*bc)<l+l*dot+w*cross;}
@@ -3431,44 +3439,107 @@ function crossingLanding(n,c,sign,previous=null){
  }
  return null;
 }
+function withinCrossingRecovery(e,x,z){
+ const center=e.crossing||e.origin,dx=Math.abs(x-center.x),dz=Math.abs(z-center.z);
+ return e.crossing?.axis==='x'?dx<=4.5&&dz<=7.8:e.crossing?.axis==='z'?dz<=4.5&&dx<=7.8:dx<=7.8&&dz<=7.8;
+}
+let crossingSearchAt=-1,crossingSearches=0;
+function crossingRecoveryPath(n,e){
+ const step=.34,range=24,size=range*2+1,start=range*size+range;
+ const queue=[start],parents=new Int16Array(size*size).fill(-1),origin={x:n.x,z:n.z};
+ parents[start]=start;
+ const point=k=>({x:origin.x+(k%size-range)*step,z:origin.z+(Math.floor(k/size)-range)*step});
+ // Keep only physical obstacles near this short diversion. The movement step checks the live scene again.
+ const carsNear=cars.map(trafficCarPose).filter(p=>dist(p,origin)<13);
+ const people=crowdPeers(n,n.x,n.z,0,10).filter(o=>o===player||!o.crossingExit||o.crossingStall>1.2)
+  .map(o=>({body:crowdBody(o),gap:o===player?.58:BODY_SPACE}));
+ function clear(p){
+  if(!withinCrossingRecovery(e,p.x,p.z)||buildingAt(p)||blocked(p.x,p.z,n,true))return false;
+  for(const car of carsNear)if(trafficPointInCar(p,car,.28)&&
+     (!trafficPointInCar(origin,car,.28)||dist(p,car)<=dist(origin,car)+.002))return false;
+  return people.every(o=>modertonCrowdGap(dist(origin,o.body),dist(p,o.body),o.gap));
+ }
+ const priority=[];
+ // Prefer completing the original crossing when two curbs are equally reachable.
+ const dx=e.x-origin.x,dz=e.z-origin.z;
+ const x=dx<0?-1:1,z=dz<0?-size:size;
+ if(Math.abs(dx)>Math.abs(dz))priority.push(x,z,-z,-x);else priority.push(z,x,-x,-z);
+ let end=-1;
+ for(let i=0;i<queue.length&&i<950;i++){
+  const k=queue[i],p=point(k);
+  if(k!==start&&!onRoad(p.x,p.z)){end=k;break;}
+  for(const off of priority){
+   const j=k+off;
+   if(j<0||j>=parents.length||parents[j]>=0||
+      Math.abs(off)===1&&Math.floor(k/size)!==Math.floor(j/size))continue;
+   const q=point(j);
+   if(!clear(q)||!clear({x:(p.x+q.x)*.5,z:(p.z+q.z)*.5}))continue;
+   parents[j]=k;queue.push(j);
+  }
+ }
+ if(end<0)return null;
+ const result=[];
+ for(let k=end;k!==start;k=parents[k])result.push(point(k));
+ return result.reverse();
+}
+function recoverCrossing(n,e){
+ if(e.retryAt>speechClock)return;
+ if(crossingSearchAt!==speechClock){crossingSearchAt=speechClock;crossingSearches=0;}
+ if(crossingSearches>=2)return;
+ crossingSearches++;
+ e.recovering=true;
+ e.retryAt=speechClock+.8+n.id%5*.1;
+ const path=crossingRecoveryPath(n,e);
+ if(!path)return;
+ e.escape=path;e.progress=null;n.crowdPass=null;
+ trafficAudit.crossingDetours=(trafficAudit.crossingDetours||0)+1;
+}
 function trafficFinishCrossing(n,dt){
  if(n.floor||n.liftRide||!onRoad(n.x,n.z)){n.crossingExit=null;return false;}
- const c=n.crossingExit?.crossing||trafficCrossingFor(n);
- if(!c)return false;
  let e=n.crossingExit;
  if(!e){
-  const across=c.axis==='x'?'z':'x',offset=n[across]-c[across];
-  const routePoint=n.path.find(p=>!p.kind&&Math.abs(p[across]-n[across])>.18);
-  const direction=routePoint?Math.sign(routePoint[across]-n[across]):0;
-  const sign=Math.abs(offset)>4.2?-Math.sign(offset):direction||
-   Math.sign(c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0))||1;
-  // Two directions have separate lanes within the width of a zebra.
-  const p=crossingLanding(n,c,sign)||{x:c.x+(c.axis==='z'?sign*5.46:sign*.52),z:c.z+(c.axis==='x'?sign*5.46:-sign*.52)};
-  e=n.crossingExit={crossing:c,sign,...p};
+  const c=trafficCrossingFor(n);
+  if(c){
+   const across=c.axis==='x'?'z':'x',offset=n[across]-c[across];
+   const routePoint=n.path.find(p=>!p.kind&&Math.abs(p[across]-n[across])>.18);
+   const direction=routePoint?Math.sign(routePoint[across]-n[across]):0;
+   const sign=Math.abs(offset)>4.2?-Math.sign(offset):direction||
+    Math.sign(c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0))||1;
+   const p=crossingLanding(n,c,sign)||{x:c.x+(c.axis==='z'?sign*5.46:sign*.52),z:c.z+(c.axis==='x'?sign*5.46:-sign*.52)};
+   e=n.crossingExit={crossing:c,node:trafficNearNode(c),...p};
+  }else{
+   // A resident stranded outside the paint, including from a restored save, also needs a way off the road.
+   e=n.crossingExit={origin:{x:n.x,z:n.z},node:trafficNearNode(n),x:n.x,z:n.z,recovering:true};
+  }
   n.crossingStall=0;
  }
  clearCrossingWait(n);
- const len=dist(n,e);
- if(len>.025){
+ if(e.recovering&&!e.escape?.length||!e.recovering&&n.crossingStall>=1.35)recoverCrossing(n,e);
+ while(e.escape?.length&&dist(n,e.escape[0])<.071&&onRoad(e.escape[0].x,e.escape[0].z))e.escape.shift();
+ const goal=e.escape?.[0]||e,len=dist(n,goal);
+ if(len>.015){
   const step=Math.min(len,Math.max(1.25,n.speed||1.45)*dt);
-  const moved=crowdStep(n,(e.x-n.x)/len*step,(e.z-n.z)/len*step,e,dt);
-  n.phase+=moved*5;n.state='Завершает переход';n.stuck=n.gridlock=0;
-  n.crossingStall=(len-dist(n,e))/dt<.10?(n.crossingStall||0)+dt:0;
-  if(n.crossingStall>2.5&&len<2.2&&!(e.retryAt>speechClock)){
-   e.retryAt=speechClock+1.6;
-   const landing=crossingLanding(n,c,e.sign,e);
-   if(landing){Object.assign(e,landing);n.crowdPass=null;}
-  }
-  if(n.crossingStall>11&&!e.reversed){
-   const back=crossingLanding(n,c,-e.sign,e);
-   if(back){Object.assign(e,back,{sign:-e.sign,reversed:true});n.crowdPass=null;n.crossingStall=0;}
-  }
+  const moved=crowdStep(n,(goal.x-n.x)/len*step,(goal.z-n.z)/len*step,goal,dt,Boolean(e.escape?.length));
+  n.phase+=moved*5;
  }
+ const left=dist(n,goal);
+ if(e.progress?.goal!==goal)e.progress={goal,best:len};
+ n.crossingStall+=dt;
+ if(left<e.progress.best-.105){e.progress.best=left;n.crossingStall=0;}
+ if(e.escape?.length&&n.crossingStall>1.7)recoverCrossing(n,e);
+ n.state=e.recovering?'Освобождает проезжую часть':'Завершает переход';
+ n.stuck=n.gridlock=0;
  if(!onRoad(n.x,n.z)){
   n.crossingExit=null;n.crossingStall=0;
-  while(n.path.length&&!n.path[0].kind&&(trafficCrossingFor(n.path[0])===c||dist(n,n.path[0])<.75))n.path.shift();
-  if(e.reversed&&n.path.length&&dist(n,n.path[0])>12&&!n.path[0].kind){
-   n.path=[];n.task=null;n.arrived=false;n.think=0;
+  while(n.path.length&&!n.path[0].kind){
+   const next=n.path[0];
+   if(!(e.crossing&&trafficCrossingFor(next)===e.crossing||
+        e.recovering&&onRoad(next.x,next.z)||dist(n,next)<.75))break;
+   n.path.shift();
+  }
+  if(e.recovering&&n.path[0]&&!n.path[0].kind){
+   const reconnect=route(n,n.path[0]);
+   if(reconnect.length)n.path.splice(0,1,...reconnect);
   }
   trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;
  }
@@ -5593,7 +5664,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 188</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 189</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>3000000)throw Error('Слишком большой файл');importSave(JSON.parse(await f.text()));}catch{notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}

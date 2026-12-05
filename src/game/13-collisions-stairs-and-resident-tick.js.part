@@ -18,7 +18,7 @@ function crowdProjectedGap(x,z,vx,vz,ox,oz,ovx,ovz,horizon){
  const t=clamp(-(rx*dx+rz*dz)/(dx*dx+dz*dz+1e-8),0,horizon);
  return Math.hypot(rx+dx*t,rz+dz*t);
 }
-function crowdStep(n,dx,dz,goal,dt=.05){
+function crowdStep(n,dx,dz,goal,dt=.05,crossingRecovery=false){
  const length=Math.hypot(dx,dz);if(length<1e-7)return 0;
  const a=Math.atan2(dx,dz),b=buildingAt(n),f=n.floor||0;
  const near=crowdPeers(n,n.x,n.z,f,2.7).filter(o=>buildingAt(o)===b||dist(n,crowdBody(o))<.8);
@@ -49,7 +49,9 @@ function crowdStep(n,dx,dz,goal,dt=.05){
   const steps=Math.max(1,Math.ceil(amount/.075));
   for(let i=1;i<=steps;i++){
    const t=i/steps,X=n.x+(x-n.x)*t,Z=n.z+(z-n.z)*t;
-   if(blocked(X,Z,n)||onRoad(X,Z)&&(!crosswalkAt(X,Z,.83)||trafficReady&&trafficPedWait(n,{x:X,z:Z})))return null;
+   if(blocked(X,Z,n)||crossingRecovery&&trafficWalkBlocked(X,Z,n))return null;
+   if(onRoad(X,Z)&&(!crosswalkAt(X,Z,.83)&&
+      !(crossingRecovery&&withinCrossingRecovery(n.crossingExit,X,Z))||trafficReady&&trafficPedWait(n,{x:X,z:Z})))return null;
    if(exit&&dist({x:X,z:Z},exit)<.75&&dist({x:X,z:Z},exit)<dist(n,exit)-1e-5)return null;
    for(const p of bodies)if(!modertonCrowdGap(p.before,Math.hypot(X-p.x,Z-p.z),p.gap))return null;
   }
