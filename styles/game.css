@@ -263,7 +263,7 @@ body.phone-mode #actions #run,body.phone-mode #actions #jump{opacity:.86}
 .phoneQuickChip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:9px 4px;border-radius:15px;background:#d2e7ef14;border:1px solid #ffffff16;font-size:9px;color:#d8e6ed}
 .phoneQuickChip b{font-size:16px;line-height:1}
 .phoneNotif{margin:0 0 13px;padding:10px 12px;border-radius:14px;background:#ffffff14;border:1px solid #ffffff1c;font-size:11px;color:#eff7fb}
-.phoneGrid{gap:12px 7px}.phoneAppIcon{width:46px;height:46px}.phoneDock{margin-top:14px;background:#d4e6ea1a;backdrop-filter:blur(8px)}
+.phoneGrid{gap:12px 7px}.phoneAppIcon{width:46px;height:46px}.phoneDock{margin-top:14px;background:#283a46}
 .phoneHardware{display:flex;justify-content:center;gap:10px;padding:8px 0 12px;color:#b9c6cf;font-size:10px}
 .phoneHardware span{padding:4px 8px;border-radius:999px;background:#ffffff10;border:1px solid #ffffff14}
 .phoneSectionTitle{margin:14px 0 8px;font-size:12px;letter-spacing:.5px;color:#b6c6d1;text-transform:uppercase}
