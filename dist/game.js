@@ -2771,12 +2771,32 @@ function crowdProjectedGap(x,z,vx,vz,ox,oz,ovx,ovz,horizon){
 }
 function crowdStep(n,dx,dz,goal,dt=.05){
  const length=Math.hypot(dx,dz);if(length<1e-7)return 0;
- const a=Math.atan2(dx,dz),b=buildingAt(n),f=n.floor||0,near=crowdPeers(n,n.x,n.z,f,2.8).filter(o=>buildingAt(o)===b||dist(n,crowdBody(o))<.8);
- const narrow=Boolean(goal.kind||b?.floors[f]?.doors.some(d=>dist(d,n)<1.1)),horizon=narrow?.32:.72;
- const bodies=near.map(o=>{const p=crowdBody(o),moving=o!==player&&!o.seated&&o.path?.length&&speechClock-(o.crowdVelocityAt??-100)<.18&&activeTalk?.n!==o;return {x:p.x,z:p.z,vx:moving?o.crowdVX||0:0,vz:moving?o.crowdVZ||0:0,before:dist(n,p),gap:o===player?.58:BODY_SPACE};});
- const rider=b?.mcd?npcs.find(o=>o!==n&&o.stairWalk?.b===b&&o.stairWalk.to===f):null,exit=rider?stairLanding(b,rider.stairWalk.to,true):null;
- function test(angle,amount){
-  const vx=Math.sin(angle)*amount/Math.max(.016,dt),vz=Math.cos(angle)*amount/Math.max(.016,dt),x=n.x+Math.sin(angle)*amount,z=n.z+Math.cos(angle)*amount;
+ const a=Math.atan2(dx,dz),b=buildingAt(n),f=n.floor||0;
+ const near=crowdPeers(n,n.x,n.z,f,2.7).filter(o=>buildingAt(o)===b||dist(n,crowdBody(o))<.8);
+ const narrow=Boolean(goal.kind||b?.floors[f]?.doors.some(d=>dist(d,n)<1.1));
+ const horizon=narrow?.45:.85;
+ const bodies=near.map(o=>{
+  const p=crowdBody(o),target=o.crossingExit||o.path?.[0],wantsToMove=target&&!o.seated&&!o.lying&&activeTalk?.n!==o&&!(o.pocketWaitUntil>speechClock);
+  const remaining=wantsToMove?dist(p,target):0,pace=remaining>.16?Math.min(o.speed||1.45,remaining/horizon):0;
+  const vx=pace*(target?.x-p.x||0)/(remaining||1),vz=pace*(target?.z-p.z||0)/(remaining||1);
+  return {id:o.id,x:p.x,z:p.z,vx,vz,before:dist(n,p),gap:o===player?.58:BODY_SPACE};
+ });
+ const rider=b?.mcd?npcs.find(o=>o!==n&&o.stairWalk?.b===b&&o.stairWalk.to===f):null;
+ const exit=rider?stairLanding(b,rider.stairWalk.to,true):null;
+ const speed=length/dt,fx=dx/length,fz=dz/length;
+ const directGap=p=>crowdProjectedGap(n.x,n.z,fx*speed,fz*speed,p.x,p.z,p.vx,p.vz,horizon);
+ const lead=bodies.filter(p=>(p.x-n.x)*fx+(p.z-n.z)*fz>-.12&&directGap(p)<p.gap+.12)
+                  .reduce((best,p)=>!best||p.before<best.before?p:best,null);
+ let pass=n.crowdPass;
+ if(pass&&(!bodies.some(p=>p.id===pass.id&&((p.x-n.x)*fx+(p.z-n.z)*fz>-.35))||pass.until<=speechClock&&lead?.id!==pass.id))pass=null;
+ if(!pass&&lead){
+  const lateral=(lead.x-n.x)*fz-(lead.z-n.z)*fx;
+  pass={id:lead.id,side:Math.abs(lateral)<.30?1:-Math.sign(lateral),until:speechClock+2.8};
+ }
+ if(pass&&lead&&lead.id===pass.id)pass.until=speechClock+1.2;
+ n.crowdPass=pass;
+ function test(offset,amount){
+  const angle=a+offset,ux=Math.sin(angle),uz=Math.cos(angle),x=n.x+ux*amount,z=n.z+uz*amount;
   const steps=Math.max(1,Math.ceil(amount/.075));
   for(let i=1;i<=steps;i++){
    const t=i/steps,X=n.x+(x-n.x)*t,Z=n.z+(z-n.z)*t;
@@ -2784,26 +2804,29 @@ function crowdStep(n,dx,dz,goal,dt=.05){
    if(exit&&dist({x:X,z:Z},exit)<.75&&dist({x:X,z:Z},exit)<dist(n,exit)-1e-5)return null;
    for(const p of bodies)if(!modertonCrowdGap(p.before,Math.hypot(X-p.x,Z-p.z),p.gap))return null;
   }
-  let risk=0;for(const p of bodies){
-   const gap=crowdProjectedGap(n.x,n.z,vx,vz,p.x,p.z,p.vx,p.vz,horizon),desired=p.gap+(narrow?.04:.24);
-   risk+=Math.max(0,desired-gap)*(p.before<desired&&Math.hypot(x-p.x,z-p.z)>p.before?.25:1);
+  let risk=0;
+  for(const p of bodies){
+   const gap=crowdProjectedGap(n.x,n.z,ux*amount/dt,uz*amount/dt,p.x,p.z,p.vx,p.vz,horizon);
+   const urgency=clamp(1-(p.before-1)*1.1,.42,1);
+   risk+=Math.max(0,p.gap+(narrow?.07:.16)-gap)*urgency;
   }
-  return {x,z,risk,angle};
+  return {x,z,angle,score:(dist(n,goal)-Math.hypot(x-goal.x,z-goal.z))/length-2.8*risk-Math.abs(offset)*.10};
  }
- let best=test(a,length);
- if(!best||best.risk>.035){
-  const side=n.avoidUntil>speechClock?n.avoidSide||1:1;
-  let score=best?(dist(n,goal)-dist(best,goal))/length-best.risk*3.2:-Infinity;
-  const turns=narrow?[.35,.72,1.18,1.57,2.1]:[.30,.60,.95,1.32,1.57,2.05];
-  for(const turn of turns)for(const sign of [side,-side]){
-   const q=test(a+turn*sign,length*(turn>1.57?.60:.87));if(!q)continue;
-   const candidate=(dist(n,goal)-dist(q,goal))/length-q.risk*3.2+(n.crowdHeading==null?0:.12*Math.cos(q.angle-n.crowdHeading))+(sign===side?.09:0)-turn*.045;
-   if(candidate>score){score=candidate;best=q;}
-  }
-  if(best){const delta=Math.atan2(Math.sin(best.angle-a),Math.cos(best.angle-a));if(Math.abs(delta)>.20){n.avoidSide=Math.sign(delta);n.avoidUntil=speechClock+1.1;}}
+ let best=test(0,length);
+ if(lead||!best||best.score<.84){
+  const turns=narrow?[.34,.68,1.02]:[.32,.62,.94,1.23];
+  const side=pass?.side||1;
+  const options=[test(0,length*.45)];
+  for(const turn of turns)options.push(test(turn*side,length*.86));
+  // Once committed, hold the passing side until the other resident is clear.
+  if(!pass)for(const turn of turns)options.push(test(-turn*side,length*.86));
+  for(const q of options)if(q&&(!best||q.score>best.score))best=q;
  }
- if(!best){n.crowdVX=n.crowdVZ=0;n.crowdVelocityAt=speechClock;crowdAudit.yields++;return 0;}
- const moved=dist(n,best);n.crowdHeading=Math.atan2(best.x-n.x,best.z-n.z);n.crowdVX=(best.x-n.x)/Math.max(.016,dt);n.crowdVZ=(best.z-n.z)/Math.max(.016,dt);n.crowdVelocityAt=speechClock;n.x=best.x;n.z=best.z;updateCrowdCell(n);return moved;
+ if(!best||best.score<-.05){
+  n.walkVelocity=0;crowdAudit.yields++;return 0;
+ }
+ const moved=dist(n,best);
+ n.angle=n.crowdHeading=best.angle;n.x=best.x;n.z=best.z;updateCrowdCell(n);return moved;
 }
 function crowdWalkable(n,q,b,people,allowOverlap=true){
  const len=dist(n,q),steps=Math.max(1,Math.ceil(len/.085));
@@ -2827,8 +2850,18 @@ function reconnectCrowdRoute(n,q,b){
  if(length>Math.max(5,dist(q,first)*2+2))return null;
  return r.slice(0,-1).filter((p,i)=>i>0||dist(p,q)>.065);
 }
+function waitForCrowdPass(n){
+ if(n.pocketWaitUntil>speechClock){
+  const other=nearbyActors(n.x,n.z,n.floor||0,2.4).find(o=>o.id===n.yieldRequester);
+  if(other&&dist(n,other)<1.9){n.walkVelocity=0;n.state='Пропускает прохожего';return true;}
+ }
+ n.pocketWaitUntil=0;return false;
+}
+function beginCrowdPocketWait(n){
+ n.pocketWaitUntil=speechClock+2.1;n.crowdYieldUntil=speechClock+3.1;n.walkVelocity=0;
+}
 function crowdYieldWalk(n,goal,requester=null){
- if(n.liftRide||n.stairWalk||n.stairActive||n.seated||n.lying||n.crowdYieldUntil>speechClock||!buildingAt(n)&&onRoad(n.x,n.z))return false;
+ if(n.car&&n.arrived||n.liftRide||n.stairWalk||n.stairActive||n.seated||n.lying||n.crowdYieldUntil>speechClock||!buildingAt(n)&&onRoad(n.x,n.z))return false;
  if(n.path?.[0]?.kind&&n.path[0].kind!=='gateStart'||n.path?.[0]?.crowdDetour||n.path?.[0]?.streetDetour||n.path?.some(p=>p.kind==='gateEnd'&&gateOwners.get(p.gate)===n))return false;
  const b=buildingAt(n),f=n.floor||0,people=crowdPeers(n,n.x,n.z,f,3.1),talking=activeTalk?.n===n;
  const angle=Math.atan2(goal.x-n.x,goal.z-n.z),opts=[];
@@ -2841,53 +2874,46 @@ function crowdYieldWalk(n,goal,requester=null){
   opts.push({q,score:clearance*.7-radius*.19+(off>0?.12:0)+(requester?Math.min(2,dist(q,requester))*.18:0)});
  }
  opts.sort((a,b)=>b.score-a.score);let q=null,join=null;for(const opt of opts.slice(0,4)){const r=reconnectCrowdRoute(n,opt.q,b);if(r!==null){q=opt.q;join=r;break;}}if(!q)return false;
- if(n.conversation)endConversation(n.conversation);
- n.streetGesture=null;n.chat=0;n.crowdPocket=q;n.crowdYieldUntil=speechClock+4.2;n.crowdHeading=null;
+ if(n.conversation){endConversation(n.conversation);if(!b)pedestrianAudit.chatInterrupts++;}
+ if(!b){
+  pedestrianAudit.detours++;
+  if(!n.path.length)pedestrianAudit.stationMoves++;
+  n.streetYieldUntil=speechClock+4.2;
+ }
+ n.streetGesture=null;n.chat=0;n.crowdPocket=q;n.crowdYieldUntil=speechClock+4.2;n.crowdHeading=n.crowdPass=null;
  n.yieldRequester=requester?.id??null;n.path.unshift({...q,crowdDetour:true,streetDetour:!b,yieldPocket:true},...join);if(talking)n.talkYieldPoint=q;
  n.stuck=n.gridlock=0;n.crowdWatch=null;n.state='Уступает дорогу';crowdAudit.pockets++;return true;
 }
 function resolveCrowdJam(n,p){
  if(!p||n.liftRide||n.stairWalk||n.stairActive||!buildingAt(n)&&onRoad(n.x,n.z))return false;
  if(n.crowdResolveAt>speechClock)return false;n.crowdResolveAt=speechClock+.7+(n.id%5)*.08;
- const b=buildingAt(n),near=nearbyActors(n.x,n.z,n.floor||0,1.65).filter(o=>o!==n&&!o.liftRide&&sameLayer(n,o)&&buildingAt(o)===b&&crowdDistance(n,o)<1.55&&dist(crowdBody(o),p)<dist(n,p)+.30);
- if(!near.length)return false;
- near.sort((a,b)=>dist(n,a)-dist(n,b));
- for(const o of near){
-  if(o.seated||o.lying||o.stairWalk||o.stairActive)continue;
-  if(modertonCrowdPriority(n,o)||!o.path.length||activeTalk?.n===o){
-   const target=o.path[0]||{x:o.x+(p.x-n.x),z:o.z+(p.z-n.z)};
-   if(crowdYieldWalk(o,target,n))return true;
-  }
+ const b=buildingAt(n);
+ if(p.crowdDetour||p.streetDetour){
+  if(n.stuck<=2.5)return false;
+  n.path.shift();
+  const join=reconnectCrowdRoute(n,n,b);
+  if(join===null){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=.6;}
+  else n.path.unshift(...join);
+  n.crowdWatch=n.crowdPocket=n.crowdPass=null;n.crowdYieldUntil=n.streetYieldUntil=0;n.stuck=0;
+  return true;
  }
- if(p.crowdDetour&&n.stuck>2){n.path.shift();const join=reconnectCrowdRoute(n,n,b);if(join===null){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=.5+n.id%7*.1;}else n.path.unshift(...join);n.crowdYieldUntil=0;n.crowdPocket=null;return true;}
- if(near.some(o=>modertonCrowdPriority(o,n)))return crowdYieldWalk(n,p,near[0]);
- return crowdYieldWalk(n,p);
+ const near=crowdPeers(n,n.x,n.z,n.floor||0,1.65).filter(o=>o!==player&&
+  buildingAt(o)===b&&dist(crowdBody(o),p)<dist(n,p)+.30);
+ near.sort((a,b)=>crowdDistance(n,a)-crowdDistance(n,b));
+ const other=near[0];
+ if(!other)return false;
+ if(other.crowdYieldUntil>speechClock||other.pocketWaitUntil>speechClock)return false;
+ const priority=n.crowdRightOfWay?.other===other.id&&n.crowdRightOfWay.until>speechClock?
+  n.crowdRightOfWay.first:modertonCrowdPriority(n,other)?n.id:other.id;
+ const until=speechClock+3;
+ n.crowdRightOfWay={other:other.id,first:priority,until};
+ other.crowdRightOfWay={other:n.id,first:priority,until};
+ if(priority===other.id)return crowdYieldWalk(n,p,other);
+ const target=other.path[0]||{x:other.x+p.x-n.x,z:other.z+p.z-n.z};
+ if(crowdYieldWalk(other,target,n))return true;
+ // A stationary obstacle may be unable to move, for example a seated resident.
+ return !other.path.length&&crowdYieldWalk(n,p,other);
 }
-// Outdoor yielding: choose a walkable pocket, retain the original route, and avoid street crossings.
-function streetPocket(n,p,stationary=false){
- if(buildingAt(n)||onRoad(n.x,n.z)||n.seated||n.lying||n.liftRide||n.streetYieldUntil>speechClock||n.path[0]?.kind)return false;
- const near=streetPeers(n,3.5);if(!near.length)return false;
- const dx=p.x-n.x,dz=p.z-n.z,angle=Math.atan2(dx,dz),options=[];
- for(const r of [1.05,1.55,2.15,2.8])for(const off of [1.57,-1.57,1.05,-1.05,2.25,-2.25,Math.PI]){
-  const q={x:n.x+Math.sin(angle+off)*r,z:n.z+Math.cos(angle+off)*r};
-  if(!freeOfActors(n,q.x,q.z,0,.78)||near.some(o=>o.path[0]?.streetDetour&&dist(o.path[0],q)<.9))continue;
-  let ok=true;for(let i=1;i<=Math.ceil(r/.13);i++){const f=i/Math.ceil(r/.13),x=n.x+(q.x-n.x)*f,z=n.z+(q.z-n.z)*f;if(onRoad(x,z)||buildingAt({x,z})||blocked(x,z,n)){ok=false;break;}if(near.some(o=>Math.hypot(x-o.x,z-o.z)<.49&&Math.hypot(x-o.x,z-o.z)<dist(n,o)-.001)){ok=false;break;}}
-  if(!ok)continue;
-  const gap=Math.min(2.5,...near.map(o=>dist(q,o)));const progress=dist(n,p)-dist(q,p);options.push({q,score:gap*.8+progress*.16+(off>0?.13:0)-r*.10});
- }
- options.sort((a,b)=>b.score-a.score);const chosen=options.find(o=>stationary||reconnectCrowdRoute(n,o.q,null)!==null);if(!chosen)return false;const q=chosen.q;
- if(n.conversation){endConversation(n.conversation);pedestrianAudit.chatInterrupts++;}n.streetGesture=null;
- if(stationary){if(n.task?.mode)n.life.failed[n.task.mode]=speechClock+15;releaseGates(n);n.task=null;n.arrived=false;n.activity=0;n.think=0;n.yielding=true;pedestrianAudit.stationMoves++;}
- n.path.unshift({...q,streetDetour:true});n.streetYieldUntil=speechClock+3.8;n.stuck=0;n.gridlock=0;n.state='Освобождает тротуар';pedestrianAudit.detours++;return true;
-}
-function resolveStreetJam(n,p){if(buildingAt(n)||onRoad(n.x,n.z)||p.kind)return false;
- const blockers=streetPeers(n,1.45).filter(o=>dist(o,p)<dist(n,p)+.5);
- for(const o of blockers){if(!o.path.length&&!o.seated&&!o.lying&&streetPocket(o,{x:o.x+(p.x-n.x),z:o.z+(p.z-n.z)},true))return true;}
- if(p.streetDetour){if(n.stuck>2.2){n.path.shift();if(reconnectCrowdRoute(n,n,null)===null){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=.6;}n.streetYieldUntil=0;return true;}return false;}
- return streetPocket(n,p);
-}
-// Free a narrow passage by moving a blocking resident to a nearby safe point.
-function yieldPocket(n,p){const b=buildingAt(n);if(!b||n.liftRide||n.seated)return false;const f=n.floor||0,fl=b.floors[f];const blockers=nearbyActors(n.x,n.z,f,1.2).filter(o=>o!==n&&!o.liftRide&&!o.seated&&sameLayer(n,o)&&dist(n,o)<1.2&&dist(o,p)<dist(n,p)+.15);for(const o of blockers){if(o.yielding||o.lying||o.crowdYieldUntil>speechClock||o.path.length&&modertonCrowdPriority(o,n))continue;const room=roomForPoint(fl,o),opts=[];for(let rad of [.65,.95,1.25,1.6])for(let k=0;k<12;k++){let a=k*Math.PI/6,q={x:o.x+rad*Math.cos(a),z:o.z+rad*Math.sin(a)};if(buildingAt(q)!==b||blocked(q.x,q.z,o,true)||!freeOfActors(o,q.x,q.z,f,.62)||fl.doors.some(d=>dist(d,q)<.65)||dist(q,n)<.75||dist(q,p)<.65||room&&roomForPoint(fl,q)!==room)continue;opts.push(q);}opts.sort((a,c)=>dist(a,o)-dist(c,o));for(const q of opts.slice(0,8)){const path=indoorRoute(b,f,o,q);if(!path||path.length>12||o.path[0]?.kind||o.path[0]?.crowdDetour)continue;const join=reconnectCrowdRoute(o,q,b);if(join===null)continue;if(o.conversation)endConversation(o.conversation);o.crowdYieldUntil=speechClock+4.2;o.crowdPocket=q;o.path.unshift(...path.map((p,i)=>i===path.length-1?{...p,crowdDetour:true}:p),...join);o.yielding=true;o.think=0;o.state='Освобождает проход';o.stuck=0;o.chat=0;crowdAudit.pockets++;return true;}}return false;}
 // Emergency reset to a reachable, unoccupied cell on the same floor, only after persistent gridlock.
 const fixAudit={trafficReroutes:0,relocations:0,taskRepairs:0,clockReplans:0,invalidPurchases:0};
 function relocateCitizen(n,allowIndoor=false){const b=buildingAt(n),f=n.floor||0;if(b&&!allowIndoor)return false;const candidates=[];for(const radius of [.65,1.1,1.7,2.4,3.2,4.5,6])for(let k=0;k<16;k++){const a=(k+n.id%4*.25)*Math.PI/8,p={x:n.x+Math.cos(a)*radius,z:n.z+Math.sin(a)*radius};if(buildingAt(p)!==b||(!b&&onRoad(p.x,p.z))||blocked(p.x,p.z,n)||!freeOfActors(n,p.x,p.z,f,.66))continue;if(b&&b.floors[f]?.doors.some(d=>dist(d,p)<.65))continue;candidates.push(p);}if(!candidates.length)return false;const peers=crowdPeers(n,n.x,n.z,f,6.8);const p=candidates.find(q=>crowdWalkable(n,q,b,peers));if(!p)return false;releaseGates(n);n.path=[{...p,crowdDetour:true}];n.task=null;n.seated=n.lying=null;n.arrived=false;n.gridlock=n.stuck=n.idleFor=n.trafficWait=0;n.think=.3+n.id%9*.14;n.state='Восстанавливает маршрут';n.crowdWatch=null;n.crowdYieldUntil=speechClock+4;fixAudit.relocations++;return true;}
@@ -2962,13 +2988,37 @@ function replanCrowdTask(n){
 }
 let crowdRepairCredit=1;
 function npcUpdate(dt){crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+1)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];if(trafficFinishCrossing(n,dt))continue;
-if(holdCitizenForTalk(n)){n.crowdVX=n.crowdVZ=0;n.walkVelocity=0;continue;}if(n.pocketWaitUntil>speechClock){const other=n.yieldRequester!=null?npcs.find(o=>o.id===n.yieldRequester):null;if(!other||dist(n,other)<1.9){n.crowdVX=n.crowdVZ=0;n.walkVelocity=0;n.state='Пропускает прохожего';continue;}}n.pocketWaitUntil=0;if(n.flexible&&n.job!=='самозанятый'&&n.lastPaid!==day&&minutes>=480+(n.id%120)){n.wallet=Math.min(1e7,n.wallet+180+n.id%5*15);n.lastPaid=day;}if(n.gateCooldown)n.gateCooldown.left=Math.max(0,n.gateCooldown.left-dt);const held=n.path.find(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n);if(held){n.gateHeld=(n.gateHeld||0)+dt;if(n.gateHeld>14){stabilityAudit.gateExpirations++;retreatGate(n,held.gate);continue;}}n.greetCooldown=Math.max(0,(n.greetCooldown||0)-dt);n.food=clamp(n.food-dt*.024,0,100);n.energy=clamp(n.energy-dt*.015,0,100);n.social=clamp(n.social-dt*.018,0,100);n.hygiene=clamp(n.hygiene-dt*.014,0,100);n.life.clean=clamp(n.life.clean-dt*.012,0,100);n.life.mood=clamp(n.life.mood+dt*((n.food+n.energy+n.social+n.hygiene)/400-.65)*.20,0,100);n.chat=Math.max(0,n.chat-dt);if(n.stairWalk){if(n.conversation)endConversation(n.conversation);updateStairCitizen(n,dt);continue;}if(n.liftRide){n.liftRide.left-=dt;if(n.liftRide.left<=0){const ride=n.liftRide;if(leaveLift(n,ride)){n.state='Вышел из лифта';citizenAudit.liftTrips++;}else{ride.left=.35;ride.waited=(ride.waited||0)+.35;crowdAudit.liftWaits++;if(ride.waited>10)rescueLift(n,ride);}}continue;}const businessHere=buildingAt(n),h=businessHere?.business;if(h?.phase==='closing'&&h.closingKeeper===n&&npcs.some(o=>o!==n&&buildingAt(o)===businessHere)){n.state='Проверяет здание перед закрытием';n.think=0;continue;}smartReview(n);reconsiderLeisure(n);if(streetHabit(n,dt))continue;
+if(holdCitizenForTalk(n)||waitForCrowdPass(n)){n.walkVelocity=0;continue;}if(n.flexible&&n.job!=='самозанятый'&&n.lastPaid!==day&&minutes>=480+(n.id%120)){n.wallet=Math.min(1e7,n.wallet+180+n.id%5*15);n.lastPaid=day;}if(n.gateCooldown)n.gateCooldown.left=Math.max(0,n.gateCooldown.left-dt);const held=n.path.find(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n);if(held){n.gateHeld=(n.gateHeld||0)+dt;if(n.gateHeld>14){stabilityAudit.gateExpirations++;retreatGate(n,held.gate);continue;}}n.greetCooldown=Math.max(0,(n.greetCooldown||0)-dt);n.food=clamp(n.food-dt*.024,0,100);n.energy=clamp(n.energy-dt*.015,0,100);n.social=clamp(n.social-dt*.018,0,100);n.hygiene=clamp(n.hygiene-dt*.014,0,100);n.life.clean=clamp(n.life.clean-dt*.012,0,100);n.life.mood=clamp(n.life.mood+dt*((n.food+n.energy+n.social+n.hygiene)/400-.65)*.20,0,100);n.chat=Math.max(0,n.chat-dt);if(n.stairWalk){if(n.conversation)endConversation(n.conversation);updateStairCitizen(n,dt);continue;}if(n.liftRide){n.liftRide.left-=dt;if(n.liftRide.left<=0){const ride=n.liftRide;if(leaveLift(n,ride)){n.state='Вышел из лифта';citizenAudit.liftTrips++;}else{ride.left=.35;ride.waited=(ride.waited||0)+.35;crowdAudit.liftWaits++;if(ride.waited>10)rescueLift(n,ride);}}continue;}const businessHere=buildingAt(n),h=businessHere?.business;if(h?.phase==='closing'&&h.closingKeeper===n&&npcs.some(o=>o!==n&&buildingAt(o)===businessHere)){n.state='Проверяет здание перед закрытием';n.think=0;continue;}smartReview(n);reconsiderLeisure(n);if(streetHabit(n,dt))continue;
  const idle=!n.path.length&&(!n.task||!n.arrived||n.task.mode==='sleep'&&!n.lying||n.task.mode==='work'&&buildingAt(n)!==n.work.building);n.idleFor=idle?(n.idleFor||0)+dt:0;
  if(n.idleFor>18+(n.id%9)){const old=n.task?.mode;if(old)n.life.failed[old]=speechClock+25;n.life.follow=null;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.returnHome=false;if(recoverCitizen(n)||relocateCitizen(n,blocked(n.x,n.z,n))){n.idleFor=0;publicAudit.recovered++;continue;}n.task=null;n.arrived=false;n.seated=null;n.lying=null;n.think=0;n.idleFor=0;}
- if(n.task?.mode==='bench'&&n.arrived&&weather.rain>.28)n.task.duration=n.activity;n.think-=dt;if(!n.path.length&&n.yielding){n.yielding=false;n.think=.65+(n.id%7)*.15;}if(!n.path.length&&n.task&&!n.arrived&&n.floor===n.task.f&&dist(n,n.task.point)<=.24){finishTask(n,dt);continue;}if(!n.path.length&&n.think<=0&&planningBudget>0&&!(n.arrived&&n.task&&Number.isFinite(n.task.duration)&&n.activity<n.task.duration&&n.energy>=18&&n.hygiene>=24&&n.food>=26)){planningBudget--;planCredit=Math.max(0,planCredit-1);stabilityAudit.planningTicks++;choose(n);n.think=Math.max(n.think,2.5+(n.id%23)*.14);}const p=n.path[0];if(!p){finishTask(n,dt);if(n.arrived){n.gridlock=0;if(n.activity>=n.task?.duration)n.think=Math.min(n.think,.12);}continue;}if(n.seated){n.seated=null;updateCrowdCell(n);n.standWait=.72;}if(n.standWait>0){n.standWait-=dt;continue;}let dx=p.x-n.x,dz=p.z-n.z,l=Math.hypot(dx,dz);if(l<.065){if(p.kind==='gateStart'){if(!gateAcquire(n,p)){n.gateWait=(n.gateWait||0)+dt;n.state='Ожидает очереди у входа';gateAudit.waiting++;if(n.gateWait>4&&gateOwners.get(p.gate)!==n)resolveCrowdJam(n,p);if(n.gateWait>22)retreatGate(n,p.gate);continue;}}if(p.kind==='gateEnd'){releaseGates(n);n.gateWait=0;gateAudit[p.direction==='in'?'entered':'exited']++;}if(p.kind==='stairs'){const st=p.b.stair,end=stairLanding(p.b,p.to,true);if((player.stairActive&&buildingAt(player)===p.b)||npcs.some(o=>o!==n&&o.stairWalk?.b===p.b)||!freeOfActors(n,end.x,end.z,p.to,.55)){n.state='Ожидает свободную лестницу';n.stairWait=(n.stairWait||0)+dt;if(n.stairWait>32){n.stairWait=0;n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%5*.3;}continue;}n.stairWait=0;n.path.shift();n.stairWalk=p;n.stairActive=true;n.x=p.x;n.z=p.z;continue;}n.path.shift();if(p.yieldPocket){n.pocketWaitUntil=speechClock+2.1;n.crowdYieldUntil=speechClock+3.1;n.crowdVX=n.crowdVZ=0;n.walkVelocity=0;continue;}if(p.kind==='lift'){n.liftRide={...p,left:1.8+Math.abs(p.to-n.floor)*.65};updateCrowdCell(n);n.state='Едет в лифте · этаж '+(p.to+1);}continue;}n.angle=Math.atan2(dx,dz);if(openPathDoors(n,p)){n.state='Открывает дверь';n.gridlock=(n.gridlock||0)+dt;if(n.gridlock>8){const gate=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);if(gate)retreatGate(n,gate.gate);else recoverCitizen(n);}continue;}const turn=Number.isFinite(n.crowdHeading)?Math.abs(Math.atan2(Math.sin(n.angle-n.crowdHeading),Math.cos(n.angle-n.crowdHeading))):0;const pace=(weather.rain>.15&&!buildingAt(n)&&!underCanopy(n.x,n.z)?1+.22*weather.rain:1)*(1+.065*Math.sin(speechClock*1.25+n.id*.71))*(1-.16*Math.min(1,turn/1.3));const nextWaypoint=n.path[1],approachingStop=!!p.kind||!nextWaypoint||!!nextWaypoint.kind||p.yieldPocket;const desired=Math.min(n.speed*pace,approachingStop?Math.max(.42,l*3):n.speed*pace);n.walkVelocity=(n.walkVelocity||0)+(desired-(n.walkVelocity||0))*(1-Math.exp(-dt*5));const step=Math.min(l,dt*n.walkVelocity),next={x:n.x+dx/l*step,z:n.z+dz/l*step};if(steerAroundParking(n,step,p))continue;if(trafficNear(n,next)){n.state=trafficNearNode(next)?'Ожидает зелёный свет':'Пропускает машины';citizenAudit.trafficWaits++;n.trafficWait=(n.trafficWait||0)+dt;n.stuck=n.gridlock=0;if(!trafficNearNode(next)&&n.trafficWait>70+n.id%5){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%9*.35;n.trafficWait=0;fixAudit.trafficReroutes++;}continue;}n.trafficWait=0;const before=onRoad(n.x,n.z);const previousDistance=l;const traveled=crowdStep(n,dx/l*step,dz/l*step,p,dt);if(traveled>.001&&Number.isFinite(n.crowdHeading))n.angle=n.crowdHeading;const progressed=previousDistance-dist(n,p);n.crowdWaitAge=progressed>.006?Math.max(0,(n.crowdWaitAge||0)-dt*1.3):Math.min(12,(n.crowdWaitAge||0)+dt);
- // Measure sustained progress, not a single step: oscillating NPCs must not reset the watchdog.
- if(n.crowdWatch?.point!==p)n.crowdWatch={point:p,best:l,age:0};const cw=n.crowdWatch;cw.age+=dt;if(dist(n,p)<cw.best-.18){cw.best=dist(n,p);cw.age=0;}if(cw.age>1.8&&resolveCrowdJam(n,p)){n.crowdWatch=null;continue;}if(cw.age>3.0&&!p.kind&&replanCrowdTask(n))continue;if(cw.age>7&&!p.kind&&!n.path.some(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n)&&!onRoad(n.x,n.z)){if(n.task?.point){n.badCrowdPoint={x:n.task.point.x,z:n.task.point.z,until:speechClock+35};if(n.task.mode)n.life.failed[n.task.mode]=speechClock+10;}if(recoverCitizen(n)||relocateCitizen(n,false)){n.crowdWatch=null;continue;}}if(!buildingAt(n)&&!onRoad(n.x,n.z)&&!p.kind){const crowded=streetPeers(n,1.65).length>0;if(crowded){if(!n.streetWatch||n.streetWatch.point!==p){n.streetWatch={point:p,best:dist(n,p),age:0};}const w=n.streetWatch;w.age+=dt;if(dist(n,p)<w.best-.45){w.best=dist(n,p);w.age=0;}n.streetStall=(n.streetStall||0)+dt;if(w.age>5.5||n.streetStall>11&&n.gridlock>2){if(n.conversation){endConversation(n.conversation);pedestrianAudit.chatInterrupts++;}if(relocateCitizen(n,false)){n.streetWatch=null;n.streetStall=0;n.streetYieldUntil=speechClock+3;pedestrianAudit.escapeMoves++;continue;}}}else{n.streetWatch=null;n.streetStall=0;}}else{n.streetWatch=null;n.streetStall=0;}
-if(!before&&onRoad(n.x,n.z)){citizenAudit.crossings++;}n.state=p.streetDetour?'Уступает дорогу':onRoad(n.x,n.z)?'Переходит по зебре':n.task?.state||'Идёт';n.stuck=progressed<.001?n.stuck+dt:Math.max(0,n.stuck-dt*2);n.phase+=traveled*5;n.gridlock=progressed<.001?(n.gridlock||0)+dt:Math.max(0,(n.gridlock||0)-dt*.35);if(n.gridlock>10&&!buildingAt(n)&&!onRoad(n.x,n.z)){if(n.conversation){endConversation(n.conversation);pedestrianAudit.chatInterrupts++;}if(relocateCitizen(n,false)){pedestrianAudit.escapeMoves++;continue;}}if(n.gridlock>14&&(recoverCitizen(n)||relocateCitizen(n,blocked(n.x,n.z,n))))continue;if(n.stuck>.85&&resolveCrowdJam(n,p))continue;if(n.stuck>1.25&&!n.yielding&&n.stuck-dt<=1.25){if(!buildingAt(n))resolveStreetJam(n,p);else yieldPocket(n,p);}if(!buildingAt(n)&&!onRoad(n.x,n.z)&&n.stuck>2.3&&resolveStreetJam(n,p))continue;if(n.stuck>6.0){if(resolveCrowdJam(n,p)||replanCrowdTask(n))continue;if(n.crowdYieldUntil>speechClock&&p.crowdDetour)continue;const pending=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);if(pending){retreatGate(n,pending.gate);continue;}if(n.task?.point){n.badCrowdPoint={x:n.task.point.x,z:n.task.point.z,until:speechClock+30};if(n.task.mode)n.life.failed[n.task.mode]=speechClock+12;}smartLearn(n,n.task,false);releaseGates(n);n.path=[];n.arrived=false;n.think=1.2+(n.id%23)*.19;n.stuck=0;n.changeStation=true;n.task=null;n.seated=null;n.yielding=false;n.state='Уступает дорогу и ищет путь';crowdAudit.reroutes++;}}}
+ if(n.task?.mode==='bench'&&n.arrived&&weather.rain>.28)n.task.duration=n.activity;n.think-=dt;if(!n.path.length&&n.yielding){n.yielding=false;n.think=.65+(n.id%7)*.15;}if(!n.path.length&&n.task&&!n.arrived&&n.floor===n.task.f&&dist(n,n.task.point)<=.24){finishTask(n,dt);continue;}if(!n.path.length&&n.think<=0&&planningBudget>0&&!(n.arrived&&n.task&&Number.isFinite(n.task.duration)&&n.activity<n.task.duration&&n.energy>=18&&n.hygiene>=24&&n.food>=26)){planningBudget--;planCredit=Math.max(0,planCredit-1);stabilityAudit.planningTicks++;choose(n);n.think=Math.max(n.think,2.5+(n.id%23)*.14);}const p=n.path[0];if(!p){n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.crowdWaitAge=0;finishTask(n,dt);if(n.arrived){n.gridlock=0;if(n.activity>=n.task?.duration)n.think=Math.min(n.think,.12);}continue;}if(n.seated){n.seated=null;updateCrowdCell(n);n.standWait=.72;}if(n.standWait>0){n.standWait-=dt;continue;}let dx=p.x-n.x,dz=p.z-n.z,l=Math.hypot(dx,dz);
+ const destination=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.streetDetour&&!p.parkingDetour;
+ const arrivalRadius=destination?.19:.065;
+ if(l<arrivalRadius){if(p.kind==='gateStart'){if(!gateAcquire(n,p)){n.gateWait=(n.gateWait||0)+dt;n.state='Ожидает очереди у входа';gateAudit.waiting++;if(n.gateWait>4&&gateOwners.get(p.gate)!==n)resolveCrowdJam(n,p);if(n.gateWait>22)retreatGate(n,p.gate);continue;}}if(p.kind==='gateEnd'){releaseGates(n);n.gateWait=0;gateAudit[p.direction==='in'?'entered':'exited']++;}if(p.kind==='stairs'){const st=p.b.stair,end=stairLanding(p.b,p.to,true);if((player.stairActive&&buildingAt(player)===p.b)||npcs.some(o=>o!==n&&o.stairWalk?.b===p.b)||!freeOfActors(n,end.x,end.z,p.to,.55)){n.state='Ожидает свободную лестницу';n.stairWait=(n.stairWait||0)+dt;if(n.stairWait>32){n.stairWait=0;n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%5*.3;}continue;}n.stairWait=0;n.path.shift();n.stairWalk=p;n.stairActive=true;n.x=p.x;n.z=p.z;continue;}n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);continue;}if(p.kind==='lift'){n.liftRide={...p,left:1.8+Math.abs(p.to-n.floor)*.65};updateCrowdCell(n);n.state='Едет в лифте · этаж '+(p.to+1);}continue;}const heading=Math.atan2(dx,dz);if(openPathDoors(n,p)){n.walkVelocity=0;n.state='Открывает дверь';n.gridlock=(n.gridlock||0)+dt;if(n.gridlock>8){const gate=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);if(gate)retreatGate(n,gate.gate);else recoverCitizen(n);}continue;}const turn=Number.isFinite(n.crowdHeading)?Math.abs(Math.atan2(Math.sin(heading-n.crowdHeading),Math.cos(heading-n.crowdHeading))):0;const pace=(weather.rain>.15&&!buildingAt(n)&&!underCanopy(n.x,n.z)?1+.22*weather.rain:1)*(1+.065*Math.sin(speechClock*1.25+n.id*.71))*(1-.16*Math.min(1,turn/1.3));const nextWaypoint=n.path[1],approachingStop=!!p.kind||!nextWaypoint||!!nextWaypoint.kind||p.yieldPocket;const desired=Math.min(n.speed*pace,approachingStop?Math.max(.24,Math.sqrt(2.6*Math.max(0,l-.05))):n.speed*pace);n.walkVelocity=(n.walkVelocity||0)+(desired-(n.walkVelocity||0))*(1-Math.exp(-dt*5));const step=Math.min(l,dt*n.walkVelocity),next={x:n.x+dx/l*step,z:n.z+dz/l*step};if(steerAroundParking(n,step,p))continue;if(trafficNear(n,next)){n.walkVelocity=0;n.state=trafficNearNode(next)?'Ожидает зелёный свет':'Пропускает машины';citizenAudit.trafficWaits++;n.trafficWait=(n.trafficWait||0)+dt;n.stuck=n.gridlock=0;if(!trafficNearNode(next)&&n.trafficWait>70+n.id%5){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%9*.35;n.trafficWait=0;fixAudit.trafficReroutes++;}continue;}n.trafficWait=0;const before=onRoad(n.x,n.z);const previousDistance=l;const traveled=crowdStep(n,dx/l*step,dz/l*step,p,dt);const remaining=dist(n,p),progressed=previousDistance-remaining;
+ if(!before&&onRoad(n.x,n.z))citizenAudit.crossings++;
+ n.phase+=traveled*5;
+ n.state=p.streetDetour?'Уступает дорогу':onRoad(n.x,n.z)?'Переходит по зебре':n.task?.state||'Идёт';
+ n.crowdWaitAge=progressed/dt>.25?Math.max(0,(n.crowdWaitAge||0)-dt*1.3):Math.min(12,(n.crowdWaitAge||0)+dt);
+ if(n.crowdWatch?.point!==p)n.crowdWatch={point:p,best:previousDistance,age:0};
+ const watch=n.crowdWatch;
+ watch.age+=dt;
+ if(remaining<watch.best-.14){watch.best=remaining;watch.age=0;}
+ n.stuck=watch.age;n.gridlock=0;
+ if(watch.age>1.15&&resolveCrowdJam(n,p))continue;
+ if(watch.age>2.5&&!p.kind&&replanCrowdTask(n))continue;
+ if(watch.age<6.5||onRoad(n.x,n.z))continue;
+ const gate=n.path.find(q=>q.kind==='gateEnd'&&dist(n,{x:q.gate.x,z:q.gate.entryZ})<3.6);
+ if(gate){retreatGate(n,gate.gate);continue;}
+ if(n.task?.point){
+  n.badCrowdPoint={x:n.task.point.x,z:n.task.point.z,until:speechClock+30};
+  if(n.task.mode)n.life.failed[n.task.mode]=speechClock+12;
+ }
+ if(recoverCitizen(n))continue;
+ if(relocateCitizen(n,false)){pedestrianAudit.escapeMoves++;continue;}
+ smartLearn(n,n.task,false);releaseGates(n);n.path=[];n.arrived=false;
+ n.think=1.2+(n.id%23)*.19;n.stuck=0;n.changeStation=true;n.task=null;n.seated=null;
+ n.yielding=false;n.state='Ищет свободный маршрут';crowdAudit.reroutes++;
+ }}
 // Persistent city traffic: directed lane graph, arc-length curves, signals and non-resident drivers.
 const trafficAudit={turns:0,straight:0,redStops:0,pedestrianStops:0,parking:0,orders:0,meals:0,departures:0,merges:0,routeChoices:0,blockedExits:0};
 let trafficClock=0;const trafficNodes=[],trafficEdges=[],trafficNodeMap=new Map(),trafficEdgeMap=new Map(),trafficVisitors=[];
@@ -3089,9 +3139,9 @@ function trafficPedWait(n,p){if(n.floor||n.liftRide||onRoad(n.x,n.z)||!onRoad(p.
 const trafficCrossingList=[];for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const cx=x+dx*6.25,cz=z+dz*6.25;if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});}trafficCrossingList.push(...civicCrossings);
 function trafficCrossingFor(p){let best=null,score=Infinity;for(const c of trafficCrossingList){const along=c.axis==='x'?Math.abs(p.x-c.x):Math.abs(p.z-c.z),across=c.axis==='x'?Math.abs(p.z-c.z):Math.abs(p.x-c.x);if(along<=1.25&&across<=5.1&&along<score){best=c;score=along;}}return best;}
 function trafficFinishCrossing(n,dt){if(n.floor||n.liftRide||!onRoad(n.x,n.z)){n.crossingExit=null;return false;}const c=trafficCrossingFor(n);if(!c)return false;let e=n.crossingExit;if(!e||e.crossing!==c){const offset=c.axis==='x'?n.z-c.z:n.x-c.x,dir=c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0);const sign=Math.abs(offset)>4.2?-Math.sign(offset):Math.abs(dir)>.25?Math.sign(dir):Math.sign(offset)||1;e=n.crossingExit={crossing:c,x:c.x+(c.axis==='z'?sign*5.38:0),z:c.z+(c.axis==='x'?sign*5.38:0)};}
- const len=dist(n,e);if(len>.025){const step=Math.min(len,Math.max(1.25,n.speed||1.45)*dt),dx=(e.x-n.x)/len*step,dz=(e.z-n.z)/len*step;n.angle=Math.atan2(dx,dz);const moved=crowdStep(n,dx,dz,e);n.phase+=moved*5;n.state='Завершает переход';n.stuck=0;n.gridlock=0;n.trafficWait=0;n.crossingStall=moved<.002?(n.crossingStall||0)+dt:0;
+ const len=dist(n,e);if(len>.025){const step=Math.min(len,Math.max(1.25,n.speed||1.45)*dt),dx=(e.x-n.x)/len*step,dz=(e.z-n.z)/len*step;const moved=crowdStep(n,dx,dz,e,dt);n.phase+=moved*5;n.state='Завершает переход';n.stuck=0;n.gridlock=0;n.trafficWait=0;n.crossingStall=(len-dist(n,e))/dt<.10?(n.crossingStall||0)+dt:0;
  // If the chosen exit becomes blocked by a crowd, use the other sidewalk without teleporting.
- if(n.crossingStall>5){e.x=2*c.x-e.x;e.z=2*c.z-e.z;n.crossingStall=0;}}
+ if(n.crossingStall>5&&!e.reversed){e.x=2*c.x-e.x;e.z=2*c.z-e.z;e.reversed=true;n.crowdPass=null;n.crossingStall=0;}}
  if(!onRoad(n.x,n.z)){n.crossingExit=null;n.crossingStall=0;while(n.path.length&&!n.path[0].kind&&(trafficCrossingFor(n.path[0])===c||dist(n,n.path[0])<.75))n.path.shift();if(n.path.length&&dist(n,n.path[0])>12&&!n.path[0].kind){n.path=[];n.task=null;n.arrived=false;n.think=0;}trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;}
  return true;}
 function trafficGuest(c){const n={id:10000+c.id,name:'Гость · водитель '+(c.id+1),color:rgb(['657e8e','765f52','65745c','3e4c66'][c.id%4]),skin:rgb(['bf9473','936b51','d1a88d','b67e59'][c.id%4]),x:c.slot.x,z:c.slot.z+2.0,floor:0,angle:Math.PI/2,speed:1.35+c.id%4*.09,phase:0,life:{returnHome:false},work:{building:null},path:[],task:null,seated:null,arrived:false,stage:'order',wait:0,retry:0,stuck:0,state:'Приехал из другого города',car:c,paid:false,ate:false};n.appearance=citizenProfile(n,c.id+401);n.appearance.hair=rgb(['3b302b','604b37','342b29','6e5039'][c.id%4]);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};n.civilianAppearance=n.appearance;citizenModels.set(n,[[],[]]);return n;}
@@ -3099,15 +3149,15 @@ function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='o
  const p=planCitizen(n,task);if(!p)return false;n.task=task;n.path=p.length?p:[{x:task.point.x,z:task.point.z}];n.stage=stage;n.arrived=false;n.wait=0;n.nextSeatTry=0;n.stuck=0;n.retry=0;n.state=task.state;return true;}
 function beginTrafficVisit(c){if(!publicHours(mcdonalds)){c.returnReady=true;return;}const n=trafficGuest(c);c.visitor=n;trafficVisitors.push(n);updateCrowdCell(n);trafficGuestPlan(n,'order');}
 function endTrafficVisit(n){const c=n.car;if(n.paid&&!n.ate)c.driverWallet+=citizenMenu[n.dish]?.price||0;releaseGates(n);const idx=trafficVisitors.indexOf(n);if(idx>=0)trafficVisitors.splice(idx,1);n.liftRide=true;updateCrowdCell(n);const cache=gpuCitizens.get(n);if(cache)for(const models of cache)for(const m of models)if(m)releaseCitizenMesh(m);gpuCitizens.delete(n);citizenModels.delete(n);c.visitor=null;c.returnReady=true;c.parkWait=1;}
-function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenForTalk(n))return;if(!publicHours(mcdonalds)&&n.stage!=='return'){n.seated=null;releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.stage='return';}if(n.arrived){n.wait+=dt;
+function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenForTalk(n)||waitForCrowdPass(n))return;if(!publicHours(mcdonalds)&&n.stage!=='return'){n.seated=null;releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.stage='return';}if(n.arrived){n.wait+=dt;
  if(n.stage==='order'&&n.wait>4){if(!n.paid){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}const choices=citizenMenu.map((dish,i)=>({dish,i})).filter(v=>v.dish.price<=n.car.driverWallet).sort((a,b)=>Math.abs(a.dish.food-(90-n.car.driverFood))-Math.abs(b.dish.food-(90-n.car.driverFood)));const item=choices[0];if(!item){n.arrived=false;n.task=null;n.stage='return';return;}n.car.driverWallet-=item.dish.price;n.dish=item.i;n.paid=true;n.readyAt=trafficClock+10+n.car.id%9;trafficAudit.orders++;venueAudit.orders++;cityAudio?.event('register',n,'people',.7,10);}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'wait'))return;if(trafficClock>=(n.readyAt||0)&&trafficGuestPlan(n,'pickup'))return;}}
  else if(n.stage==='wait'&&trafficClock>=(n.readyAt||0)){if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'pickup'))return;}}
  else if(n.stage==='pickup'&&n.wait>2){if(!n.collected){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}n.collected=true;serviceAudit.pickups++;}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'meal'))return;}}
  else if(n.stage==='meal'&&n.wait>20+n.car.id%9){if(!n.ate){n.car.driverFood=clamp(n.car.driverFood+(citizenMenu[n.dish]?.food||25),0,100);n.ate=true;trafficAudit.meals++;venueAudit.meals++;cityAudio?.event('dish',n,'people',.65,9);}n.seated=null;if(trafficGuestPlan(n,'return'))return;n.arrived=false;n.task=null;n.stage='return';}
  else if(n.stage==='return'){endTrafficVisit(n);return;}if(['order','wait','pickup'].includes(n.stage)&&n.wait>80){n.arrived=false;n.task=null;n.stage='return';}return;}
  if(!n.path.length){n.retry-=dt;if(n.retry<=0){n.retry=1.8;if(!trafficGuestPlan(n,n.stage)){n.stuck+=1.8;if(n.stuck>100&&n.stage!=='return'){n.stage='return';n.stuck=0;}}}return;}
- const p=n.path[0],l=dist(n,p);if(l<.075){if(p.kind==='gateStart'&&!gateAcquire(n,p))return;if(p.kind==='gateEnd')releaseGates(n);n.path.shift();if(!n.path.length){n.arrived=true;n.wait=0;if(n.stage==='meal')n.seated=n.task.point.diningSeat||null;}return;}
- n.angle=Math.atan2(p.x-n.x,p.z-n.z);if(openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p);n.phase+=moved*5;n.stuck=moved<.002?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
+ const p=n.path[0],l=dist(n,p),arrivalRadius=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.parkingDetour?.16:.075;if(l<arrivalRadius){if(p.kind==='gateStart'&&!gateAcquire(n,p))return;if(p.kind==='gateEnd')releaseGates(n);n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);return;}if(!n.path.length){n.arrived=true;n.wait=0;if(n.stage==='meal')n.seated=n.task.point.diningSeat||null;}return;}
+ if(openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
 let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}for(const c of cars)advanceCar(c,dt);for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);}
 function trafficSnapshot(){return {clock:trafficClock,cars:cars.map(c=>({id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,returnReady:c.returnReady,parkWait:c.parkWait,plan:c.plan.map(e=>e.id),guest:c.visitor?{x:c.visitor.x,z:c.visitor.z,stage:c.visitor.stage,paid:c.visitor.paid,collected:!!c.visitor.collected,readyAt:c.visitor.readyAt||0,ate:c.visitor.ate,dish:c.visitor.dish}:null}))};}
 function restoreTraffic(data){if(!data||!Array.isArray(data.cars)||data.cars.length!==cars.length||!cars.every(c=>{const v=data.cars[c.id];return v&&v.id===c.id&&Number.isInteger(v.edge)&&!!trafficEdges[v.edge];}))return;for(const n of [...trafficVisitors])endTrafficVisit(n);for(const n of trafficNodes)n.owner=null;for(const p of trafficParking)p.owner=null;trafficClock=Number.isFinite(data.clock)?Math.max(0,data.clock):0;for(const c of cars){const v=data.cars[c.id];if(!v||v.id!==c.id||!trafficEdges[v.edge])continue;c.edge=trafficEdges[v.edge];c.plan=(Array.isArray(v.plan)?v.plan:[]).map(i=>trafficEdges[i]).filter(Boolean);c.mode='lane';c.curve=null;c.next=null;c.slot=null;c.returnReady=false;c.s=clamp(Number(v.s)||0,0,c.edge.len);c.actualSpeed=clamp(Number(v.actualSpeed)||0,0,c.speed);c.roll=Number(v.roll)||0;c.rng=Number(v.rng)>>>0;c.nextMeal=Math.max(0,Number(v.nextMeal)||0);c.driverWallet=clamp(Number.isFinite(v.wallet)?v.wallet:300,0,1e7);c.driverFood=clamp(Number(v.food)||0,0,100);const slot=trafficParking[v.slot];if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}if(v.mode==='turn'&&trafficEdges[v.next]&&!c.edge.b.owner){const next=trafficEdges[v.next],curve=trafficTurns.get(c.edge.id+':'+next.id);if(curve){c.mode='turn';c.next=next;c.curve=curve;c.s=clamp(Number(v.s)||0,0,curve.len);c.edge.b.owner=c;}}else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){c.edge=parkingEdge;c.mode=v.mode;if(v.mode==='parked'){c.s=0;c.actualSpeed=0;c.returnReady=!!v.returnReady;c.parkWait=Number(v.parkWait)||0;if(v.guest){const n=trafficGuest(c),g=v.guest;if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){n.x=g.x;n.z=g.z;}n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';n.paid=!!g.paid;n.collected=!!g.collected||g.stage==='meal';n.readyAt=Number.isFinite(g.readyAt)?g.readyAt:trafficClock;n.ate=!!g.ate;n.dish=Number(g.dish)||0;c.visitor=n;trafficVisitors.push(n);n.retry=0;}else c.returnReady=true;}else{c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=clamp(Number(v.s)||0,0,c.curve.len);if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);}}}rebuildCrowd();trafficRefreshCrossers();}
@@ -3465,8 +3515,50 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
  return Object.fromEntries(Object.entries({body,head,upperArm,lowerArm,hand,upperLeg,lowerLeg,shoe}).map(([k,v])=>[k,new Float32Array(v)]));}
 for(let i=0;i<npcs.length;i++){const n=npcs[i];n.waste=i%4===0?1:0;n.nextPublic=i%5===4?90+i%35:6+(i*7)%45;n.nextHabit=4+(i*11)%45;n.appearance=citizenProfile(n,i);n.civilianAppearance=n.appearance;n.inUniform=false;if(uniformStaff.includes(n))n.workAppearance=uniformProfile(n);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};citizenModels.set(n,[[],[]]);}syncUniforms();
 function getHuman(n,lod){syncUniform(n);const arr=citizenModels.get(n)[n.inUniform?1:0];if(!arr[lod]){arr[lod]=makeHuman(n.appearance,lod);if(n.workAppearance)uniformAudit.cpuModels++;}return arr[lod];}
-function humanPose(n,dt,ground=actorGround(n)){const p=n.pose,travel=Math.hypot(n.x-p.x,n.z-p.z),speed=dt>0?Math.min(3,travel/dt):0;p.x=n.x;p.z=n.z;if(!paused){let f=1-Math.exp(-dt*7);p.walk+=(clamp(speed/1.38,0,1)-p.walk)*f;const stride=(.91+.19*p.walk)*n.appearance.height*(.91+(n.id%13)*.015);
- p.phase=(p.phase+travel*2*Math.PI/stride)%(Math.PI*2);let diff=Math.atan2(Math.sin(n.angle-p.heading),Math.cos(n.angle-p.heading));p.turn=(p.turn||0)+(clamp(diff,-.8,.8)-(p.turn||0))*(1-Math.exp(-dt*8));p.heading+=diff*(1-Math.exp(-dt*(7+5*p.walk)));}p.ground=ground;p.lying=n.lying||null;const goal=n.seated?1:0;if(p.sit===undefined)p.sit=0;if(n.seated)p.seat=n.seated;p.sitTime=clamp((p.sitTime||0)+(goal?1:-1)*dt/.66,0,1);p.sit=p.sitTime*p.sitTime*(3-2*p.sitTime);if(p.sit<.002&&!goal){p.sit=0;p.seat=null;}p.rx=n.x+(p.seat?p.seat.x-n.x:0)*p.sit;p.rz=n.z+(p.seat?p.seat.z-n.z:0)*p.sit;if(p.seat&&p.sit>.02){let d=Math.atan2(Math.sin(p.seat.yaw-p.heading),Math.cos(p.seat.yaw-p.heading));p.heading+=d*(1-Math.exp(-dt*18));}if(p.lying){p.walk=0;p.sit=0;p.heading=p.lying.yaw;p.rx=p.lying.x+p.lying.fx*.86*n.appearance.height;p.rz=p.lying.z+p.lying.fz*.86*n.appearance.height;p.ground+=.76;}if(!paused)gazeAt(n,p,dt);return p;}
+function humanPose(n,dt,ground=actorGround(n)){
+ const p=n.pose,H=n.appearance.height,W=n.appearance.build;
+ const stairs=n.stairActive?buildingAt(n)?.stair:null;
+ if(stairs)ground=base+.044+floorH*clamp((n.z-stairs.z0)/(stairs.z1-stairs.z0),0,1);
+ const jumped=Math.hypot(n.x-p.x,n.z-p.z)>.66;
+ const oldX=p.motionX??n.x,oldZ=p.motionZ??n.z;
+ const blend=jumped||n.lying?1:1-Math.exp(-dt*17);
+ p.motionX=oldX+(n.x-oldX)*blend;p.motionZ=oldZ+(n.z-oldZ)*blend;
+ const dx=p.motionX-oldX,dz=p.motionZ-oldZ;
+ const travel=jumped?0:Math.hypot(dx,dz);
+ p.x=n.x;p.z=n.z;
+ if(!paused&&dt>0){
+  const speed=Math.min(3,travel/dt);
+  p.walk+=(clamp((speed-.045)/1.36,0,1)-p.walk)*(1-Math.exp(-dt*(speed>.08?8:12)));
+  const diff=Math.atan2(Math.sin(n.angle-p.heading),Math.cos(n.angle-p.heading));
+  p.turn=(p.turn||0)+(clamp(diff,-.8,.8)-(p.turn||0))*(1-Math.exp(-dt*8));
+  p.heading+=diff*(1-Math.exp(-dt*(4+9*p.walk)));
+  // The stance leg travels backwards at the same speed as the body advances.
+  const stride=(.93+(n.id%9)*.024)*(.30+.70*p.walk)*(n.stairActive?.76:1);
+  p.stride=stride;
+  p.phase=(p.phase+travel*2*Math.PI/(stride*W))%(Math.PI*2);
+  const roll=Math.cos(p.phase);
+  p.hipDrop=p.walk*(.028+.013*roll*roll);
+  p.pelvisX=.019*Math.sin(p.phase)*p.walk;
+  p.slope=stairs?Math.cos(p.heading)*Math.min(.65,floorH/(stairs.z1-stairs.z0)):0;
+ }
+ p.ground=ground;p.lying=n.lying||null;
+ const goal=n.seated?1:0;if(n.seated)p.seat=n.seated;
+ p.sitTime=clamp((p.sitTime||0)+(goal?1:-1)*dt/.66,0,1);
+ p.sit=p.sitTime*p.sitTime*(3-2*p.sitTime);
+ if(p.sit<.002&&!goal){p.sit=0;p.seat=null;}
+ p.rx=p.motionX+(p.seat?(p.seat.x-p.motionX)*p.sit:0);
+ p.rz=p.motionZ+(p.seat?(p.seat.z-p.motionZ)*p.sit:0);
+ if(p.seat&&p.sit>.02){
+  const d=Math.atan2(Math.sin(p.seat.yaw-p.heading),Math.cos(p.seat.yaw-p.heading));
+  p.heading+=d*(1-Math.exp(-dt*18));
+ }
+ if(p.lying){
+  p.walk=0;p.hipDrop=p.pelvisX=0;p.sit=0;p.heading=p.lying.yaw;
+  p.rx=p.lying.x+p.lying.fx*.86*H;p.rz=p.lying.z+p.lying.fz*.86*H;p.ground+=.76;
+ }
+ if(!paused)gazeAt(n,p,dt);
+ return p;
+}
 // Immutable meshes: vertex data stays on the GPU. Only 14 bone transforms per actor change.
 const graphicsPresets=modertonGraphicsPresets;
 let qualityMode='balance';
@@ -3531,31 +3623,39 @@ function gpuHuman(n,lod){syncUniform(n);let caches=gpuCitizens.get(n);if(!caches
  return cache[lod]=entry;
 }
 function actorVisible(n,m){const x=n.pose.rx??n.x,y=n.pose.ground+.9,z=n.pose.rz??n.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];const pad=2.8;if(w< -1.1)return false;return Math.abs(cx)<w+pad&&Math.abs(cy)<w+pad;}
-function citizenGait(phase,side,walk){
+function citizenGait(phase,side,walk,stride){
  const cycle=((phase/(Math.PI*2)+(side===1?.5:0))%1+1)%1;
- const support=.62,extent=.325*walk;
+ const support=.61,strike=-.23*walk,push=.33*walk;
+ // Fraction of a full stride covered by the body while this foot is planted.
+ const range=stride*support*Math.min(1,walk*4);
  if(cycle<support){
-  const stance=cycle/support;
-  const heel=-.115*Math.max(0,1-stance*7);
-  const toe=.125*Math.max(0,(stance-.76)/.24)**2;
-  return {z:extent*(1-2*stance),lift:0,pitch:(heel+toe)*walk,bend:(.014+.026*Math.max(0,1-stance*4))*walk};
+  const t=cycle/support;
+  const heel=Math.max(0,1-t/.20),toe=Math.max(0,(t-.74)/.26);
+  return {z:range*(.52-t),lift:0,pitch:strike*heel*heel+push*toe*toe};
  }
- const t=(cycle-support)/(1-support),ease=t*t*(3-2*t);
- const swing=Math.sin(Math.PI*t),clearance=Math.sin(Math.PI*t**.8);
- return {z:extent*(2*ease-1),lift:.094*clearance*walk,
-  pitch:(.125-.24*ease)*walk,bend:(.018+.116*swing)*walk};
+ const t=(cycle-support)/(1-support),arc=Math.sin(Math.PI*t),swing=t*t*(3-2*t);
+ // Match the backward velocity of the planted foot at both ends of swing.
+ const carry=-(1-support)/support*t*(1-t)*(1-2*t);
+ return {z:range*(swing+carry-.48),lift:walk*.116*arc,
+  pitch:(push*(1-swing)+strike*swing)-.075*arc*walk};
 }
-function citizenWalkingLeg(side,step,bob){
- // Shoe meshes start below the ankle pivot. Rotate around that pivot
- // and compensate heel/toe roll to keep the stance foot near the ground.
- const angle=step.pitch,ankleHeight=.103;
- const lift=step.lift+.149*Math.max(0,Math.sin(angle))+.107*Math.max(0,-Math.sin(angle));
- const x=side*.077;
- const hip=[x,.862+bob,0],ankle=[x,ankleHeight+lift,step.z];
- const dy=hip[1]-ankle[1],dz=hip[2]-ankle[2],length=Math.hypot(dy,dz)||1;
- const knee=[x,(hip[1]+ankle[1])*.5+dz/length*step.bend,
-               (hip[2]+ankle[2])*.5+dy/length*step.bend];
- return {hip,knee,ankle,lift};
+function citizenWalkingLeg(side,step,hipHeight,pelvisX,slope){
+ const angle=step.pitch,sin=Math.sin(angle),cos=Math.cos(angle);
+ const sole=.004,ankleHeight=.103;
+ const contact=(sin>0?.18*sin:-.085*sin)+(ankleHeight-sole)*(cos-1);
+ const hip=[side*.077+pelvisX,hipHeight,0];
+ const ankle=[side*.087,ankleHeight+step.lift+contact+step.z*slope,step.z];
+ // Solve the knee position with fixed thigh/shin lengths.
+ const thigh=.406,shin=.382;
+ let delta=ankle.map((v,i)=>v-hip[i]),length=Math.hypot(...delta);
+ const axis=delta.map(v=>v/Math.max(.001,length));
+ length=clamp(length,Math.abs(thigh-shin)+.001,thigh+shin-.002);
+ for(let i=0;i<3;i++)ankle[i]=hip[i]+axis[i]*length;
+ const along=(thigh*thigh-shin*shin+length*length)/(2*length);
+ const bend=Math.sqrt(Math.max(0,thigh*thigh-along*along));
+ const forward=norm([-axis[0]*axis[2],-axis[1]*axis[2],1-axis[2]*axis[2]]);
+ const knee=hip.map((v,i)=>v+axis[i]*along+forward[i]*bend);
+ return {hip,knee,ankle};
 }
 function citizenWristAxes(elbow,wrist){
  // Hands are modeled with the fingers toward local -Y.
@@ -3567,20 +3667,21 @@ function citizenWristAxes(elbow,wrist){
  const Z=cross(X,Y);
  return [X,Y,Z];
 }
-function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=(.013+(n.id%5)*.0015)*walk*(1-Math.cos(phase*2));const kind=cityPoseKind(n,p);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
+function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
  function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
- const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?'spit':n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null,t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.095*Math.sin(phase)+(p.turn||0)*.09)*walk*(1-sit);
- bone([.013*Math.sin(phase)*walk*(1-sit),by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);const socialNod=n.socialGesture?.until>speechClock&&n.socialGesture.kind==='agree'?.095*Math.sin((speechClock-n.socialGesture.since)*9):0;const c=Math.cos(nod+socialNod),ss=Math.sin(nod+socialNod);const yaw=p.gaze||0,sy=Math.sin(yaw),cy=Math.cos(yaw);bone([-1.47*sy*ss,by+1.47*(1-c),-1.47*cy*ss],[cy,0,-sy],[sy*ss,c,cy*ss],[sy*c,-ss,cy*c]);for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q),step=citizenGait(phase,side,walk);
- const {hip,knee,ankle,lift}=citizenWalkingLeg(side,step,bob);
+ const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?'spit':n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null,t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit);
+ bone([(p.pelvisX||0)*(1-sit),by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);const socialNod=n.socialGesture?.until>speechClock&&n.socialGesture.kind==='agree'?.095*Math.sin((speechClock-n.socialGesture.since)*9):0;const c=Math.cos(nod+socialNod),ss=Math.sin(nod+socialNod);const yaw=p.gaze||0,sy=Math.sin(yaw),cy=Math.cos(yaw);bone([-1.47*sy*ss,by+1.47*(1-c),-1.47*cy*ss],[cy,0,-sy],[sy*ss,c,cy*ss],[sy*c,-ss,cy*c]);for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q-.22),step=citizenGait(phase,side,walk,p.stride||.95);
+ const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob,p.pelvisX||0,(p.slope||0)*W/H);
  hip[1]-=drop;hip[2]=mix(hip[2],-.035);
  for(let i=0;i<3;i++){knee[i]=mix(knee[i],[side*.09,(seatHip-.03)/H,.31/W][i]);ankle[i]=mix(ankle[i],[side*.09,.105/H,.38/W][i]);}
  segment(knee,hip);segment(ankle,knee);
  const footPitch=step.pitch*(1-sit),fc=Math.cos(footPitch),fs=Math.sin(footPitch);
- bone([ankle[0],mix(lift+.103*(1-fc),0),mix(step.z-.025-.103*fs,.36/W)],[1,0,0],[0,fc,fs],[0,-fs,fc]);
- let swing=-swingPhase*walk*(.70+(n.id%11)*.031),shoulder=[side*.19,1.337+bob,-side*turn*.23],
- elbow=[side*.218,1.071+bob+Math.max(0,swing)*.035,swing*.135],
- wrist=[side*.222,.836+bob+Math.max(0,swing)*.071,swing*.207+.044*walk];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.1,1.8);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}cityArms(n,p,side,shoulder,elbow,wrist,kind);if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...((kind==='type'||kind==='organ')&&sit>.85?[[1,0,0],[0,0,-1],[0,1,0]]:citizenWristAxes(elbow,wrist)));}return boneData;
+ bone([ankle[0],mix(ankle[1]-.103*fc,0),mix(ankle[2]-.103*fs,.36/W)],[1,0,0],[0,fc,fs],[0,-fs,fc]);
+ let swing=-swingPhase*walk*(.72+(n.id%11)*.025),elbowFlex=(.075+.23*Math.max(0,swing))*walk;
+ let shoulder=[side*.19+(p.pelvisX||0)*.35,1.337+bob,-side*turn*.19],
+ elbow=[side*.208,shoulder[1]-.278*Math.cos(swing*.40),shoulder[2]+.278*Math.sin(swing*.40)],
+ wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.1,1.8);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}cityArms(n,p,side,shoulder,elbow,wrist,kind);if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...((kind==='type'||kind==='organ')&&sit>.85?[[1,0,0],[0,0,-1],[0,1,0]]:citizenWristAxes(elbow,wrist)));}return boneData;
 }
 const distantCitizenBones=new WeakMap();
 function renderCitizenBones(n,lod,distance){
@@ -3637,11 +3738,11 @@ function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
 }
-function renderHumans(dt,m,planes){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.x=n.x;n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
+function renderHumans(dt,m,planes){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
 // Conservative world-space bounds include limbs and the previous smoothed position.
 const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
 if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){
- n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;continue;
+ n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;
 }
 humanPose(n,dt,gy);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
 
@@ -5085,7 +5186,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 169</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 182</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>3000000)throw Error('Слишком большой файл');importSave(JSON.parse(await f.text()));}catch{notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -6172,5 +6273,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const k in keys)keys[k]=false;dragging=null;resetTouchMovement();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetPocket,streetChatRisk,resolveStreetJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,yieldPocket,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);cityLife?.enforceHousing();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){for(const k in keys)keys[k]=false;dragging=null;resetTouchMovement();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);cityLife?.enforceHousing();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })();
