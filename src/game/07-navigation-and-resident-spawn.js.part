@@ -34,11 +34,62 @@ function modertonCrowdGap(before,after,gap=.50){
 function modertonCrowdPriority(a,b){
  const weight=n=>n.path?.some(p=>p.kind==='gateEnd'&&p.gate&&n.gateHeld>0)?3:n.path?.[0]?.kind==='stairs'?2:n.path?.length?1:0;
  const pa=weight(a),pb=weight(b);
- return pa!==pb?pa>pb:(a.id??0)<(b.id??0);
+ if(pa!==pb)return pa>pb;const wa=Math.min(8,a.crowdWaitAge||0),wb=Math.min(8,b.crowdWaitAge||0);return Math.abs(wa-wb)>1.2?wa>wb:(a.id??0)<(b.id??0);
 }
 
 const crowdCells=new Map(),CELL=2;let crowdReady=false,planningBudget=2;const cellKey=(x,z,f)=>f*1048576+(Math.floor(x/CELL)+512)*1024+Math.floor(z/CELL)+512;
 function rebuildCrowd(){crowdCells.clear();for(const n of (trafficReady?npcs.concat(trafficVisitors):npcs)){n.crowdKey=null;updateCrowdCell(n);}crowdReady=true;}
+// Bounded, occupancy-aware A* on the same collision-checked floor grid.
+// Congestion is transient: never store these routes in the static route cache.
+function adaptiveFloorPath(b,f,n,dest,limit=1900){
+ const floor=b.floors[f];if(!floor||dist(n,dest)>12)return null;
+ if(!floor.aiNav)computeIndoorRoute(b,f,n,dest);
+ const nav=floor.aiNav;if(!nav)return null;
+ const {W,H,ox,oz,free,point}=nav,step=.25;
+ const peers=crowdPeers(n,n.x,n.z,f,Math.min(15,dist(n,dest)+4)).filter(o=>buildingAt(o)===b).map(o=>{const p=crowdBody(o);return {x:p.x,z:p.z,solid:o===player||o.seated||o.lying||activeTalk?.n===o||!o.path?.length};});
+ const costs=new Map(),unit=b.playerHousing?.[f];
+ function cost(k){
+  if(costs.has(k))return costs.get(k);
+  const p=point(k);let value=0;
+  if(unit&&housingEntryBlocked(unit,n,p.x,p.z))value=Infinity;
+  else for(const o of peers){const d=dist(p,o),before=dist(n,o);if(d<.47&&(d<=before+.001||before>=.47)){value=Infinity;break;}if(d<1.05)value+=Math.pow(1.05-d,2)*(o.solid?12:6);}
+  costs.set(k,value);return value;
+ }
+ function clear(a,p,people=true){
+  const l=dist(a,p),steps=Math.max(1,Math.ceil(l/.085));
+  for(let i=1;i<=steps;i++){const t=i/steps,x=a.x+(p.x-a.x)*t,z=a.z+(p.z-a.z)*t;if(blocked(x,z,n,true))return false;
+   if(people)for(const o of peers){const d=Math.hypot(x-o.x,z-o.z),before=dist(n,o);if(d<.47&&(before>=.47||d<before-.001))return false;}
+  }return true;
+ }
+ function snap(p,start){
+  const ix=Math.round((p.x-ox)/step),iz=Math.round((p.z-oz)/step);let best=-1,score=Infinity;
+  for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){const x=ix+dx,z=iz+dz,k=z*W+x;if(x<0||x>=W||z<0||z>=H||!free[k]||!Number.isFinite(cost(k)))continue;const q=point(k),d=dist(p,q);if(d<score&&clear(start?p:q,start?q:p)){score=d;best=k;}}
+  return best;
+ }
+ const from=snap(n,true),to=snap(dest,false);if(from<0||to<0)return null;
+ const heap=[],scores=new Map([[from,0]]),parent=new Map([[from,from]]);
+ const heuristic=k=>dist(point(k),point(to))/step;
+ function push(v){let i=heap.length;heap.push(v);while(i){const p=(i-1)>>1;if(heap[p].rank<=v.rank)break;heap[i]=heap[p];i=p;}heap[i]=v;}
+ function pop(){const first=heap[0],last=heap.pop();if(heap.length){let i=0;while(i*2+1<heap.length){let j=i*2+1;if(j+1<heap.length&&heap[j+1].rank<heap[j].rank)j++;if(heap[j].rank>=last.rank)break;heap[i]=heap[j];i=j;}heap[i]=last;}return first;}
+ push({k:from,g:0,rank:heuristic(from)});let expanded=0,found=false;
+ while(heap.length&&expanded<limit){
+  const {k,g}=pop();if(g!==scores.get(k))continue;if(k===to){found=true;break;}expanded++;
+  const x=k%W,z=Math.floor(k/W);
+  for(const j of [x>0?k-1:-1,x<W-1?k+1:-1,z>0?k-W:-1,z<H-1?k+W:-1]){
+   if(j<0||!free[j])continue;const penalty=cost(j);if(!Number.isFinite(penalty))continue;
+   const ng=g+1+penalty;if(ng>=(scores.get(j)??Infinity))continue;
+   // Recheck short segments against current collision geometry and actor occupancy.
+   if(!clear(point(k),point(j)))continue;
+   scores.set(j,ng);parent.set(j,k);push({k:j,g:ng,rank:ng+heuristic(j)});
+  }
+ }
+ if(!found)return null;
+ const chain=[];for(let k=to;;k=parent.get(k)){chain.push(point(k));if(k===from)break;}chain.reverse();
+ const result=chain.filter((p,i)=>i===0||i===chain.length-1||Math.abs((p.x-chain[i-1].x)-(chain[i+1].x-p.x))>.001||Math.abs((p.z-chain[i-1].z)-(chain[i+1].z-p.z))>.001);
+ if(!clear(result[result.length-1],dest))return null;
+ return [...result.map(p=>({x:p.x,z:p.z})),{x:dest.x,z:dest.z}].filter((p,i)=>i!==0||dist(n,p)>.07);
+}
+
 function crowdBody(n){return n.seated&&Number.isFinite(n.seated.x)&&Number.isFinite(n.seated.z)?n.seated:n;}
 function crowdDistance(a,b){return dist(crowdBody(a),crowdBody(b));}
 function updateCrowdCell(n){const p=crowdBody(n),k=n.liftRide?null:cellKey(p.x,p.z,n.floor||0);if(n.crowdKey===k)return;if(n.crowdKey){const old=crowdCells.get(n.crowdKey);if(old){const i=old.indexOf(n);if(i>=0)old.splice(i,1);if(!old.length)crowdCells.delete(n.crowdKey);}}n.crowdKey=k;if(k){let a=crowdCells.get(k);if(!a)crowdCells.set(k,a=[]);a.push(n);}}
