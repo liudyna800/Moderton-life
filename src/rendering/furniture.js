@@ -15,7 +15,7 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
  const rgb=h=>[0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);
  const tint=(c,k)=>c.map(v=>Math.max(0,Math.min(1,v*k)));
  const oak=tint(timber,1.12),edge=tint(timber,.74),seam=tint(fabric,.72),soft=tint(fabric,1.20),white=rgb('f4f2ec'),metal=rgb('aeb9ba'),dark=rgb('333a3c'),linen=rgb('e9e4d9');
- const R=(x,y,z,W,H,D,c,r=.035)=>p.r(x,y,z,W,H,D,c,r);
+ const R=(x,y,z,W,H,D,c,r=.035)=>Math.min(W,H,D)<.075||r<.012?p(x,y,z,W,H,D,c):p.r(x,y,z,W,H,D,c,r);
  const B=(x,y,z,W,H,D,c,r=.04,t=.045)=>p.b(x,y,z,W,H,D,c,r,t);
  const legs=(W,D,Y=.12)=>{for(const a of [-1,1])for(const b of [-1,1])R(a*(W/2-.075),Y/2,b*(D/2-.075),.075,Y,.075,steel,.012);};
  const pulls=(x,y,z,W=.13)=>{p(x-W*.36,y,z-.015,.025,.035,.028,steel);p(x+W*.36,y,z-.015,.025,.035,.028,steel);R(x,y,z,W,.027,.027,metal,.008);};
@@ -98,7 +98,7 @@ function modertonFurnitureModel(label,p,w,d,h,colors,office=false){
   return true;
  }
  if(label==='Ванна / душ'){
-  R(0,.19,0,w-.08,.34,d-.08,cream,.055);
+  R(0,.095,0,w-.08,.19,d-.08,cream,.035);
   B(0,.405,0,w,.43,d,white,.09,.085);
   R(w*.33,.26,0,.075,.012,.075,steel,.007);
   R(-w*.37,.68,-d*.18,.06,.18,.06,metal,.01);R(-w*.29,.77,-d*.18,.26,.055,.055,metal,.012);
