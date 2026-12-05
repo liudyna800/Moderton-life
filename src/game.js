@@ -2822,7 +2822,8 @@ humanPose(n,dt);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a
 
 // Project the animated skeleton onto nearby ground, then feather the silhouette edges.
 function humanShadows(a){
- const daylight=clamp(a.direct*1.5,0,1),night=1-a.daylight;
+ const daylight=clamp(a.direct*1.5,0,1);
+ if(daylight<=.01)return;
  const sunDivisor=Math.max(.30,a.sun[1]);
  const parts=[
   [0,.85,0,1.47,.21],[1,1.52,1,1.66,.102],
@@ -2869,24 +2870,11 @@ function humanShadows(a){
   }
   for(const foot of [4,10]){
    const p=world(foot,0);
-   if(p[1]-ground<.22)strip([p[0],p[2]-.04],[p[0],p[2]+.10],.16,.30);
+   if(p[1]-ground<.22)strip([p[0],p[2]-.04],[p[0],p[2]+.10],.16,.30*daylight);
   }
   if(indoor)continue;
   let reachX=-a.sun[0]/sunDivisor,reachZ=-a.sun[2]/sunDivisor;
   let opacity=daylight*.41;
-  if(night>.39){
-   let closest=null,best=8;
-   for(const lamp of lampRecords){
-    const d=Math.hypot(n.x-lamp.headX,n.z-lamp.headZ);
-    if(d<best){best=d;closest=lamp;}
-   }
-   if(closest){
-    const height=Math.max(1.5,closest.headY-ground-1.25);
-    reachX=(n.x-closest.headX)/height;
-    reachZ=(n.z-closest.headZ)/height;
-    opacity=night*.30*(1-best/8);
-   }
-  }
   if(opacity<.025)continue;
   const scale=Math.min(1,3.5/Math.max(.01,Math.hypot(reachX,reachZ)));
   const projectPoint=(bone,y)=>{
