@@ -223,10 +223,10 @@ cityLife=(()=>{
    return false;
   }
   if(action==='housingSleep'){
-   if(!unit||unit!==current)return false;
-   const bed=unit.b.floors[unit.f].objects.find(o=>nearbyBed(o,unit.b,unit.f));
-   if(!bed){notify('Подойдите к кровати в своей квартире');return false;}
-   const action=bed.actions.find(a=>a[2]===-1);if(!action)return false;doAction(action,{type:'object',building:unit.b});return true;
+   const b=buildingAt(player),f=player.floor||0;
+   const bed=b?.floors[f]?.objects.find(o=>nearbyBed(o,b,f));
+   if(!bed){notify('Подойдите к кровати в спальне');return false;}
+   const action=bed.actions.find(a=>a[2]===-1);if(!action)return false;doAction(action,{type:'object',building:b});return true;
   }
   if(action==='housingMortgage')return takeMortgage(unit,current);
   if(action==='housingBuy'||action==='housingRent'){
