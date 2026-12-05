@@ -31,7 +31,7 @@ function fmtNpcTime(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+Strin
  if(activeTalk){
   const {n,previousState}=activeTalk;
   if(n.state==='Разговаривает с вами')n.state=previousState;
-  n.greetCooldown=Math.max(n.greetCooldown||0,8);
+  n.greetCooldown=Math.max(n.greetCooldown||0,8);if(!n.seated&&!n.lying)n.socialGesture={kind:'farewell',since:speechClock,until:speechClock+1.5};n.talkYieldPoint=null;
  }
  activeTalk=null;
  $('citizenTalk').style.display='none';
@@ -48,13 +48,14 @@ function citizenTalkValid(n){
 }
 function holdCitizenForTalk(n){
  if(activeTalk?.n!==n)return false;
- n.angle=Math.atan2(player.x-n.x,player.z-n.z);
+ if(n.talkYieldPoint&&n.path[0]?.crowdDetour&&dist(n,n.talkYieldPoint)>.14)return false;
+ n.talkYieldPoint=null;n.angle=Math.atan2(player.x-n.x,player.z-n.z);
  n.state='Разговаривает с вами';
  return true;
 }
 function updateCitizenTalk(){const t=activeTalk;if(!t)return;if(paused||!citizenTalkValid(t.n)||(!t.pending&&speechClock>t.until)){closeCitizenTalk();return;}if(t.pending&&speechClock>=t.pending.at&&(!t.pending.waiting||performance.now()>=t.pending.deadline)){const line=t.pending.line;t.lastAIProvider=Boolean(t.pending.fromAI);t.lastAIError=t.pending.aiError||(t.pending.waiting?'Истекло время ожидания ИИ.':'');t.n.encounter={topic:t.pending.topic,at:Math.floor(lifeNow())};t.pending=null;const spoken=speak(t.n,line,clamp(2.5+line.length*.045,3,7))||line;npcDialogueAI.remember(t.n.id,null,t.n.id,spoken,lifeNow());refreshCitizenHistory(t.n);save();$('talkLine').textContent=spoken+(t.lastAIError?' · [Обычная реплика: '+t.lastAIError+']':t.lastAIProvider?' · [ИИ]':'');for(const btn of $('talkChoices').children)btn.disabled=false;for(const el of $('citizenTalk').querySelectorAll('.talkComposer input,.talkComposer button'))el.disabled=false;t.until=speechClock+16;}}
 function refreshCitizenHistory(n){const rows=npcDialogueAI.threadMessages(n.id);const el=$('citizenTalk').querySelector('.talkHistory div');if(el){el.textContent=rows.slice(-80).map(m=>(m.speaker==='player'?'Вы':n.name)+': '+m.text).join('\n')||'Сохранённых сообщений пока нет.';el.scrollTop=el.scrollHeight;}$('talkIdentity').textContent=n.name+' · '+n.job+' · память: '+rows.length;}
-function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите с жителем, когда он выйдет из прохода или с дороги');return;}if(!citizenTalkValid(n)){notify('Подойдите ближе к жителю');return;}if(activeTalk?.n===n){closeCitizenTalk();return;}closeCitizenTalk();if(n.conversation)endConversation(n.conversation);const greeting=greetingFor(n);inGreetingRange.add(n);activeTalk={n,until:speechClock+16,pending:null,previousState:n.state};holdCitizenForTalk(n);if(document.pointerLockElement)document.exitPointerLock();$('talkIdentity').textContent=n.name+' · '+n.job;$('talkLine').textContent=greeting;$('talkChoices').replaceChildren();$('citizenTalk').style.display='block';speak(n,greeting,5);
+function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите с жителем, когда он выйдет из прохода или с дороги');return;}if(!citizenTalkValid(n)){notify('Подойдите ближе к жителю');return;}if(activeTalk?.n===n){closeCitizenTalk();return;}closeCitizenTalk();if(n.conversation)endConversation(n.conversation);const greeting=greetingFor(n);inGreetingRange.add(n);activeTalk={n,until:speechClock+16,pending:null,previousState:n.state};holdCitizenForTalk(n);if(!n.seated)n.socialGesture={kind:'hello',since:speechClock,until:speechClock+1.7};if(document.pointerLockElement)document.exitPointerLock();$('talkIdentity').textContent=n.name+' · '+n.job;$('talkLine').textContent=greeting;$('talkChoices').replaceChildren();$('citizenTalk').style.display='block';speak(n,greeting,5);
  const oldHistory=$('citizenTalk').querySelector('.talkHistory');if(oldHistory)oldHistory.remove();const history=document.createElement('details');history.className='talkHistory';const summary=document.createElement('summary');summary.textContent='История разговора';const content=document.createElement('div');content.style.cssText='max-height:130px;overflow:auto;white-space:pre-wrap;font-size:12px;padding:6px;background:#172a37;color:#eef5f7';history.append(summary,content);$('talkLine').after(history);refreshCitizenHistory(n);
  const oldComposer=$('citizenTalk').querySelector('.talkComposer');if(oldComposer)oldComposer.remove();
  if(npcDialogueAI.info().provider!=='off'){

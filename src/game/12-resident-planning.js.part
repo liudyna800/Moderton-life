@@ -67,7 +67,7 @@ function churchTask(n,shift,initial=false){
  if(n.priest){
   if(minutes<b.business.open-100||minutes>=b.business.close||!businessPlan(b,n))return null;
   const concert=period==='concert',mode=concert?'churchOrgan':'churchDuty',id='church:'+mode;
-  const point=concert?{x:b.x+6.65,z:b.z-9.8+2.75,seat:{x:b.x+6.65,z:b.z-9.8+2.02,yaw:Math.PI,hipY:.60}}:{x:b.x-2.1,z:b.z-7.4,yaw:0};
+  const point=concert?{x:b.x+6.65,z:b.z-9.8+2.75,seat:{x:b.x+6.65,z:b.z-9.8+2.02,yaw:Math.PI,hipY:.60,organSeat:true}}:{x:b.x-2.1,z:b.z-7.4,yaw:0};
   if(p?.id===id&&n.arrived&&dist(n,p.point)<.24&&n.activity<p.duration)return p;
   return {id,b,f:0,point,place:b.place,mode,state:concert?'Идёт к органу':'Идёт к алтарю',duration:Infinity};
  }

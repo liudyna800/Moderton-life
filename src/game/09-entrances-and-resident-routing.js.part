@@ -9,7 +9,7 @@ function gateClearOut(b){return {x:b.x,z:b.entryZ+b.front*1.95};}
 function gateAcquire(n,p){const b=p.gate;if(p.direction==='in'&&!businessEntry(b,n))return false;if(p.direction==='in'&&b.business?.phase==='closed'&&n===b.business.keeper){setBusinessPhase(b,'staff',n);refreshBusinessLighting();}let owner=gateOwners.get(b);if(owner&&(!owner.path.some(q=>q.gate===b&&q.kind==='gateEnd')||owner.liftRide||dist(owner,{x:b.x,z:b.entryZ})>4.5)){gateOwners.delete(b);owner=null;stabilityAudit.gateExpirations++;}if(owner&&owner!==n)return false;
  if(p.direction==='in'&&gateTrips(b,'out',n).some(a=>a.path[0]?.kind==='gateStart'&&dist(a,a.path[0])<.28))return false;
  // Never initiate an inward crossing while another person is in the doorway.
- const doorway={x:b.x,z:b.entryZ};if((trafficReady?npcs.concat(trafficVisitors):npcs).some(a=>a!==n&&!a.liftRide&&a.floor===0&&dist(a,doorway)<.53))return false;
+ const doorway={x:b.x,z:b.entryZ};if((player.floor||0)===0&&dist(player,doorway)<.63)return false;if((trafficReady?npcs.concat(trafficVisitors):npcs).some(a=>a!==n&&!a.liftRide&&a.floor===0&&dist(a,doorway)<.53))return false;
  gateOwners.set(b,n);n.gateWait=0;n.gateHeld=0;return true;}
 function releaseGates(n){for(const [b,a] of gateOwners)if(a===n)gateOwners.delete(b);n.gateHeld=0;}
 function retreatGate(n,b){releaseGates(n);n.gateCooldown={b,left:18+n.id%13};n.gateWait=0;n.stuck=0;n.gridlock=0;n.arrived=false;n.seated=null;n.lying=null;n.task=null;n.path=[];n.think=2+n.id%5*.3;n.state='Освобождает вход';gateAudit.timeouts++;
