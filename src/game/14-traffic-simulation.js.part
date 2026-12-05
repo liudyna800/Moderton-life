@@ -108,19 +108,149 @@ function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if
  }else if(c.mode==='turn'){limit=Math.min(limit,Math.abs(c.edge.dx-c.next.dx)+Math.abs(c.edge.dz-c.next.dz)>.1?4.0:6.0);}else limit=Math.min(limit,2.7);
  const ds=Math.min(remaining,Math.max(0,gap),trafficBrake(c,limit,dt));trafficMove(c,Math.max(0,ds));if(c.curve&&c.s>=c.curve.len-.001){if(c.mode==='turn'){const n=c.edge.b;if(n.owner===c)n.owner=null;c.edge=c.next;c.next=null;c.curve=null;c.s=0;c.mode='lane';}else if(c.mode==='parkIn'){c.curve=null;c.mode='parked';c.s=0;c.actualSpeed=0;c.parkWait=1.1;trafficAudit.parking++;beginTrafficVisit(c);}else if(c.mode==='parkOut'){c.edge=parkingEdge;c.s=c.mergeS;c.mode='lane';c.curve=null;c.slot.owner=null;c.slot=null;c.plan=[];c.nextMeal=trafficClock+95+c.id%55;trafficAudit.merges++;}}}
 function trafficWalkBlocked(x,z,a){const q={x,z};for(const c of cars){const p=trafficCarPose(c);if(!trafficPointInCar(q,p,.20))continue;if(a&&trafficPointInCar(a,p,.20)&&dist(q,p)>dist(a,p)+.001)continue;return true;}return false;}
-function trafficPedWait(n,p){if(n.floor||n.liftRide||onRoad(n.x,n.z)||!onRoad(p.x,p.z))return false;const j=trafficNearNode(p);if(j){const sig=trafficSignal(j);if(j.owner||sig.axis!=='ped'||sig.left<3.0)return true;}
- // A stopped vehicle behind its stop line must not prevent the walk signal from working.
- return cars.some(c=>{if(c.mode==='parked')return trafficPointInCar(p,trafficCarPose(c),.24);const q=trafficCarPose(c);if(trafficPointInCar(p,q,.24))return true;if(c.actualSpeed<.15)return false;const dx=p.x-q.x,dz=p.z-q.z,f=dx*Math.sin(q.yaw)+dz*Math.cos(q.yaw),l=dx*Math.cos(q.yaw)-dz*Math.sin(q.yaw);return Math.abs(l)<1.32&&f>0&&f<2.5+c.actualSpeed*.85;});}
-// Match the actual zebra geometry, including mid-block civic crossings. When already crossing,
-// don't abandon a trip or choose a new task in the middle of a live lane.
-const trafficCrossingList=[];for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const cx=x+dx*6.25,cz=z+dz*6.25;if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});}trafficCrossingList.push(...civicCrossings);
-function trafficCrossingFor(p){let best=null,score=Infinity;for(const c of trafficCrossingList){const along=c.axis==='x'?Math.abs(p.x-c.x):Math.abs(p.z-c.z),across=c.axis==='x'?Math.abs(p.z-c.z):Math.abs(p.x-c.x);if(along<=1.25&&across<=5.1&&along<score){best=c;score=along;}}return best;}
-function trafficFinishCrossing(n,dt){if(n.floor||n.liftRide||!onRoad(n.x,n.z)){n.crossingExit=null;return false;}const c=trafficCrossingFor(n);if(!c)return false;let e=n.crossingExit;if(!e||e.crossing!==c){const offset=c.axis==='x'?n.z-c.z:n.x-c.x,dir=c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0);const sign=Math.abs(offset)>4.2?-Math.sign(offset):Math.abs(dir)>.25?Math.sign(dir):Math.sign(offset)||1;e=n.crossingExit={crossing:c,x:c.x+(c.axis==='z'?sign*5.38:0),z:c.z+(c.axis==='x'?sign*5.38:0)};}
- const len=dist(n,e);if(len>.025){const step=Math.min(len,Math.max(1.25,n.speed||1.45)*dt),dx=(e.x-n.x)/len*step,dz=(e.z-n.z)/len*step;const moved=crowdStep(n,dx,dz,e,dt);n.phase+=moved*5;n.state='Завершает переход';n.stuck=0;n.gridlock=0;n.trafficWait=0;n.crossingStall=(len-dist(n,e))/dt<.10?(n.crossingStall||0)+dt:0;
- // If the chosen exit becomes blocked by a crowd, use the other sidewalk without teleporting.
- if(n.crossingStall>5&&!e.reversed){e.x=2*c.x-e.x;e.z=2*c.z-e.z;e.reversed=true;n.crowdPass=null;n.crossingStall=0;}}
- if(!onRoad(n.x,n.z)){n.crossingExit=null;n.crossingStall=0;while(n.path.length&&!n.path[0].kind&&(trafficCrossingFor(n.path[0])===c||dist(n,n.path[0])<.75))n.path.shift();if(n.path.length&&dist(n,n.path[0])>12&&!n.path[0].kind){n.path=[];n.task=null;n.arrived=false;n.think=0;}trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;}
- return true;}
+function trafficPedestrianBlock(n,p){
+ if(n.floor||n.liftRide||onRoad(n.x,n.z)||!onRoad(p.x,p.z))return null;
+ const node=trafficNearNode(p);
+ if(node){
+  const signal=trafficSignal(node);
+  if(signal.axis!=='ped'||signal.left<3)return {reason:signal.hold==='vehicle'?'vehicle':'red',node};
+ }
+ // A car stopped behind the line is clear of the zebra.
+ const occupied=cars.some(c=>{
+  const q=trafficCarPose(c);
+  if(trafficPointInCar(p,q,.24))return true;
+  if(c.mode==='parked'||c.actualSpeed<.15)return false;
+  const dx=p.x-q.x,dz=p.z-q.z,f=dx*Math.sin(q.yaw)+dz*Math.cos(q.yaw);
+  const lateral=dx*Math.cos(q.yaw)-dz*Math.sin(q.yaw);
+  return Math.abs(lateral)<1.32&&f>0&&f<2.5+c.actualSpeed*.85;
+ });
+ return occupied?{reason:'vehicle',node}:null;
+}
+function trafficPedWait(n,p){return Boolean(trafficPedestrianBlock(n,p));}
+// When there is no marked crossing nearby the normal collision checks still guard the road.
+const trafficCrossingList=[];
+for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+ const cx=x+dx*6.25,cz=z+dz*6.25;
+ if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});
+}
+trafficCrossingList.push(...civicCrossings);
+function trafficCrossingFor(p,apron=0){
+ let best=null,score=Infinity;
+ for(const c of trafficCrossingList){
+  const along=c.axis==='x'?Math.abs(p.x-c.x):Math.abs(p.z-c.z);
+  const across=c.axis==='x'?Math.abs(p.z-c.z):Math.abs(p.x-c.x);
+  if(along<=1.25+apron*.35&&across<=5.1+apron&&along<score){best=c;score=along;}
+ }
+ return best;
+}
+function crossingAhead(n,goal){
+ const crossing=trafficCrossingFor(n,2.7);
+ if(!crossing)return null;
+ let from=n,covered=0;
+ const next=n.path[1];
+ const segments=next&&!goal.kind&&!next.kind?[goal,next]:[goal];
+ for(const to of segments){
+  const length=dist(from,to);
+  if(length<.001)continue;
+  const limit=Math.min(length,2.5-covered),steps=Math.ceil(limit/.11);
+  for(let i=1;i<=steps;i++){
+   const distance=limit*i/steps,t=distance/length;
+   const p={x:from.x+(to.x-from.x)*t,z:from.z+(to.z-from.z)*t};
+   if(onRoad(p.x,p.z))return {p,distance:covered+distance,crossing:trafficCrossingFor(p)||crossing};
+  }
+  if(length>=limit)break;
+  from=to;covered+=length;
+ }
+ return null;
+}
+function clearCrossingWait(n){
+ n.trafficWait=0;n.trafficWaitPoint=null;
+}
+function waitAtCrossing(n,goal,dt){
+ if(n.floor||n.liftRide||buildingAt(n)||onRoad(n.x,n.z)){
+  clearCrossingWait(n);return false;
+ }
+ const ahead=crossingAhead(n,goal);
+ const block=ahead?trafficPedestrianBlock(n,ahead.p):null;
+ let wait=block&&ahead.distance<=.45?{...block,crossing:ahead.crossing,entry:ahead.p}:null;
+ // A queue can extend beyond this actor's lookahead. Match the crossing and the direction of travel.
+ if(!wait&&(!ahead||block)){
+  const crossing=ahead?.crossing||trafficCrossingFor(n,7);
+  if(crossing){
+   const forward=ahead?.p||goal,dx=forward.x-n.x,dz=forward.z-n.z,len=Math.hypot(dx,dz)||1;
+   for(const other of crowdPeers(n,n.x,n.z,0,1.18)){
+    const queued=other.trafficWaitPoint;
+    if(!queued?.entry||queued.crossing!==crossing||!other.trafficWait)continue;
+    const x=other.x-n.x,z=other.z-n.z;
+    if((x*dx+z*dz)/len<=.23||Math.abs(x*dz-z*dx)/len>=.58)continue;
+    const stillBlocked=block||trafficPedestrianBlock(n,queued.entry);
+    if(stillBlocked){wait={...stillBlocked,crossing,entry:ahead?.p||queued.entry};break;}
+   }
+  }
+ }
+ if(!wait){clearCrossingWait(n);return false;}
+ n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint=wait;
+ n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.stuck=n.gridlock=n.crowdWaitAge=0;
+ n.state=wait.reason==='red'?'Ожидает зелёный свет':'Пропускает машины';
+ citizenAudit.trafficWaits++;
+ return true;
+}
+function crossingLanding(n,c,sign,previous=null){
+ const across=c.axis==='x'?'z':'x',along=across==='z'?'x':'z',turn=across==='z'?sign:-sign;
+ for(const lane of [.52,.68,.35,.18,0,-.35,-.52]){
+  const p={x:c.x,z:c.z};
+  p[along]+=turn*lane;p[across]+=sign*5.46;
+  if(previous&&dist(p,previous)<.18||onRoad(p.x,p.z)||blocked(p.x,p.z,n))continue;
+  const edge={...p,[across]:c[across]+sign*4.94};
+  if(blocked(edge.x,edge.z,n)||!crosswalkAt(edge.x,edge.z,.83))continue;
+  if(previous&&(!freeOfActors(n,p.x,p.z,0,.60)||!freeOfActors(n,edge.x,edge.z,0,.52)))continue;
+  return p;
+ }
+ return null;
+}
+function trafficFinishCrossing(n,dt){
+ if(n.floor||n.liftRide||!onRoad(n.x,n.z)){n.crossingExit=null;return false;}
+ const c=n.crossingExit?.crossing||trafficCrossingFor(n);
+ if(!c)return false;
+ let e=n.crossingExit;
+ if(!e){
+  const across=c.axis==='x'?'z':'x',offset=n[across]-c[across];
+  const routePoint=n.path.find(p=>!p.kind&&Math.abs(p[across]-n[across])>.18);
+  const direction=routePoint?Math.sign(routePoint[across]-n[across]):0;
+  const sign=Math.abs(offset)>4.2?-Math.sign(offset):direction||
+   Math.sign(c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0))||1;
+  // Two directions have separate lanes within the width of a zebra.
+  const p=crossingLanding(n,c,sign)||{x:c.x+(c.axis==='z'?sign*5.46:sign*.52),z:c.z+(c.axis==='x'?sign*5.46:-sign*.52)};
+  e=n.crossingExit={crossing:c,sign,...p};
+  n.crossingStall=0;
+ }
+ clearCrossingWait(n);
+ const len=dist(n,e);
+ if(len>.025){
+  const step=Math.min(len,Math.max(1.25,n.speed||1.45)*dt);
+  const moved=crowdStep(n,(e.x-n.x)/len*step,(e.z-n.z)/len*step,e,dt);
+  n.phase+=moved*5;n.state='Завершает переход';n.stuck=n.gridlock=0;
+  n.crossingStall=(len-dist(n,e))/dt<.10?(n.crossingStall||0)+dt:0;
+  if(n.crossingStall>2.5&&len<2.2&&!(e.retryAt>speechClock)){
+   e.retryAt=speechClock+1.6;
+   const landing=crossingLanding(n,c,e.sign,e);
+   if(landing){Object.assign(e,landing);n.crowdPass=null;}
+  }
+  if(n.crossingStall>11&&!e.reversed){
+   const back=crossingLanding(n,c,-e.sign,e);
+   if(back){Object.assign(e,back,{sign:-e.sign,reversed:true});n.crowdPass=null;n.crossingStall=0;}
+  }
+ }
+ if(!onRoad(n.x,n.z)){
+  n.crossingExit=null;n.crossingStall=0;
+  while(n.path.length&&!n.path[0].kind&&(trafficCrossingFor(n.path[0])===c||dist(n,n.path[0])<.75))n.path.shift();
+  if(e.reversed&&n.path.length&&dist(n,n.path[0])>12&&!n.path[0].kind){
+   n.path=[];n.task=null;n.arrived=false;n.think=0;
+  }
+  trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;
+ }
+ return true;
+}
 function trafficGuest(c){const n={id:10000+c.id,name:'Гость · водитель '+(c.id+1),color:rgb(['657e8e','765f52','65745c','3e4c66'][c.id%4]),skin:rgb(['bf9473','936b51','d1a88d','b67e59'][c.id%4]),x:c.slot.x,z:c.slot.z+2.0,floor:0,angle:Math.PI/2,speed:1.35+c.id%4*.09,phase:0,life:{returnHome:false},work:{building:null},path:[],task:null,seated:null,arrived:false,stage:'order',wait:0,retry:0,stuck:0,state:'Приехал из другого города',car:c,paid:false,ate:false};n.appearance=citizenProfile(n,c.id+401);n.appearance.hair=rgb(['3b302b','604b37','342b29','6e5039'][c.id%4]);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};n.civilianAppearance=n.appearance;citizenModels.set(n,[[],[]]);return n;}
 function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='order'||stage==='pickup'){if(!publicHours(b))return false;const pts=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i}));const p=pts.find(p=>mcdServer(p.service)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p));if(!p)return false;task={b,f:0,point:p,mode:'mcdOrder',state:stage==='order'?'Заказывает еду':'Забирает заказ'};}else if(stage==='wait'){const pts=servicePoints(b,'mcdPickup').filter(p=>stationFree(n,{b,f:0},p)).sort((a,c)=>dist(n,a)-dist(n,c));if(!pts.length)return false;task={b,f:0,point:pts[0],mode:'mcdOrder',state:'Ждёт приготовления заказа'};}else if(stage==='meal'){if(!publicHours(b))return false;const seat=b.tables.filter(t=>t.f===0).flatMap(t=>t.seats).find(s=>stationFree(n,{b,f:0},s.point));if(!seat)return false;task={b,f:0,point:seat.point,mode:'mcdMeal',state:'Ест в McDonald’s'};}else{task={b:null,f:0,point:{x:n.car.slot.x,z:n.car.slot.z+2.0},mode:'return',state:'Возвращается к автомобилю'};}
  const p=planCitizen(n,task);if(!p)return false;n.task=task;n.path=p.length?p:[{x:task.point.x,z:task.point.z}];n.stage=stage;n.arrived=false;n.wait=0;n.nextSeatTry=0;n.stuck=0;n.retry=0;n.state=task.state;return true;}
@@ -132,9 +262,9 @@ function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenFor
  else if(n.stage==='pickup'&&n.wait>2){if(!n.collected){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}n.collected=true;serviceAudit.pickups++;}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'meal'))return;}}
  else if(n.stage==='meal'&&n.wait>20+n.car.id%9){if(!n.ate){n.car.driverFood=clamp(n.car.driverFood+(citizenMenu[n.dish]?.food||25),0,100);n.ate=true;trafficAudit.meals++;venueAudit.meals++;cityAudio?.event('dish',n,'people',.65,9);}n.seated=null;if(trafficGuestPlan(n,'return'))return;n.arrived=false;n.task=null;n.stage='return';}
  else if(n.stage==='return'){endTrafficVisit(n);return;}if(['order','wait','pickup'].includes(n.stage)&&n.wait>80){n.arrived=false;n.task=null;n.stage='return';}return;}
- if(!n.path.length){n.retry-=dt;if(n.retry<=0){n.retry=1.8;if(!trafficGuestPlan(n,n.stage)){n.stuck+=1.8;if(n.stuck>100&&n.stage!=='return'){n.stage='return';n.stuck=0;}}}return;}
+ if(!n.path.length){clearCrossingWait(n);n.retry-=dt;if(n.retry<=0){n.retry=1.8;if(!trafficGuestPlan(n,n.stage)){n.stuck+=1.8;if(n.stuck>100&&n.stage!=='return'){n.stage='return';n.stuck=0;}}}return;}
  const p=n.path[0],l=dist(n,p),arrivalRadius=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.parkingDetour?.16:.075;if(l<arrivalRadius){if(p.kind==='gateStart'&&!gateAcquire(n,p))return;if(p.kind==='gateEnd')releaseGates(n);n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);return;}if(!n.path.length){n.arrived=true;n.wait=0;if(n.stage==='meal')n.seated=n.task.point.diningSeat||null;}return;}
- if(openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
+ if(waitAtCrossing(n,p,dt)||openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
 let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}for(const c of cars)advanceCar(c,dt);for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);}
 function trafficSnapshot(){return {clock:trafficClock,cars:cars.map(c=>({id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,returnReady:c.returnReady,parkWait:c.parkWait,plan:c.plan.map(e=>e.id),guest:c.visitor?{x:c.visitor.x,z:c.visitor.z,stage:c.visitor.stage,paid:c.visitor.paid,collected:!!c.visitor.collected,readyAt:c.visitor.readyAt||0,ate:c.visitor.ate,dish:c.visitor.dish}:null}))};}
 function restoreTraffic(data){if(!data||!Array.isArray(data.cars)||data.cars.length!==cars.length||!cars.every(c=>{const v=data.cars[c.id];return v&&v.id===c.id&&Number.isInteger(v.edge)&&!!trafficEdges[v.edge];}))return;for(const n of [...trafficVisitors])endTrafficVisit(n);for(const n of trafficNodes)n.owner=null;for(const p of trafficParking)p.owner=null;trafficClock=Number.isFinite(data.clock)?Math.max(0,data.clock):0;for(const c of cars){const v=data.cars[c.id];if(!v||v.id!==c.id||!trafficEdges[v.edge])continue;c.edge=trafficEdges[v.edge];c.plan=(Array.isArray(v.plan)?v.plan:[]).map(i=>trafficEdges[i]).filter(Boolean);c.mode='lane';c.curve=null;c.next=null;c.slot=null;c.returnReady=false;c.s=clamp(Number(v.s)||0,0,c.edge.len);c.actualSpeed=clamp(Number(v.actualSpeed)||0,0,c.speed);c.roll=Number(v.roll)||0;c.rng=Number(v.rng)>>>0;c.nextMeal=Math.max(0,Number(v.nextMeal)||0);c.driverWallet=clamp(Number.isFinite(v.wallet)?v.wallet:300,0,1e7);c.driverFood=clamp(Number(v.food)||0,0,100);const slot=trafficParking[v.slot];if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}if(v.mode==='turn'&&trafficEdges[v.next]&&!c.edge.b.owner){const next=trafficEdges[v.next],curve=trafficTurns.get(c.edge.id+':'+next.id);if(curve){c.mode='turn';c.next=next;c.curve=curve;c.s=clamp(Number(v.s)||0,0,curve.len);c.edge.b.owner=c;}}else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){c.edge=parkingEdge;c.mode=v.mode;if(v.mode==='parked'){c.s=0;c.actualSpeed=0;c.returnReady=!!v.returnReady;c.parkWait=Number(v.parkWait)||0;if(v.guest){const n=trafficGuest(c),g=v.guest;if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){n.x=g.x;n.z=g.z;}n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';n.paid=!!g.paid;n.collected=!!g.collected||g.stage==='meal';n.readyAt=Number.isFinite(g.readyAt)?g.readyAt:trafficClock;n.ate=!!g.ate;n.dish=Number(g.dish)||0;c.visitor=n;trafficVisitors.push(n);n.retry=0;}else c.returnReady=true;}else{c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=clamp(Number(v.s)||0,0,c.curve.len);if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);}}}rebuildCrowd();trafficRefreshCrossers();}
