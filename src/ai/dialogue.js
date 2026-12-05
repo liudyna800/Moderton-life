@@ -29,6 +29,11 @@ function modertonDialogueAI(request=fetch){
   configure(provider,next,background);
   try{if(remember&&key&&choice!=='off')localStorage.setItem(storageKey,JSON.stringify({provider:choice,key}));else localStorage.removeItem(storageKey);}catch{status='Браузер не разрешает сохранить ключ.';}
  }
+ function keyForSettings(provider){
+  if(!Object.hasOwn(providers,provider))return '';
+  if(provider===choice)return key;
+  const credential=readCredential();return credential?.provider===provider?credential.key:'';
+ }
  function snapshot(){return {provider:choice,ambient,cache:[...cache].slice(-limit)};}
  function restore(saved){
   const credential=readCredential();const provider=saved?.provider??credential?.provider;configure(provider,credential?.provider===provider?credential.key:'',saved?.ambient);
@@ -95,5 +100,5 @@ function modertonDialogueAI(request=fetch){
  function test(){
   return send({question:'Поприветствуй собеседника',name:'Тестовый житель',place:'Модертон'},null,false,true);
  }
- return {configure,applySettings,forgetKey,snapshot,restore,reply,test,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,status,busy:!!controller})};
+ return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,reply,test,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,status,busy:!!controller})};
 }
