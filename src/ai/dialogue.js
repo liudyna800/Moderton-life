@@ -84,35 +84,37 @@ function modertonDialogueAI(request=fetch){
  }
  function send(context,id,background=false,checking=false){
   const p=providers[choice],now=Date.now();
-  if(!p||!key){status='Выберите провайдера и введите API-ключ.';return null;}
-  if(!checking&&count>=600){status='Достигнут лимит запросов игры за сеанс.';return null;}
-  if(!checking&&(now<backoff||background&&now<ambientBackoff))return null;
+  if(!p||!key){status=lastError='Выберите провайдера и введите API-ключ.';return null;}
+  if(!checking&&count>=600){status=lastError='Достигнут лимит запросов игры за сеанс.';return null;}
+  if(!checking&&(now<backoff||background&&now<ambientBackoff)){if(!background)status=lastError='Лимит провайдера: повторите после '+Math.ceil((backoff-now)/1000)+' сек.';return null;}
   if(background&&(ambientCount>=120||now-lastAmbient<2200))return null;
-  if(controller){if(background||!activeBackground)return null;controller.abort();controller=null;}
+  if(controller){if(background||!activeBackground){if(!background)status=lastError='Предыдущий запрос ещё выполняется.';return null;}controller.abort();controller=null;}
   activeBackground=background;
   if(!checking)count++;
   if(background){lastAmbient=now;ambientCount++;}
   const active=new AbortController(),revision=generation,provider=choice,secret=key;
   controller=active;
-  const timer=setTimeout(()=>active.abort(),provider==='gemini'?24000:16000);
-  const history=context.conversationMemory;
-  const data=JSON.stringify(context);
+  const timer=setTimeout(()=>active.abort(),provider==='gemini'?35000:16000);
   const headers={'Content-Type':'application/json'};
-  let body;
-  if(provider==='gemini'){
-   headers['x-goog-api-key']=secret;
-   body={systemInstruction:{parts:[{text:system+' История conversationMemory содержит реальные прошлые сообщения именно этого собеседника, не примеры. speaker=player означает игрока, числовой speaker — ID жителя. Если спрашивают о прошлой беседе, перескажи конкретные предыдущие сообщения из памяти, исключая текущий вопрос. Не отрицай доступные воспоминания.'}]},contents:[{role:'user',parts:[{text:data}]}],generationConfig:{maxOutputTokens:1024,thinkingConfig:{thinkingLevel:'MINIMAL'}}};
-   if(history?.recent?.length){const past=history.recent.slice();if(past.at(-1)?.text===context.question)past.pop();const turns=[];for(const m of past){const role=m.speaker===context.id?'model':'user';const last=turns.at(-1);if(last?.role===role)last.parts.push({text:m.text});else turns.push({role,parts:[{text:m.text}]});}if(turns[0]?.role==='model')turns.unshift({role:'user',parts:[{text:'Продолжение предыдущей игровой беседы.'}]});const last=turns.at(-1);if(last?.role==='user')last.parts.push({text:'Текущий запрос и актуальные факты: '+data});else turns.push({role:'user',parts:[{text:'Текущий запрос и актуальные факты: '+data}]});body.contents=turns;}
-  }else{
+  function requestBody(){
+   const history=context.conversationMemory;
+   const facts={...context};delete facts.conversationMemory;
+   const messages=[...(history?.older||[]),...(history?.recent||[])].map(m=>({speaker:m.speaker===context.id?'Житель '+(context.person?.name||context.id):m.speaker==='player'?'Игрок':context.other?.name||'Другой житель',text:m.text}));
+   const data=JSON.stringify({facts,conversationMemory:{total:history?.total||0,messages},currentQuestion:context.question});
+   if(provider==='gemini'){
+    headers['x-goog-api-key']=secret;
+    // Stateless text-only request: historical statements remain data, not reconstructed model turns.
+    return {contents:[{role:'user',parts:[{text:system+'\nИспользуй предыдущие сообщения из conversationMemory как сохранённые воспоминания. Не считай текущий вопрос прошлым событием.\nИгровые данные: '+data}]}],generationConfig:{maxOutputTokens:2048}};
+   }
    headers.Authorization='Bearer '+secret;
-   body={model:p.model,thinking:{type:'disabled'},temperature:.8,max_tokens:160,messages:[{role:'system',content:system},{role:'user',content:data}]};
+   return {model:p.model,thinking:{type:'disabled'},temperature:.8,max_tokens:160,messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(context)}]};
   }
   return (async()=>{
    try{
-    const response=await request(p.url,{method:'POST',headers,credentials:'omit',cache:'no-store',signal:active.signal,body:JSON.stringify(body)});
+    const response=await request(p.url,{method:'POST',headers,credentials:'omit',cache:'no-store',signal:active.signal,body:JSON.stringify(requestBody())});
     if(!response.ok){
-     let detail='';try{const error=await response.json();detail=neat(error?.error?.status||error?.error?.code?.toString()||'').slice(0,70);}catch{}
-     if(revision===generation&&controller===active){const code=response.status;status=lastError='HTTP '+code+(detail?' · '+detail:'')+' — '+(code===401||code===403?'Нет доступа к модели или ключ отклонён.':code===429?'Лимит запросов провайдера.':code===404?'Модель недоступна.':code===400?'Некорректный запрос API.':code>=500?'Временная ошибка сервиса.':'Ошибка провайдера.');if(code===429)backoff=Date.now()+30000;else if(background)ambientBackoff=Date.now()+12000;}
+     let detail='',message='';try{const error=await response.json();detail=neat(error?.error?.status||'').slice(0,70);message=neat(error?.error?.message||'').split(secret).join('[ключ скрыт]').replace(/AIza[\w-]{20,}/g,'[ключ скрыт]').replace(/https?:\/\/\S+/g,'[ссылка]').slice(0,240);}catch{}
+     if(revision===generation&&controller===active){const code=response.status;status=lastError='HTTP '+code+(detail?' · '+detail:'')+' — '+(code===401||code===403?'Нет доступа к модели или ключ отклонён.':code===429?'Лимит запросов провайдера.':code===404?'Модель недоступна.':code===400?'Некорректный запрос API.':code>=500?'Временная ошибка сервиса.':'Ошибка провайдера.')+(message?' '+message:'');if(code===429)backoff=Date.now()+30000;else if(background)ambientBackoff=Date.now()+12000;}
      return null;
     }
     const json=await response.json();
@@ -132,8 +134,6 @@ function modertonDialogueAI(request=fetch){
    }
   })();
  }
- function test(){
-  return send({question:'Поприветствуй собеседника',name:'Тестовый житель',place:'Модертон'},null,false,true);
- }
+ function test(){return send({id:0,question:'Ответь одним словом: Привет.',person:{name:'Тестовый житель'},place:'Модертон'},null,false,true);}
  return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,reply,test,remember,historyFor,threadMessages,clearMemory,persistMemory,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,memorySaved,memoryCount:playerHistory.length+ambientHistory.length,playerMemoryCount:playerHistory.length,ambientMemoryCount:ambientHistory.length,requests:count,ambientRequests:ambientCount,status,lastError,busy:!!controller})};
 }

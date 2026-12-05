@@ -52,7 +52,7 @@ function prepareAmbientLine(c){
  const result=npcDialogueAI.reply(dialogueFacts(n,previous,baseline,other),true);
  if(result.cached)c.lines[index]=[n,result.cached];
  if(!result.pending)return;
- const pending=c.aiPending={index,deadline:performance.now()+25000,done:false};
+ const pending=c.aiPending={index,deadline:performance.now()+36000,done:false};
  c.aiTurns++;result.pending.then(line=>{if(conversations.has(c)&&c.index===index&&c.aiPending===pending&&line)c.lines[index]=[n,line];pending.done=true;});
 }
 function speak(n,text,seconds=4){if(!text)return;
