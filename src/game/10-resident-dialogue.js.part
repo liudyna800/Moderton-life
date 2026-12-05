@@ -1,0 +1,106 @@
+const dialogueTopics=Object.fromEntries(Object.entries(dialogueBank).map(([k,v])=>[k,v.split('\n').map(l=>l.split('|'))]));
+for(const [topic,pairs] of Object.entries(expandedDialogue)){dialogueTopics[topic]=(dialogueTopics[topic]||[]).concat(pairs);}
+
+const speechAudit={started:0,completed:0,lines:0,topics:{},activityKinds:{}};let speechClock=0,socialCursor=0;const conversations=new Set(),speechLog=[];let speechSerial=0;
+const speechPick=a=>a[Math.floor(Math.random()*a.length)];
+const diaryActivities=new Set(['work','breakfast','sleep','shop','eat','study','read','exercise','rest','civicVisit','bankVisit','mcdMeal','auroraVisit','bench','coffee']);
+function recordDialogueActivity(n){
+ if(!diaryActivities.has(n.task?.mode)||!n.task.state)return;
+ const line='Занятие: '+n.task.state+' · '+(buildingAt(n)?.name||parkAt(n)?.name||'улица');
+ if(!n.life.memory.slice(-4).some(event=>event.text===line&&lifeNow()-event.at<75))recordLife(n,line);
+}
+function dialogueFacts(n,question,baseline,other=null){
+ const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
+ const memory=(n.life?.memory||[]).slice(-12).map(event=>({
+  day:Math.floor(event.at/1440),time:fmtNpcTime(event.at%1440),event:event.text.slice(0,110)
+ }));
+ const brain=n.brain;
+ return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),mode:n.task?.mode||n.state,place:here,
+  stamp:n.life?.memory?.at(-1)?.at??0,question,baseline,
+  person:{name:n.name,job:n.job,character:n.life?.p?.name||n.personality,home:n.household?{
+   building:n.household.b.name,apartment:n.household.number,floor:n.household.f+1}:null},
+  mood:n.life?.mood>=65?'хорошее':n.life?.mood>=40?'спокойное':'усталость',
+  energy:n.energy>=45?'достаточно сил':'устал',food:n.food>=45?'сыт':'голоден',
+  plan:n.household?actualPlan(n):n.state,task:n.task?.state||n.state,
+  schedule:n.shiftEnd>n.shiftStart?fmtNpcTime(n.shiftStart)+'–'+fmtNpcTime(n.shiftEnd):null,
+  recent:memory,doneToday:brain?.day===day?Object.keys(brain.done).filter(k=>brain.done[k]).slice(0,12):[],
+  lastTalk:n.encounter??null,other:other?{name:other.name,job:other.job,met:acquaintance.get(pairKey(n,other))||0}:null};
+}
+function prepareAmbientLine(c,pair){
+ const info=npcDialogueAI.info();
+ if(!info.ambient||info.provider==='off'||dist(c.a,player)>10||!speechClear(c.a,player))return;
+ const index=c.lines.findIndex(([n,line],i)=>i>0&&n===c.b&&line===pair[1]&&c.lines[i-1][1]===pair[0]);
+ if(index<0)return;
+ const [n,baseline]=c.lines[index],result=npcDialogueAI.reply(dialogueFacts(n,pair[0],baseline,c.a),true);
+ const use=line=>{if(line&&c.index<=index&&conversations.has(c))c.lines[index]=[n,line];};
+ use(result.cached);result.pending?.then(use);
+}
+function speak(n,text,seconds=4){if(!text)return;
+ if(/(?:я |скоро |потом )?(?:пойду|зайду|отправлюсь) (?:в магазин|за покупками|за продуктами)/i.test(text)&&n.task?.mode!=='shop')text='Надо будет купить продукты, когда появится время.';
+ if(/пойдём|пойдем|зайдём|зайдем|давай,|посмотрим на спортивную/i.test(text))text='Здесь приятно пообщаться.';
+ if(/скоро (?:приготовлю|поем|сделаю перерыв)|сделаю это после завтрака|сделаю копию|сделаю паузу/i.test(text))text='Нужно найти для этого время.';
+const expression=/(?:^|\s)рад(?:[ао])?(?:[\s,.!?]|$)|отличн|спасибо|здорово|класс|приятно|доброе утро/i.test(text)?1:
+ /устал|груст|жалко|боюсь|плохо|тревож|опозда/i.test(text)?-1:/[!?]/.test(text)?2:0;
+ n.speech={text,expression,since:speechClock,until:speechClock+seconds};speechLog.push({id:++speechSerial,n,text,time:speechClock,x:n.x,z:n.z,f:n.floor,b:buildingAt(n)});if(speechLog.length>100)speechLog.shift();speechAudit.lines++;cityAudio?.say(n,text);}
+function speechContext(n,other){const b=buildingAt(n);if(b){if(b.type==='home'||b.type==='residence'){if(other&&n.household===other.household)return 'family';const room=roomForPoint(b.floors[n.floor||0],n);return room&&room.apartment?'home':'neighbors';}if(b.type==='work')return n.seated||other?.seated?'colleagues':'work';if(b.type==='cafe')return 'food';if(b.type==='shop')return 'shop';if(b.type==='library')return 'library';if(b.type==='gym')return 'sport';}if(parkAt(n))return 'parkFriends';return 'street';}
+function topicFor(a,b){
+ const main=speechContext(a,b),opts=[main,main,main],modes=[a.task?.mode,b.task?.mode];
+ const alternatives={family:['home','food'],home:['home','chores'],neighbors:['general','travel'],colleagues:['computer','work'],work:['colleagues','work'],street:['street','travel','general'],parkFriends:['park','leisure','weather'],food:['food','service'],shop:['shop','service'],library:['library'],sport:['sport']};
+ opts.push(...(alternatives[main]||[]));
+ if(['family','home'].includes(main)){const house=buildingAt(a),room=house&&roomForPoint(house.floors[a.floor||0],a);if(room?.name==='Кухня'||modes.some(m=>['eat','mealprep','unpack','dishes','tea','breakfast'].includes(m)))opts.push('kitchen','kitchen','kitchen');if(modes.some(m=>['tidy','laundry','cleanroom','dress','plants'].includes(m)))opts.push('chores','chores','chores');}
+ if(main==='shop'&&modes.includes('shop'))opts.push('checkout','checkout','checkout');
+ if(['work','colleagues'].includes(main)&&modes.includes('workbreak'))opts.push('workbreak','workbreak','workbreak');
+ if(['street','parkFriends','neighbors','home','family'].includes(main)){if(minutes>=360&&minutes<660)opts.push('morning');else if(minutes>=1080&&minutes<1370)opts.push('evening');}
+ return speechPick(opts);
+}
+// A ray through actual wall geometry, not a movement collision ray through desks and chairs.
+function speechClear(a,b){if(a.stairActive||b.stairActive)return false;const f=a.floor||0;if((b.floor||0)!==f)return false;const A=buildingAt(a),B=buildingAt(b);if(A!==B)return false;if(!A)return !buildings.some(v=>{const dx=b.x-a.x,dz=b.z-a.z;return segmentBox(a.x,a.z,dx,dz,v.x,v.z,v.w/2,v.d/2);});const level=A.floors[f];if(!level)return false;const dx=b.x-a.x,dz=b.z-a.z;for(const w of level.opaqueBoxes){if(w.kind!=='wall'||w.y-w.h>level.y+1.3||w.y+w.h<level.y+.95)continue;if(segmentBox(a.x,a.z,dx,dz,w.x,w.z,w.w,w.d))return false;}for(const d of level.doors){if(dist(d,a)>dist(a,b)+1)continue;for(const w of doorLeaves(d))if(segmentBox(a.x,a.z,dx,dz,w.x,w.z,w.w,w.d))return false;}return true;}
+function segmentBox(x,z,dx,dz,cx,cz,w,d){let lo=.06,hi=.94;for(const [p,v,c,r] of [[x,dx,cx,w],[z,dz,cz,d]]){if(Math.abs(v)<1e-7){if(p<c-r||p>c+r)return false;continue;}let a=(c-r-p)/v,b=(c+r-p)/v;if(a>b)[a,b]=[b,a];lo=Math.max(lo,a);hi=Math.min(hi,b);if(lo>hi)return false;}return true;}
+let activeTalk=null,lastSocialTick=0;const acquaintance=new Map();
+function pairKey(a,b){return a.id<b.id?a.id+':'+b.id:b.id+':'+a.id;}
+function endConversation(c){if(!conversations.delete(c))return;for(const n of [c.a,c.b]){if(n.conversation===c)n.conversation=null;n.greetCooldown=12+n.id%16;n.social=clamp(n.social+5,0,100);}speechAudit.completed++;if(c.index>=2){const key=pairKey(c.a,c.b);acquaintance.delete(key);acquaintance.set(key,Math.min(99,(c.previousMeetings||0)+1));for(const [n,m] of [[c.a,c.b],[c.b,c.a]]){n.life.mood=clamp(n.life.mood+2+n.life.p.social*.05,0,100);recordLife(n,'Общался с '+m.name);}}}
+const pedestrianAudit={blockedChats:0,chatInterrupts:0,detours:0,stationMoves:0,escapeMoves:0,holdReleased:0,habitCancelled:0};
+function streetPeers(n,r=2.0){return nearbyActors(n.x,n.z,0,r).filter(o=>o!==n&&!o.liftRide&&!buildingAt(o)&&dist(n,o)<r);}
+function streetChatRisk(n){if(buildingAt(n))return false;if(onRoad(n.x,n.z)||crosswalkAt(n.x,n.z,1.25)||n.path[0]?.kind||n.streetGesture||n.streetYieldUntil>speechClock)return true;const near=streetPeers(n,1.85);return near.length>=3||near.some(o=>o.stuck>1.1||o.gridlock>2);}
+function canTalk(n){return !n.stairActive&&!streetChatRisk(n)&&!n.conversation&&activeTalk?.n!==n&&!n.liftRide&&!n.lying&&!n.gateCooldown?.left&&!n.greetCooldown&&n.chat<=0&&!onRoad(n.x,n.z)&&!doors.some(d=>d.f===n.floor&&dist(d,n)<1.10);}
+function actualPlan(n){return n.task?.brainReason?smartPlanText(n):taskExplanation(n);}
+function realDialogue(a,b,topic){const L=b.life,plan=actualPlan(b),mem=L.memory.length?L.memory[L.memory.length-1].text+'.':plan,pantry=groceryCount(b),items=L.shoppingList.map(id=>groceryCatalog.find(g=>g.id===id)?.name).filter(Boolean).join(', ');const wellbeing=b.energy<40?'Сегодня устал.':b.food<45?'Нужно перекусить.':b.social<40?'Хочется пообщаться.':L.mood<45?'День выдался непростой.':'В целом всё в порядке.';let variants;
+ if(topic==='shop'||['shop','selectgoods'].includes(b.task?.mode)){variants=[['Что сегодня покупаешь?',items?'В списке: '+items+'.':plan],['Есть что-нибудь в холодильнике?',pantry?'Дома осталось '+pantry+' порций продуктов.':'Запасы закончились.'],['Уже выбрал продукты?',items?'Да, выбрал: '+items+'.':b.lastPurchase?'Последняя покупка: '+b.lastPurchase+'.':plan],['Как дела с покупками?',plan]];}
+ else if(['family','home','neighbors'].includes(topic)){variants=[['Как дела дома?',L.clean<45?'Дома накопились дела.': 'Дома сейчас порядок.'],['Что на сегодня?',plan],['Хватает продуктов?',pantry<2?'Запасы почти закончились.':'Есть запас на несколько приёмов пищи.'],['Как настроение?',wellbeing],['Чем занимался сегодня?',mem]];}
+ else if(['work','colleagues','computer'].includes(topic)){variants=[['Чем сейчас занимаешься?',plan],['До которого часа смена?', 'Моя смена до '+fmtNpcTime(niceShift(b.shiftEnd))+'.'],['Как самочувствие?',wellbeing],['Как прошёл день?',mem],['Ты уже на перерыве?',b.task?.mode==='workbreak'?'Да, отдыхаю немного.':plan]];}
+ else if(['park','parkFriends','leisure','sport'].includes(topic)){variants=[['Как проходит прогулка?',plan],['Как настроение?',wellbeing],['Что любишь делать в свободное время?',L.p.name==='Активный'?'Прогулки и спорт.':L.p.name==='Любознательный'?'Книги и занятия.':L.p.name==='Домосед'?'Отдых дома.':'Приятно встретить знакомых.'],['Давно вышел из дома?',plan]];}
+ else if(topic==='library'){variants=[['Что изучаешь?',plan],['Часто читаешь?',L.p.study>10?'Чтение — одно из любимых занятий.':'Иногда захожу в библиотеку.'],['Как проходит день?',wellbeing]];}
+ else if(['street','travel'].includes(topic)){variants=[['Куда направляешься?',plan],['Как проходит день?',wellbeing],['Что нового?',mem],['Много дел сегодня?',plan]];}
+ else{variants=[['Что нового?',mem],['Чем занят?',plan],['Как настроение?',wellbeing],['Как проходит день?',plan]];}
+ const prepared=dialogueTopics[topic]||dialogueTopics.general;
+ const recent=b.dialogueRecent||(b.dialogueRecent=[]);
+ // Contextual answers about plans, shopping lists, needs and memories stay dynamic.
+ const usePrepared=Math.random()<.55;
+ const pool=usePrepared?prepared:variants;
+ const fresh=pool.filter(pair=>!recent.includes(pair[0]));
+ const pair=speechPick(fresh.length?fresh:pool);
+ recent.push(pair[0]);if(recent.length>12)recent.shift();return pair;}
+
+// Additional context-specific prepared exchanges.
+
+for(const [topic,[questions,subjects,replies]] of Object.entries(everydayDialogue)){
+ const target=dialogueTopics[topic]||(dialogueTopics[topic]=[]);
+ for(const q of questions)for(const subject of subjects)for(const answer of replies)
+  target.push([q+' '+subject+'?',answer]);
+}
+for(const [alias,source] of Object.entries(everydayAliases))
+ dialogueTopics[alias]=(dialogueTopics[alias]||[]).concat(dialogueTopics[source].slice(-500));
+
+function niceShift(t){return Math.max(0,Math.floor(t%1440));}
+function startConversation(a,b,walking=false){if(a===b||a.conversation||b.conversation)return null;if(streetChatRisk(a)||streetChatRisk(b)){pedestrianAudit.blockedChats++;return null;}const topic=topicFor(a,b),pair=realDialogue(a,b,topic);let other=realDialogue(b,a,topic);for(let i=0;i<3&&other[0]===pair[0];i++)other=realDialogue(b,a,topic);const key=pairKey(a,b),familiar=(acquaintance.get(key)||0)>0;const greet=familiar?'О, снова встретились!':speechPick(greetings);let lines=walking?[[a,pair[0]],[b,pair[1]]]:[[a,greet],[b,speechPick(replyGreetings)],[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]],[a,speechPick(farewells)]];if(a.seated||b.seated)lines=[[a,pair[0]],[b,pair[1]],[b,other[0]],[a,other[1]]];if(a.task?.host===b.id||b.task?.host===a.id){
+ const guest=a.task?.host===b.id?a:b,host=guest===a?b:a;
+ if(guest.seated&&host.seated)lines=[[guest,'Хорошо, что нашлось место рядом. Как у тебя день?'],[host,host.life.mood<55?'Устал немного. Приятно посидеть вместе.':'Хорошо! Тут как раз можно спокойно поговорить.'],[guest,pair[0]],[host,pair[1]]];
+}const c={a,b,lines,index:0,next:speechClock,walking,topic,previousMeetings:acquaintance.get(key)||0};a.conversation=b.conversation=c;conversations.add(c);speechAudit.started++;speechAudit.topics[topic]=(speechAudit.topics[topic]||0)+1;prepareAmbientLine(c,pair);if(!walking){if(!a.seated)a.angle=Math.atan2(b.x-a.x,b.z-a.z);if(!b.seated)b.angle=Math.atan2(a.x-b.x,a.z-b.z);}return c;}
+function socialUpdate(dt){speechClock+=dt;updateCitizenTalk();noticePlayer();for(const c of [...conversations]){const {a,b}=c;if(streetChatRisk(a)||streetChatRisk(b)){endConversation(c);pedestrianAudit.chatInterrupts++;continue;}if(a.floor!==b.floor||dist(a,b)>(c.walking?3.2:2.8)||a.liftRide||b.liftRide||a.lying||b.lying||!speechClear(a,b)||onRoad(a.x,a.z)||onRoad(b.x,b.z)){endConversation(c);continue;}if(speechClock<c.next)continue;if(c.index>=c.lines.length){endConversation(c);continue;}const [n,line]=c.lines[c.index++];const hold=clamp(1.7+line.length*.048,2.2,5.5);speak(n,line,hold);c.next=speechClock+hold;}
+ if(speechClock-lastSocialTick<.32)return;lastSocialTick=speechClock;
+ // Budgeted local search. At work or home, conversation runs alongside activities; walking exchanges never block routes.
+ const candidates=[];for(let j=0;j<16;j++){const n=npcs[(socialCursor+j)%npcs.length];if(n)candidates.push(n);}socialCursor=(socialCursor+16)%npcs.length;for(const n of nearbyActors(player.x,player.z,player.floor||0,8).slice(0,12))if(!candidates.includes(n))candidates.push(n);
+ for(const n of candidates){if(conversations.size>=24)break;if(!canTalk(n))continue;const b=buildingAt(n),stationary=!n.path.length,prob=dist(n,player)<12?.48:.23; if(Math.random()>prob)continue;const mate=nearbyActors(n.x,n.z,n.floor||0,2.55).filter(a=>a!==n&&a.floor===n.floor&&canTalk(a)&&buildingAt(a)===b&&dist(a,n)>.48&&dist(a,n)<(stationary?2.55:1.65)).sort((a,b)=>familiarDistance(n,a)-familiarDistance(n,b)).find(a=>speechClear(a,n));if(mate)startConversation(n,mate,!stationary||!!mate.path.length);}}
+
+const activityAudit={finished:0,homeVisits:0,changes:0,bedPoses:0,sofaPoses:0,errands:0};
+const extraActivities={tv:['Смотрит телевизор','Идёт смотреть телевизор',24,0,.32,.05,0],readhome:['Читает дома','Идёт почитать',20,0,.15,.08,0],phone:['Смотрит телефон','Идёт проверить телефон',12,0,.10,.32,0],shower:['Принимает душ','Идёт в душ',13,0,0,0,1.5],dishes:['Моет посуду','Идёт мыть посуду',10,0,-.04,0,.15],plants:['Ухаживает за растениями','Идёт поливать цветы',12,0,.02,.10,0],breakfast:['Готовит завтрак','Идёт готовить завтрак',14,1.05,0,0,0],tea:['Заваривает чай','Идёт приготовить чай',9,.35,.15,.08,0],read:['Читает в библиотеке','Идёт в библиотеку',30,0,.10,.18,0],study:['Изучает материалы','Идёт заниматься',28,0,-.04,.12,0],exercise:['Занимается спортом','Идёт тренироваться',22,-.18,-.33,.15,-.22],coffee:['Пьёт кофе в кафе','Идёт выпить кофе',14,.60,.12,.25,0],picnic:['Отдыхает на пикнике','Идёт на пикник',20,.25,.25,.45,0],fountain:['Любуется фонтаном','Идёт к фонтану',12,0,.15,.32,0],garden:['Гуляет по саду','Идёт гулять по саду',16,0,.12,.28,0],bench:['Сидит на скамейке','Идёт отдохнуть в парке',18,0,.35,.35,0],browse:['Рассматривает товары','Идёт посмотреть товары',17,0,-.04,.14,0]};

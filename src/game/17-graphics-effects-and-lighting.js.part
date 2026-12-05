@@ -1,0 +1,688 @@
+function norm(a){let l=Math.hypot(...a)||1;return a.map(v=>v/l)}function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}function dot(a,b){return a.reduce((s,v,i)=>s+v*b[i],0)}function mul(a,b){const c=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)c[i*4+j]+=a[k*4+j]*b[i*4+k];return c}const VIEW_NEAR=.19,VIEW_FAR=220;function vp(eye,yaw,pitch){let f=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)],s=norm(cross(f,[0,1,0])),u=cross(s,f);let v=[s[0],u[0],-f[0],0,s[1],u[1],-f[1],0,s[2],u[2],-f[2],0,-dot(s,eye),-dot(u,eye),dot(f,eye),1];let q=1/Math.tan(Math.PI/5.5),asp=cv.width/cv.height,n=VIEW_NEAR,far=VIEW_FAR;return mul([q/asp,0,0,0,0,q,0,0,0,0,(far+n)/(n-far),-1,0,0,2*far*n/(n-far),0],v)}function project(m,x,y,z){let w=m[3]*x+m[7]*y+m[11]*z+m[15];if(w<.2)return null;let a=(m[0]*x+m[4]*y+m[8]*z+m[12])/w,b=(m[1]*x+m[5]*y+m[9]*z+m[13])/w;if(Math.abs(a)>1.1||Math.abs(b)>1.1)return null;return [(a+1)*innerWidth/2,(1-b)*innerHeight/2]}
+// Render a soft halo from scene highlights at quarter resolution.
+const bloomVS=`attribute vec2 position;varying vec2 uv;
+void main(){uv=position*.5+.5;gl_Position=vec4(position,0.,1.);}`;
+const bloomFS=`precision highp float;
+varying vec2 uv;
+uniform sampler2D uImage,uBloom,uLighting,uBlurDepth;
+uniform vec2 uStep,uSceneTexel,uBlurRange;
+uniform float uStage,uNight,uMega,uUseLighting,uFarBlur,uInteriorPost;
+uniform vec3 uRayColor;
+vec3 bright(vec2 p){
+ vec3 color=texture2D(uImage,p).rgb;
+ float luma=dot(color,vec3(.2126,.7152,.0722));
+ float peak=max(color.r,max(color.g,color.b));
+ float brightness=mix(luma,peak,.28);
+ return color*smoothstep(.71-.14*uNight,.96-.06*uNight,brightness);
+}
+float viewDepth(vec2 p){
+ float depth=texture2D(uBlurDepth,clamp(p,.001,.999)).r;
+ return uBlurRange.x*uBlurRange.y/(uBlurRange.y-depth*(uBlurRange.y-uBlurRange.x));
+}
+void smearTap(vec2 offset,float z,float kernel,inout vec3 color,inout float sum){
+ vec2 p=clamp(uv+offset,.001,.999);
+ float neighbor=viewDepth(p);
+ float keepForeground=smoothstep(z*.78,z*.96,neighbor);
+ float keepSilhouette=1.-.69*smoothstep(z*1.05,z*1.35,neighbor);
+ float weight=kernel*keepForeground*keepSilhouette;
+ color+=texture2D(uImage,p).rgb*weight;
+ sum+=weight;
+}
+vec3 blurDistant(vec3 original){
+ if(uFarBlur<.5)return original;
+ float z=viewDepth(uv);
+ if(z<=34.||z>=uBlurRange.y-1.)return original;
+ float amount=smoothstep(34.,101.,z);
+ // Long, feathered strokes rather than a circular defocus kernel.
+ float reach=mix(4.,30.,smoothstep(34.,138.,z));
+ vec2 across=vec2(1.,.16+(uv.y-.5)*.30);
+ vec2 up=vec2(-across.y,1.);
+ vec3 sum=original*.76;
+ float total=.76;
+ for(int i=1;i<=6;i++){
+  float t=float(i)/6.;
+  float w=exp(-1.8*t*t);
+  vec2 streak=across*(t*reach)*uSceneTexel;
+  vec2 feather=up*(sin(t*6.283185)*reach*.055)*uSceneTexel;
+  smearTap(streak+feather,z,w,sum,total);
+  smearTap(-streak-feather,z,w,sum,total);
+ }
+ vec2 softEdge=up*reach*.29*uSceneTexel;
+ smearTap(softEdge,z,.66,sum,total);
+ smearTap(-softEdge,z,.66,sum,total);
+ return mix(original,sum/total,amount);
+}
+void main(){
+ vec3 color;
+ if(uStage<.5){
+  color=(bright(uv+uStep)+bright(uv-uStep)+bright(uv+vec2(uStep.x,-uStep.y))+bright(uv+vec2(-uStep.x,uStep.y)))*.25;
+ }else if(uStage<1.5){
+  color=texture2D(uImage,uv).rgb*.227027;
+  color+=(texture2D(uImage,uv+uStep*1.384615).rgb+texture2D(uImage,uv-uStep*1.384615).rgb)*.316216;
+  color+=(texture2D(uImage,uv+uStep*3.230769).rgb+texture2D(uImage,uv-uStep*3.230769).rgb)*.070270;
+ }else{
+  vec3 scene=blurDistant(texture2D(uImage,uv).rgb);
+  vec3 halo=texture2D(uBloom,uv).rgb;
+  if(uUseLighting>.5){
+   vec2 lighting=texture2D(uLighting,uv).rg;
+   scene*=1.-lighting.r*.48;
+   scene+=uRayColor*lighting.g*(1.-scene*.56);
+  }
+  if(uMega>.5){
+   vec3 wide=texture2D(uBloom,uv+vec2(uStep.x,0.)).rgb+texture2D(uBloom,uv-vec2(uStep.x,0.)).rgb;
+   wide+=texture2D(uBloom,uv+vec2(0.,uStep.y)).rgb+texture2D(uBloom,uv-vec2(0.,uStep.y)).rgb;
+   halo=mix(halo,wide*.25,.33);
+  }
+  // Broad screen-space glow makes close indoor silhouettes look like duplicate outlines.
+  float glow=mix(.44+.46*uNight+uMega*.16,.13+.19*uNight,uInteriorPost);
+  color=scene+halo*(1.-scene)*glow;
+ }
+ gl_FragColor=vec4(color,1.);
+}`;
+const lightingFS=`precision highp float;
+varying vec2 uv;
+uniform sampler2D uDepth;
+uniform vec2 uTexel,uLens,uSunPoint,uViewDepth;
+uniform float uSunStrength;
+float readDepth(vec2 p){return texture2D(uDepth,clamp(p,vec2(.001),vec2(.999))).r;}
+float eyeZ(float depth){return uViewDepth.x*uViewDepth.y/(uViewDepth.y-depth*(uViewDepth.y-uViewDepth.x));}
+vec3 positionAt(vec2 p,float z){return vec3((p*2.-1.)*uLens*z,-z);}
+float obstruction(vec3 p,vec3 normal,vec2 q,float radius){
+ float depth=readDepth(q);
+ if(depth>.99998)return 0.;
+ vec3 v=positionAt(q,eyeZ(depth))-p;
+ float d=length(v);
+ float facing=max(dot(normal,v)/max(d,.001)-.10,0.);
+ return facing*(1.-smoothstep(radius*.28,radius,d))*smoothstep(.015,.085,d);
+}
+void main(){
+ float ao=0.;
+ float depth=readDepth(uv);
+ if(depth<.9999){
+  float z=eyeZ(depth);
+  if(z<38.){
+   vec3 p=positionAt(uv,z);
+   vec2 dx=vec2(uTexel.x*2.,0.),dy=vec2(0.,uTexel.y*2.);
+   float a=eyeZ(readDepth(uv-dx)),b=eyeZ(readDepth(uv+dx));
+   float c=eyeZ(readDepth(uv-dy)),d=eyeZ(readDepth(uv+dy));
+   vec3 tangent=abs(a-z)<abs(b-z)?p-positionAt(uv-dx,a):positionAt(uv+dx,b)-p;
+   vec3 bitangent=abs(c-z)<abs(d-z)?p-positionAt(uv-dy,c):positionAt(uv+dy,d)-p;
+   vec3 n=cross(tangent,bitangent);
+   n/=max(length(n),.000001);
+   if(dot(n,p)>0.)n=-n;
+   float radius=mix(.32,.84,smoothstep(2.,18.,z));
+   vec2 spread=min(vec2(.045),radius/(2.*max(z,.3)*uLens));
+   vec2 small=spread*.39;
+   ao+=obstruction(p,n,uv+vec2(small.x,0.),radius)+obstruction(p,n,uv-vec2(small.x,0.),radius);
+   ao+=obstruction(p,n,uv+vec2(0.,small.y),radius)+obstruction(p,n,uv-vec2(0.,small.y),radius);
+   vec2 diagonal=spread*.69;
+   ao+=obstruction(p,n,uv+diagonal,radius)+obstruction(p,n,uv-diagonal,radius);
+   ao+=obstruction(p,n,uv+vec2(diagonal.x,-diagonal.y),radius)+obstruction(p,n,uv+vec2(-diagonal.x,diagonal.y),radius);
+   ao=clamp(ao*.32,0.,1.)*(1.-smoothstep(22.,38.,z));
+  }
+ }
+ float shafts=0.;
+ if(uSunStrength>.001){
+  vec2 delta=uSunPoint-uv;
+  float aspect=uLens.x/uLens.y;
+  float distanceToSun=length(delta*vec2(aspect,1.));
+  if(distanceToSun<.66){
+   float sky=0.;
+   for(int i=1;i<=12;i++){
+    float t=float(i)/13.;
+    sky+=step(.99998,readDepth(uv+delta*t))*(.46+.54*t);
+   }
+   float openness=sky/9.24;
+   float currentSky=step(.99998,depth);
+   float rays=openness*(1.-currentSky*.52)*(1.-smoothstep(.08,.65,distanceToSun));
+   shafts=rays*uSunStrength;
+  }
+ }
+ gl_FragColor=vec4(ao,shafts,0.,1.);
+}`;
+let bloomPipeline=null,bloomUnavailable=false,bloomSize='',bloomTargets=null,lightingPipeline=null,lightingAttempted=false;
+const preciseDepthExtension=realGL?gl.getExtension('WEBGL_depth_texture'):null;
+
+function initSceneLighting(){
+ if(lightingAttempted)return;
+ lightingAttempted=true;
+ if(!fullFragmentPrecision||!preciseDepthExtension)return;
+ let program,vertex,fragment;
+ try{
+  vertex=shader(gl.VERTEX_SHADER,bloomVS);fragment=shader(gl.FRAGMENT_SHADER,lightingFS);
+  program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  const uniforms=Object.fromEntries(['uDepth','uTexel','uLens','uViewDepth','uSunPoint','uSunStrength'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  lightingPipeline={program,uniforms,position:gl.getAttribLocation(program,'position')};
+ }catch(e){
+  if(program)gl.deleteProgram(program);
+  console.warn('Depth-based lighting unavailable:',e);
+ }finally{if(vertex)gl.deleteShader(vertex);if(fragment)gl.deleteShader(fragment);}
+}
+
+function deleteBloomTarget(target){
+ if(!target)return;
+ gl.deleteFramebuffer(target.frame);
+ gl.deleteTexture(target.color);
+ if(target.depth)gl.deleteRenderbuffer(target.depth);
+ if(target.depthTexture)gl.deleteTexture(target.depthTexture);
+ if(target.waterCopy)gl.deleteTexture(target.waterCopy);
+}
+function makeBloomTarget(w,h,usesDepth,sampleDepth=false){
+ const frame=gl.createFramebuffer(),color=gl.createTexture();
+ const depth=usesDepth&&!sampleDepth?gl.createRenderbuffer():null;
+ const depthTexture=usesDepth&&sampleDepth?gl.createTexture():null;
+ const target={frame,color,depth,depthTexture,w,h};
+ if(!frame||!color||(usesDepth&&!depth&&!depthTexture)){deleteBloomTarget(target);return null;}
+ gl.bindTexture(gl.TEXTURE_2D,color);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,frame);
+ gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+ if(depth){
+  gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+  gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+ }
+ if(depthTexture){
+  gl.bindTexture(gl.TEXTURE_2D,depthTexture);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT,w,h,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depthTexture,0);
+ }
+ if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE)return target;
+ deleteBloomTarget(target);
+ return null;
+}
+function beginBloom(){
+ if(!realGL||!maxMode){
+  if(bloomTargets){for(const target of bloomTargets)deleteBloomTarget(target);bloomTargets=null;bloomSize='';}
+  return false;
+ }
+ if(bloomUnavailable)return false;
+ if(!bloomPipeline){
+  let program,vertex,fragment,buf;
+  try{
+   program=gl.createProgram();
+   vertex=shader(gl.VERTEX_SHADER,bloomVS);
+   const source=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision===0?bloomFS.replace('highp','mediump'):bloomFS;
+   fragment=shader(gl.FRAGMENT_SHADER,source);
+   gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+   buf=gl.createBuffer();if(!buf)throw Error('Bloom vertex buffer unavailable');
+   gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+   const uniforms=Object.fromEntries(['uImage','uBloom','uLighting','uStep','uStage','uNight','uMega','uUseLighting','uRayColor','uBlurDepth','uSceneTexel','uBlurRange','uFarBlur','uInteriorPost'].map(k=>[k,gl.getUniformLocation(program,k)]));
+   bloomPipeline={program,buf,position:gl.getAttribLocation(program,'position'),uniforms,
+    limit:Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))};
+  }catch(e){
+   if(program)gl.deleteProgram(program);if(buf)gl.deleteBuffer(buf);
+   bloomUnavailable=true;console.warn('Bloom unavailable:',e);return false;
+  }finally{if(vertex)gl.deleteShader(vertex);if(fragment)gl.deleteShader(fragment);}
+ }
+ if(megaMode)initSceneLighting();
+ const w=cv.width,h=cv.height,size=w+'x'+h+(megaMaxMode?':megaMax':megaMode?':mega':'');
+ if(size!==bloomSize){
+  bloomSize=size;
+  if(bloomTargets)for(const target of bloomTargets)deleteBloomTarget(target);
+  bloomTargets=null;
+  if(Math.max(w,h)>bloomPipeline.limit)return false;
+  const smallW=Math.max(1,Math.round(w/4)),smallH=Math.max(1,Math.round(h/4));
+  const canSample=megaMode&&lightingPipeline;
+  const scene=(preciseDepthExtension?makeBloomTarget(w,h,true,true):null)||makeBloomTarget(w,h,true);
+  const targets=[scene,makeBloomTarget(smallW,smallH,false),makeBloomTarget(smallW,smallH,false)];
+  if(targets.every(Boolean)){
+   if(canSample&&scene.depthTexture){
+    const lightingScale=Math.min(.46,Math.sqrt((mobile?270000:740000)/(w*h)));
+    const light=makeBloomTarget(Math.max(1,Math.round(w*lightingScale)),Math.max(1,Math.round(h*lightingScale)),false);
+    if(light)targets.push(light);
+   }
+   bloomTargets=targets;
+  }else for(const target of targets)deleteBloomTarget(target);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ }
+ if(!bloomTargets)return false;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,bloomTargets[0].frame);
+ return true;
+}
+function screenSun(atm,m,inside){
+ if(inside||atm.sun[1]<.08||atm.direct<.10)return [.5,.5,0];
+ const [x,y,z]=atm.sun;
+ const forward=m[3]*x+m[7]*y+m[11]*z;
+ if(forward<=.15)return [.5,.5,0];
+ const u=.5+.5*(m[0]*x+m[4]*y+m[8]*z)/forward;
+ const v=.5+.5*(m[1]*x+m[5]*y+m[9]*z)/forward;
+ const edge=clamp(1-Math.max(-u,u-1,-v,v-1)/.15,0,1);
+ return [clamp(u,0,1),clamp(v,0,1),edge*atm.direct*(.34+.35*atm.twilight)*(1-.60*weather.cloud)];
+}
+function finishBloom(atm,m,inside){
+ const [scene,blur,ping,light]=bloomTargets;
+ // SSAO is computed at reduced resolution with a large kernel, which produces
+ // displaced furniture halos indoors. Use the existing local lighting/contact
+ // shadows instead, and leave the full exterior pass unchanged.
+ const useLighting=!!light&&!inside;
+ const {program,buf,position,uniforms}=bloomPipeline;
+ gl.disable(gl.DEPTH_TEST);
+ gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+ if(useLighting){
+  const lighting=lightingPipeline, q=Math.tan(Math.PI/5.5);
+  const [sunU,sunV,strength]=screenSun(atm,m,inside);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,light.frame);gl.viewport(0,0,light.w,light.h);
+  gl.useProgram(lighting.program);
+  gl.enableVertexAttribArray(lighting.position);gl.vertexAttribPointer(lighting.position,2,gl.FLOAT,false,0,0);
+  gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,scene.depthTexture);
+  gl.uniform1i(lighting.uniforms.uDepth,6);
+  gl.uniform2f(lighting.uniforms.uTexel,1/scene.w,1/scene.h);
+  gl.uniform2f(lighting.uniforms.uViewDepth,VIEW_NEAR,VIEW_FAR);
+  gl.uniform2f(lighting.uniforms.uLens,q*scene.w/scene.h,q);
+  gl.uniform2f(lighting.uniforms.uSunPoint,sunU,sunV);gl.uniform1f(lighting.uniforms.uSunStrength,strength);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.disableVertexAttribArray(lighting.position);
+ }
+ gl.useProgram(program);
+ gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+ gl.uniform1i(uniforms.uImage,0);gl.uniform1i(uniforms.uBloom,3);
+ gl.uniform1f(uniforms.uNight,1-atm.daylight);
+ gl.uniform1i(uniforms.uLighting,7);gl.uniform1f(uniforms.uMega,megaMode?1:0);
+ gl.uniform1f(uniforms.uUseLighting,useLighting?1:0);
+ gl.uniform1f(uniforms.uInteriorPost,inside?1:0);
+ gl.uniform1f(uniforms.uFarBlur,!inside&&megaMaxMode&&fullFragmentPrecision&&scene.depthTexture?1:0);
+ gl.uniform1i(uniforms.uBlurDepth,2);
+ gl.uniform2f(uniforms.uBlurRange,VIEW_NEAR,VIEW_FAR);
+ gl.uniform2f(uniforms.uSceneTexel,1/scene.w,1/scene.h);
+ gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,scene.depthTexture||scene.color);
+ gl.uniform3f(uniforms.uRayColor,atm.tint[0],atm.tint[1]*.91,atm.tint[2]*.76);
+ gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,useLighting?light.color:scene.color);
+ // Keep both samplers complete and distinct from the current draw attachment.
+ gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,scene.color);
+ gl.activeTexture(gl.TEXTURE0);
+ function pass(target,input,stage,x,y){
+  gl.bindFramebuffer(gl.FRAMEBUFFER,target?.frame||null);
+  gl.viewport(0,0,target?.w||cv.width,target?.h||cv.height);
+  gl.bindTexture(gl.TEXTURE_2D,input.color);
+  gl.uniform1f(uniforms.uStage,stage);gl.uniform2f(uniforms.uStep,x,y);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+ }
+ pass(blur,scene,0,1.25/scene.w,1.25/scene.h);
+ pass(ping,blur,1,1.40/blur.w,0);
+ pass(blur,ping,1,0,1.40/blur.h);
+ gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,blur.color);
+ gl.activeTexture(gl.TEXTURE0);pass(null,scene,2,megaMode?4.5/blur.w:0,megaMode?4.5/blur.h:0);
+ gl.disableVertexAttribArray(position);gl.enable(gl.DEPTH_TEST);gl.useProgram(prog);
+}
+const depthVS=`attribute vec3 position,normal;uniform mat4 lightVP;
+varying highp vec2 groundSurface;
+void main(){
+ groundSurface=vec2(position.y,normal.y);
+ gl_Position=lightVP*vec4(position,1.);
+}`;
+const depthFS=`precision highp float;
+varying highp vec2 groundSurface;
+void main(){
+ float h=groundSurface.x;
+ // Flat pavement, decals and the base plane receive shadows but do not cast them.
+ if(groundSurface.y>.94&&(abs(h-.22)<.023||abs(h-.005)<.015||abs(h+.04)<.014||abs(h+.085)<.012))discard;
+ float depth=min(gl_FragCoord.z,.99999);
+ vec2 packedDepth=fract(depth*vec2(1.,255.));
+ packedDepth.x-=packedDepth.y/255.;
+ gl_FragColor=vec4(packedDepth,0.,1.);
+}`;
+let sunShadow=null,shadowUnavailable=false;
+let visualClock=null,visualClockFrame=0;
+function updateVisualClock(actual,now){
+ if(visualClock===null)visualClock=actual;
+ else{
+  const dt=clamp((now-visualClockFrame)/1000,0,.12);
+  const delta=((actual-visualClock+2160)%1440)-720;
+  visualClock=(visualClock+delta*(1-Math.exp(-dt/.16))+1440)%1440;
+ }
+ visualClockFrame=now;
+ return visualClock;
+}
+
+function sunShadowMatrix(sun,center,size){
+ const side=norm(cross([0,1,0],sun)),up=cross(sun,side);
+ const radius=67,depth=115,texel=radius*2/size;
+ const x=Math.round(dot(side,center)/texel)*texel;
+ const y=Math.round(dot(up,center)/texel)*texel;
+ return new Float32Array([
+  side[0]/radius,up[0]/radius,-sun[0]/depth,0,
+  side[1]/radius,up[1]/radius,-sun[1]/depth,0,
+  side[2]/radius,up[2]/radius,-sun[2]/depth,0,
+  -x/radius,-y/radius,dot(sun,center)/depth,1
+ ]);
+}
+function initSunShadow(){
+ const size=Math.min(mobile?1024:megaMode?2560:2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+ if(size<512)return null;
+ let target,program,vertex,fragment;
+ try{
+  vertex=shader(gl.VERTEX_SHADER,depthVS);fragment=shader(gl.FRAGMENT_SHADER,depthFS);
+  program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.activeTexture(gl.TEXTURE4);
+  function createShadowTarget(){
+   const result=makeBloomTarget(size,size,true);
+   if(result){
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+   }
+   return result;
+  }
+  target=createShadowTarget();
+  if(!target)throw Error('Sun shadow framebuffer unavailable');
+  const history=createShadowTarget();
+  return {target,history,program,mega:megaMode,position:gl.getAttribLocation(program,'position'),normal:gl.getAttribLocation(program,'normal'),vp:gl.getUniformLocation(program,'lightVP')};
+ }catch(e){
+  deleteBloomTarget(target);if(program)gl.deleteProgram(program);
+  console.warn('Sun shadows unavailable:',e);
+  return null;
+ }finally{
+  if(vertex)gl.deleteShader(vertex);if(fragment)gl.deleteShader(fragment);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);gl.activeTexture(gl.TEXTURE0);
+ }
+}
+function updateSunShadow(atm,now){
+ if(!supportsSunShadows)return;
+ gl.uniform1i(loc.uSunShadow,4);gl.uniform1i(loc.uPrevSunShadow,5);
+ gl.uniform3f(loc.uShadowOptions,0,0,1);
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
+ gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
+ gl.activeTexture(gl.TEXTURE0);
+ if(sunShadow&&(!ultraMode||sunShadow.mega!==megaMode)){
+  deleteBloomTarget(sunShadow.target);deleteBloomTarget(sunShadow.history);
+  gl.deleteProgram(sunShadow.program);sunShadow=null;
+ }
+ if(!ultraMode)return;
+ if(shadowUnavailable||atm.direct<.09||atm.sun[1]<.065){
+  if(sunShadow){sunShadow.matrix=null;sunShadow.previous=null;}
+  return;
+ }
+ if(!sunShadow){sunShadow=initSunShadow();if(!sunShadow){shadowUnavailable=true;return;}}
+ const {program,position,normal,vp}=sunShadow;
+ if(!sunShadow.matrix||now-sunShadow.last>=170&&
+   (Math.hypot(player.x-sunShadow.x,player.z-sunShadow.z)>.85||dot(sunShadow.sun,atm.sun)<.99999996)){
+  if(sunShadow.history&&sunShadow.matrix){
+   const previousTarget=sunShadow.target;
+   sunShadow.target=sunShadow.history;
+   sunShadow.history=previousTarget;
+   const shortChange=dot(sunShadow.sun,atm.sun)>.995&&Math.hypot(player.x-sunShadow.x,player.z-sunShadow.z)<10;
+   sunShadow.previous=shortChange?sunShadow.matrix:null;
+  }
+  const target=sunShadow.target;
+  const matrix=sunShadowMatrix(atm.sun,[player.x,2,player.z],target.w);
+  const planes=frustum(matrix);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,target.frame);gl.viewport(0,0,target.w,target.h);
+  gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(program);gl.uniformMatrix4fv(vp,false,matrix);
+  if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);
+  gl.enableVertexAttribArray(position);gl.enableVertexAttribArray(normal);
+  // Move surfaces away from their own light-depth samples, especially at low sun angles.
+  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.7,6);
+  function caster(buffer,count){
+   if(!count)return;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,12);
+   const index=gpuIndexRecords.get(buffer);
+   if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);gl.drawElements(gl.TRIANGLES,index.n,index.type,0);}
+   else gl.drawArrays(gl.TRIANGLES,0,count/10);
+  }
+  for(const chunk of streetChunks)if(inFrustum(chunk.bounds,planes))caster(chunk.buffer,chunk.count);
+  for(const b of buildings){
+    if((b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
+    for(const f of b.floors)if(inFrustum(f.bounds,planes))caster(f.shellBuffer,f.shellCount);
+   }
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  gl.disableVertexAttribArray(position);gl.disableVertexAttribArray(normal);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.useProgram(prog);
+  Object.assign(sunShadow,{matrix,last:now,x:player.x,z:player.z,sun:atm.sun});
+ }
+ const previous=sunShadow.previous;
+ const blend=previous?clamp((now-sunShadow.last)/155,0,1):1;
+ gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,sunShadow.target.color);
+ gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,previous?sunShadow.history.color:sunShadow.target.color);
+ gl.activeTexture(gl.TEXTURE0);
+ gl.uniformMatrix4fv(loc.uShadowMatrix,false,sunShadow.matrix);
+ gl.uniformMatrix4fv(loc.uPrevShadowMatrix,false,previous||sunShadow.matrix);
+ const strength=clamp((atm.sun[1]-.065)/.10,0,1)*clamp((atm.direct-.09)/.13,0,1);
+ gl.uniform3f(loc.uShadowOptions,strength,1/sunShadow.target.w,blend);
+}
+let puddleTargets=[null,null],puddleSize='';
+function puddleVP(view,waterHeight){
+ return mul(view,[1,0,0,0,0,-1,0,0,0,0,1,0,0,waterHeight*2,0,1]);
+}
+// Draw dynamic objects into the reflected scene without advancing animation or
+// overwriting the visibility lists used by the main render pass.
+function drawPuddleActors(reflected,planes){
+ gl.uniform1f(loc.uVehicle,1);
+ for(const c of cars){
+  const p=carPosition(c),distance=dist(p,player);
+  if(distance>66||!carVisible(p,reflected))continue;
+  const mesh=getVehicle(c,distance<30?0:1);
+  gl.uniform4f(loc.uCarPose,p.x,roadY,p.z,p.yaw);
+  draw(mesh.body.buf,mesh.body.count);
+  gl.uniform1f(loc.uVehicle,2);
+  gl.uniform2f(loc.uWheelRoll,Math.cos(c.roll),Math.sin(c.roll));
+  draw(mesh.wheels.buf,mesh.wheels.count);
+  gl.uniform1f(loc.uVehicle,1);
+ }
+ gl.uniform1f(loc.uVehicle,0);
+ gl.uniform1f(loc.uActor,1);
+ citizenFaceUniform.fill(0);
+ gl.uniform4fv(loc.uFace,citizenFaceUniform);
+ for(const n of npcs.concat(trafficVisitors)){
+  if(n.liftRide)continue;
+  const distance=dist(n,player);
+  if(distance>66||buildingAt(n))continue;
+  const x=n.pose.rx??n.x,z=n.pose.rz??n.z,y=n.pose.ground;
+  if(!Number.isFinite(y)||!boxInFrustum(planes,x-1.4,y-.4,z-1.4,x+1.4,y+2.8,z+1.4))continue;
+  const lod=distance<18?1:2;
+  const mesh=gpuHuman(n,lod),bones=actorBones(n,n.pose,distance<26);
+  gl.uniform4fv(loc['uBones[0]'],bones);
+  draw(mesh.buf,mesh.count);
+ }
+ gl.uniform1f(loc.uActor,0);
+ interiorLight(null);
+}
+function drawPuddlePlane(target,height,atm,view,eye){
+ const reflected=puddleVP(view,height),planes=frustum(reflected);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,target.frame);gl.viewport(0,0,target.w,target.h);
+ gl.clearColor(...atm.fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniform4f(loc.uRainMirror,-1,height,0,weather.rain);
+ gl.uniformMatrix4fv(loc.uVP,false,reflected);
+ gl.uniform3fv(loc.uEye,[eye[0],2*height-eye[1],eye[2]]);
+ gl.uniform1f(loc.uIndoor,0);
+ interiorLight(null);
+ for(const chunk of streetChunks){
+  const {a,b}=chunk.bounds;
+  const dx=Math.max(0,a[0]-player.x,player.x-b[0]),dz=Math.max(0,a[2]-player.z,player.z-b[2]);
+  if(dx*dx+dz*dz<66*66&&inFrustum(chunk.bounds,planes))draw(chunk.buffer,chunk.count);
+ }
+ for(const b of buildings){
+  if(dist(b,player)>84||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
+  for(const f of b.floors)if(inFrustum(f.bounds,planes)){
+   interiorLight(b);draw(f.shellBuffer,f.shellCount);
+  }
+ }
+ interiorLight(null);drawPuddleActors(reflected,planes);drawSky(atm,true);
+}
+let streetContactTexture=null;
+function buildStreetContactMap(size){
+ const contact=new Uint8Array(size*size),step=280/size;
+ function add(x,z,w,d,r,strength){
+  const minX=Math.max(0,Math.floor((x-w-r+110)/step)),maxX=Math.min(size-1,Math.ceil((x+w+r+110)/step));
+  const minZ=Math.max(0,Math.floor((z-d-r+110)/step)),maxZ=Math.min(size-1,Math.ceil((z+d+r+110)/step));
+  for(let j=minZ;j<=maxZ;j++)for(let i=minX;i<=maxX;i++){
+   const dx=Math.max(0,Math.abs((i+.5)*step-x-110)-w),dz=Math.max(0,Math.abs((j+.5)*step-z-110)-d);
+   const edge=1-Math.min(1,Math.hypot(dx,dz)/r);
+   const k=j*size+i;
+   contact[k]=Math.max(contact[k],Math.round(255*strength*edge*edge));
+  }
+ }
+ for(const b of buildings)add(b.x,b.z,b.w/2,b.d/2,1.6,.84);
+ for(const p of streetSolids)if(p.w<=2.7&&p.d<=2.7)add(p.x,p.z,p.w*.82,p.d*.79,Math.min(1.1,.31+p.w*.32+p.d*.28),.69);
+ return contact;
+}
+function bindStreetContact(){
+ gl.uniform1i(loc.uStreetContact,3);
+ gl.activeTexture(gl.TEXTURE3);
+ if(megaMaxMode&&!streetContactTexture){
+  streetContactTexture=gl.createTexture();
+  if(streetContactTexture){
+   const size=mobile?512:1024;
+   gl.bindTexture(gl.TEXTURE_2D,streetContactTexture);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,size,size,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,buildStreetContactMap(size));
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  }
+ }
+ gl.bindTexture(gl.TEXTURE_2D,streetContactTexture||cityLightTexture);
+ gl.activeTexture(gl.TEXTURE0);
+}
+function renderPuddleMirror(atm,view,eye,inside){
+ if(!supportsRainMirror)return;
+ gl.uniform1i(loc.uPuddleScene,6);gl.uniform1i(loc.uWalkMirror,7);
+ gl.uniform4f(loc.uRainMirror,0,0,0,weather.rain);
+ gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
+ gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.activeTexture(gl.TEXTURE0);
+ if(!ultraMode||weather.wet<.15){
+  for(const target of puddleTargets)deleteBloomTarget(target);
+  puddleTargets=[null,null];puddleSize='';
+  return;
+ }
+ if(eye[1]>=12)return;
+ const w=Math.max(1,Math.min(mobile?420:700,Math.round(cv.width*.34)));
+ const h=Math.max(1,Math.round(w*cv.height/cv.width));
+ const size=w+'x'+h;
+ if(size!==puddleSize){
+  puddleSize=size;
+  for(const target of puddleTargets)deleteBloomTarget(target);
+  const allocate=()=> (preciseDepthExtension?makeBloomTarget(w,h,true,true):null)||makeBloomTarget(w,h,true);
+  puddleTargets=[allocate(),allocate()];
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ }
+ const [road,walk]=puddleTargets;
+ if(!road&&!walk)return;
+ if(road)drawPuddlePlane(road,roadY,atm,view,eye);
+ if(walk)drawPuddlePlane(walk,paveY,atm,view,eye);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
+ gl.uniformMatrix4fv(loc.uVP,false,view);gl.uniform3fv(loc.uEye,eye);gl.uniform1f(loc.uIndoor,inside?1:0);
+ gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,road?.color||cityLightTexture);
+ gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,walk?.color||cityLightTexture);gl.activeTexture(gl.TEXTURE0);
+ gl.uniform2f(loc.uMirrorTexel,1/w,1/h);
+ gl.uniform4f(loc.uRainMirror,(road?1:0)+(walk?2:0),1/cv.width,1/cv.height,weather.rain);
+}
+const poolVS=`attribute vec3 aPosition;
+uniform mat4 uView;
+varying vec3 vWorld;
+void main(){vWorld=aPosition;gl_Position=uView*vec4(aPosition,1.);}`;
+const poolFS=`precision mediump float;
+varying vec3 vWorld;
+uniform sampler2D uBackdrop;
+uniform vec2 uSize;
+uniform vec3 uEye,uCenter,uSkyColor,uSun,uTint;
+uniform float uTime,uDay,uRain,uDirect;
+void main(){
+ vec2 p=vWorld.xz-uCenter.xz;
+ float radius=length(p);
+ float angle=atan(p.y,p.x);
+ float sector=floor(angle/.785398+.5)*.785398;
+ vec2 delta=p-1.62*vec2(cos(sector),sin(sector));
+ float d=max(length(delta),.001);
+ float phase=d*43.-uTime*15.;
+ float wave=sin(phase)*exp(-d*3.8);
+ vec2 ripples=vec2(sin(p.x*13.+p.y*9.-uTime*4.),cos(p.y*17.-p.x*9.+uTime*4.6))*.047;
+ ripples+=delta/d*wave*.16;
+ ripples+=vec2(cos(p.y*31.+uTime*13.),sin(p.x*29.-uTime*15.))*uRain*.024;
+ vec3 normal=normalize(vec3(ripples.x,1.,ripples.y));
+ vec3 view=normalize(uEye-vWorld);
+ float rim=1.-smoothstep(1.62,1.818,radius);
+ vec2 uv=gl_FragCoord.xy*uSize;
+ float screenEdge=smoothstep(0.,.026,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
+ float waterColumn=.47+.53*smoothstep(.06,.45,dot(view,normal));
+ vec2 displaced=uv+ripples*rim*screenEdge*waterColumn*.052;
+ vec3 transmitted=texture2D(uBackdrop,clamp(displaced,.001,.999)).rgb*vec3(.73,.90,.88);
+ float lens=.5+.5*sin(p.x*31.+p.y*22.-uTime*3.1)*sin(p.y*27.-p.x*19.+uTime*3.7);
+ float fineLens=.50+.50*cos(p.x*44.-p.y*32.+uTime*4.2);
+ transmitted+=vec3(.17,.19,.14)*pow(lens,3.)*(.58+.42*fineLens)*uDirect*rim;
+ vec3 reflected=reflect(-view,normal);
+ float fresnel=.05+.70*pow(clamp(1.-dot(view,normal),0.,1.),4.);
+ vec3 surface=mix(vec3(.25,.36,.41),uSkyColor,clamp(reflected.y,0.,1.))*(.31+.69*uDay);
+ float glint=pow(max(dot(reflected,uSun),0.),74.)*uDirect;
+ surface+=uTint*glint*.81;
+ vec3 color=mix(transmitted,surface,fresnel);
+ float foam=(1.-smoothstep(.035,.135,d))*(.42+.58*pow(max(0.,sin(phase*.57)),2.));
+ color=mix(color,vec3(.71,.87,.89)*(.43+.57*uDay),foam*.46);
+ gl_FragColor=vec4(color,1.);
+}`;
+let fountainBuffer=null,poolPipeline=null,poolUnavailable=false;
+function initPoolPipeline(){
+ let vertex,fragment,program;
+ try{
+  vertex=shader(gl.VERTEX_SHADER,poolVS);fragment=shader(gl.FRAGMENT_SHADER,poolFS);
+  program=gl.createProgram();gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  const uniforms=Object.fromEntries(['uView','uBackdrop','uSize','uEye','uCenter','uSkyColor','uSun','uTint','uTime','uDay','uRain','uDirect'].map(k=>[k,gl.getUniformLocation(program,k)]));
+  return {program,uniforms,position:gl.getAttribLocation(program,'aPosition')};
+ }catch(e){
+  if(program)gl.deleteProgram(program);
+  poolUnavailable=true;
+  console.warn('Fountain refraction unavailable:',e);
+  return null;
+ }finally{if(vertex)gl.deleteShader(vertex);if(fragment)gl.deleteShader(fragment);}
+}
+function renderFountainSurface(atm,m,eye,bloomActive,planes){
+ const pool=fountainWaterCenter;
+ if(!pool||dist(pool,player)>graphics.view)return;
+ if(!inFrustum({a:[pool.x-1.82,pool.y-.01,pool.z-1.82],b:[pool.x+1.82,pool.y+.01,pool.z+1.82]},planes))return;
+ if(!fountainBuffer)fountainBuffer=uploadStatic(fountainSurface);
+ if(megaMaxMode&&bloomActive&&!poolUnavailable&&dist(pool,player)<33){
+  if(!poolPipeline)poolPipeline=initPoolPipeline();
+  if(poolPipeline){
+   const [scene]=bloomTargets;
+   // Keep the copy with the scene so the existing resize and cleanup handle it.
+   let backdrop=scene.waterCopy;
+   if(!backdrop){
+    backdrop=gl.createTexture();
+    if(backdrop){
+     scene.waterCopy=backdrop;
+     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,backdrop);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,scene.w,scene.h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+     gl.activeTexture(gl.TEXTURE0);
+    }
+   }
+   if(backdrop){
+    const {program,uniforms,position}=poolPipeline;
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,backdrop);
+    gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,scene.w,scene.h);
+    if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);
+    gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,fountainBuffer);
+    gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);
+    gl.uniform1i(uniforms.uBackdrop,2);gl.uniform2f(uniforms.uSize,1/scene.w,1/scene.h);
+    gl.uniformMatrix4fv(uniforms.uView,false,m);gl.uniform3fv(uniforms.uEye,eye);
+    gl.uniform3f(uniforms.uCenter,pool.x,pool.y,pool.z);
+    gl.uniform3fv(uniforms.uSkyColor,atm.skyTint);gl.uniform3fv(uniforms.uSun,atm.sun);gl.uniform3fv(uniforms.uTint,atm.tint);
+    gl.uniform1f(uniforms.uTime,speechClock%(Math.PI*20));gl.uniform1f(uniforms.uDay,atm.daylight);
+    gl.uniform1f(uniforms.uRain,weather.rain);gl.uniform1f(uniforms.uDirect,atm.direct);
+    const index=gpuIndexRecords.get(fountainBuffer);
+    if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);gl.drawElements(gl.TRIANGLES,index.n,index.type,0);}
+    else gl.drawArrays(gl.TRIANGLES,0,fountainSurface.length/10);
+    gl.disableVertexAttribArray(position);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+    gl.useProgram(prog);gl.activeTexture(gl.TEXTURE0);
+    return;
+   }
+  }
+ }
+ draw(fountainBuffer,fountainSurface.length);
+}

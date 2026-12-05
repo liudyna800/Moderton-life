@@ -1,0 +1,51 @@
+// Building entrance traffic: approach slots are reserved before a journey starts.
+const gateAudit={entered:0,exited:0,waiting:0,diverted:0,timeouts:0,peakIncoming:0,peakOutgoing:0};
+const gateOwners=new Map();
+function gateTrips(b,dir,n){return npcs.filter(a=>a!==n&&a.path.some(p=>p.kind==='gateEnd'&&p.gate===b&&p.direction===dir));}
+function gateAvailable(n,task){const current=buildingAt(n),target=task.b||null;if(target?.business&&current!==target&&!businessPlan(target,n))return false;if(current===target)return true;if(current&&gateTrips(current,'out',n).length>=2)return false;if(target&&(target.bank||target.mcd)&&n.work.building!==target&&gateTrips(target,'in',n).filter(a=>a.work.building!==target).length>=4)return false;if(target&&(gateTrips(target,'in',n).length>=(target.mcd||target.bank?6:target.civic||target.aurora||target.church?4:2)||n.gateCooldown?.b===target&&n.gateCooldown.left>0))return false;return true;}
+function gateStage(b,slot){if(b.church)return {x:b.x+(slot===0?-1.25:slot===1?1.25:slot===2?-2.6:2.6),z:b.entryZ+b.front*(slot<2?1.75:2.1)};if((b.mcd||b.bank)&&slot>=4)return {x:b.x+(slot===4?-1:1)*4.65,z:b.entryZ+b.front*2.80};if((b.civic||b.mcd||b.bank||b.aurora)&&slot>=2)return {x:b.x+(slot===2?-1:1)*3.05,z:b.entryZ+b.front*2.80};return {x:b.x+(slot===0?-1:1)*1.65,z:b.entryZ+b.front*1.95};}
+function gateClearIn(b){return {x:b.x,z:b.entryZ-b.front*1.85};}
+function gateClearOut(b){return {x:b.x,z:b.entryZ+b.front*1.95};}
+function gateAcquire(n,p){const b=p.gate;if(p.direction==='in'&&!businessEntry(b,n))return false;if(p.direction==='in'&&b.business?.phase==='closed'&&n===b.business.keeper){setBusinessPhase(b,'staff',n);refreshBusinessLighting();}let owner=gateOwners.get(b);if(owner&&(!owner.path.some(q=>q.gate===b&&q.kind==='gateEnd')||owner.liftRide||dist(owner,{x:b.x,z:b.entryZ})>4.5)){gateOwners.delete(b);owner=null;stabilityAudit.gateExpirations++;}if(owner&&owner!==n)return false;
+ if(p.direction==='in'&&gateTrips(b,'out',n).some(a=>a.path[0]?.kind==='gateStart'&&dist(a,a.path[0])<.28))return false;
+ // Never initiate an inward crossing while another person is in the doorway.
+ const doorway={x:b.x,z:b.entryZ};if((trafficReady?npcs.concat(trafficVisitors):npcs).some(a=>a!==n&&!a.liftRide&&a.floor===0&&dist(a,doorway)<.53))return false;
+ gateOwners.set(b,n);n.gateWait=0;n.gateHeld=0;return true;}
+function releaseGates(n){for(const [b,a] of gateOwners)if(a===n)gateOwners.delete(b);n.gateHeld=0;}
+function retreatGate(n,b){releaseGates(n);n.gateCooldown={b,left:18+n.id%13};n.gateWait=0;n.stuck=0;n.gridlock=0;n.arrived=false;n.seated=null;n.lying=null;n.task=null;n.path=[];n.think=2+n.id%5*.3;n.state='Освобождает вход';gateAudit.timeouts++;
+ const here=buildingAt(n);if(here){if(!recoverCitizen(n)){const p=liftPoint(here,n.floor||0),path=indoorRoute(here,n.floor||0,n,p);if(path)n.path=path;}return;}
+ const opts=[];for(const dx of [-3.5,3.5,-5,5])for(const dz of [2.1,2.8]){let p={x:b.x+dx,z:b.entryZ+b.front*dz};if(!onRoad(p.x,p.z)&&!blocked(p.x,p.z,n,true)&&!buildingAt(p)&&freeOfActors(n,p.x,p.z,0,.85))opts.push(p);}opts.sort((a,c)=>dist(n,a)-dist(n,c));for(const p of opts){let r=route(n,p);if(r.length){n.path=r;n.think=1;return;}}}
+// Replace a right-angle waypoint with a short quadratic arc only when its
+// complete sampled path stays on the same floor, clear of walls and crossings.
+function softenCitizenPath(start,path,building,f){
+ if(path.length<2)return path;
+ const result=[];let rounded=0;
+ for(let i=0;i<path.length;i++){
+  const corner=path[i],next=path[i+1],prev=result[result.length-1]||start;
+  if(rounded>=12||!next||corner.kind||next.kind||prev.kind){result.push(corner);continue;}
+  const a=dist(prev,corner),b=dist(corner,next),radius=Math.min(.48,a*.31,b*.31);
+  if(radius<.18){result.push(corner);continue;}
+  const ux=(prev.x-corner.x)/a,uz=(prev.z-corner.z)/a;
+  const vx=(next.x-corner.x)/b,vz=(next.z-corner.z)/b;
+  const angle=ux*vx+uz*vz;
+  if(angle<-.94||angle>.64||building?.floors[f]?.doors.some(d=>dist(d,corner)<1.35)){
+   result.push(corner);continue;
+  }
+  const arc=[0,1/3,2/3,1].map(t=>({x:corner.x+radius*((1-t)**2*ux+t*t*vx),z:corner.z+radius*((1-t)**2*uz+t*t*vz)}));
+  const points=[prev,...arc,next];
+  if(!building&&[corner,...arc].some(p=>onRoad(p.x,p.z))){
+   result.push(corner);continue;
+  }
+  const clear=points.every((p,j)=>!j||crowdSegmentClear(points[j-1],p,building,f));
+  if(clear){result.push(...arc);rounded++;}else result.push(corner);
+ }
+ return result;
+}
+function planCitizen(n,task){const current=buildingAt(n),target=task.b||null;let f=n.floor||0,at={x:n.x,z:n.z},path=[];if(!gateAvailable(n,task))return null;const add=p=>path.push({...p});const walk=(b,f,a,d)=>{let p=indoorRoute(b,f,a,d);if(!p)return false;for(const q of softenCitizenPath(a,p,b,f))add(q);return true;};const lift=(b,to)=>{const p=b.mcd?stairLanding(b,f,false):liftPoint(b,f);if(!walk(b,f,at,p))return false;add({kind:b.mcd?'stairs':'lift',b,to,x:p.x,z:p.z});f=to;at=b.mcd?stairLanding(b,f,true):liftPoint(b,f);return true;};
+ if(current===target&&current){if(f!==task.f&&!lift(current,task.f))return null;if(!walk(current,task.f,at,task.point))return null;return path;}
+ if(current){if(f!==0&&!lift(current,0))return null;const hold=gateClearIn(current);if(!walk(current,0,at,hold))return null;add({...hold,kind:'gateStart',gate:current,direction:'out'});add(innerEntry(current));add(outerEntry(current));at=gateClearOut(current);add({...at,kind:'gateEnd',gate:current,direction:'out'});}
+ if(target){const other=gateTrips(target,'in',n),used=new Set(other.flatMap(a=>a.path.filter(p=>p.kind==='gateEnd'&&p.gate===target&&p.direction==='in').map(p=>p.slot))),slot=Array.from({length:target.mcd||target.bank?6:target.civic||target.aurora||target.church?4:2},(_,i)=>i).find(i=>!used.has(i))??0,hold=gateStage(target,slot);const street=route(at,hold);if(!street.length)return null;for(const p of softenCitizenPath(at,street,null,0))add(p);add({...hold,kind:'gateStart',gate:target,direction:'in'});add(outerEntry(target));add(innerEntry(target));at=gateClearIn(target);add({...at,kind:'gateEnd',gate:target,direction:'in',slot});f=0;if(task.f!==0&&!lift(target,task.f))return null;if(!walk(target,task.f,at,task.point))return null;}
+ else{const street=route(at,task.point);if(!street.length)return null;for(const p of softenCitizenPath(at,street,null,0))add(p);}
+ return path;
+}
+const {dialogueBank,greetings,farewells,replyGreetings,expandedDialogue,everydayDialogue,everydayAliases}=modertonDialogue;

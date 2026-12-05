@@ -1,0 +1,259 @@
+(()=>{'use strict';
+var cityAudio=null,cityLife=null;
+const npcDialogueAI=modertonDialogueAI();
+// Chrome on Windows can pay an extra resolve cost when compositing the game canvas.
+function useDesktopCanvasAntialiasing(mobile,navigator){
+ if(mobile||!/Windows NT/.test(navigator.userAgent))return !mobile;
+ const brands=navigator.userAgentData?.brands;
+ const chrome=brands?.length?brands.some(({brand})=>brand==='Google Chrome'):
+  /Chrome\//.test(navigator.userAgent)&&!/(?:Edg|OPR|Vivaldi|YaBrowser|SamsungBrowser)\//.test(navigator.userAgent);
+ return !chrome;
+}
+const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
+const {VS, FS}=modertonWorldShaders;
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}const fullFragmentPrecision=!realGL||Boolean(gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision);
+let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
+let supportsRainMirror=Boolean(realGL);
+function worldProgram(shadows, water){
+ let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
+ if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
+  bool clippedWaterMirror(vec3 p,vec3 n){return false;}
+  float rainAmount(){return 0.;}
+  vec2 fountainCenter(){return vec2(0.);}
+  bool hasWaterDetail(){return false;}
+  bool drawingWaterMirror(){return false;}
+  vec4 reflectedStreet(vec2 ripple,bool walkway,float grazing){return vec4(0.);}
+ `);
+ if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
+ const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
+ const program=gl.createProgram();
+ gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+ gl.deleteShader(vertex);gl.deleteShader(fragment);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
+  const reason=gl.getProgramInfoLog(program);gl.deleteProgram(program);throw Error(reason);
+ }
+ return program;
+}
+let prog;
+try{prog=worldProgram(supportsSunShadows,supportsRainMirror);}
+catch(e){
+ supportsRainMirror=false;
+ try{prog=worldProgram(supportsSunShadows,false);}
+ catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;prog=worldProgram(false,false);}
+}
+gl.useProgram(prog);const loc={};for(const n of ['aPos','aNormal','aColor','aGlow'])loc[n]=gl.getAttribLocation(prog,n);for(const n of ['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'])loc[n]=gl.getUniformLocation(prog,n);gl.enable(gl.DEPTH_TEST);
+// Sky is rendered as an infinitely distant spherical panorama, never as a world box.
+const skyVS=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,1.,1.);}`;
+const skyFS=`precision highp float;varying vec2 uv;uniform vec3 forward,right,up,sunDir,moonDir;uniform vec2 lens;uniform float daylight,twilight,clockTime,cloudCover,skyQuality;uniform sampler2D cloudTex;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){vec3 d=normalize(forward+right*uv.x*lens.x+up*uv.y*lens.y);float y=max(d.y,0.);float horizon=pow(1.-y,4.);float sd=max(dot(d,sunDir),0.);float warm=twilight*(.42+.58*pow(sd,3.));
+vec3 day=mix(vec3(.13,.38,.73),vec3(.68,.82,.94),horizon);vec3 night=mix(vec3(.020,.030,.090),vec3(.19,.16,.30),pow(horizon,.72));vec3 c=mix(night,day,daylight);c=mix(c,vec3(.98,.41,.20),warm*pow(1.-y,5.)*.80);c+=vec3(.22,.10,.04)*twilight*pow(sd,18.);
+if(skyQuality<.5){
+ float disc=smoothstep(.99970,.99992,sd)*smoothstep(-.035,.015,sunDir.y);
+ float moonDisc=smoothstep(.99973,.99993,dot(d,moonDir))*smoothstep(-.03,.02,moonDir.y);
+ c+=vec3(1.,.84,.58)*disc+vec3(.65,.74,.90)*moonDisc*(1.-daylight);
+ c=mix(c,vec3(.36,.43,.48)*(.20+.80*daylight),cloudCover*.72);
+ gl_FragColor=vec4(clamp(c,0.,1.),1.);return;
+}
+// A spherical star field stays fixed when the camera rotates.
+vec2 st=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5)*vec2(760.,380.);vec2 cell=floor(st),f=fract(st);float r=h(cell);vec2 center=vec2(.22+.56*h(cell+7.),.22+.56*h(cell+19.));float star=(1.-smoothstep(.04,.15,length(f-center)))*step(.982,r);float nightVis=(1.-smoothstep(.01,.35,daylight))*(1.-.8*twilight)*smoothstep(.0,.16,y);c+=vec3(.84,.90,1.)*star*nightVis*(.8+.45*h(cell+27.));
+// Moving cumulus texture: multiple scales, directional illuminated edges.
+vec2 p=d.xz/(max(y,0.)+.26)*.24+vec2(clockTime*.028,clockTime*.009);float n=texture2D(cloudTex,p).r;float detail=texture2D(cloudTex,p*2.71+vec2(.31,.12)).r;float density=n*.78+detail*.22;float cloud=smoothstep(.49,.69,density)*smoothstep(.005,.12,y);float edge=texture2D(cloudTex,p+sunDir.xz*.024).r;float shading=clamp(.54+1.9*(n-edge),.24,1.);vec3 cloudDay=mix(vec3(.56,.65,.76),vec3(1.,.98,.93),shading);vec3 cloudNight=mix(vec3(.085,.095,.17),vec3(.23,.18,.30),shading);vec3 clouds=mix(cloudNight,cloudDay,daylight);clouds=mix(clouds,vec3(.98,.47,.26)*(.65+.35*shading),warm*.67);
+if(skyQuality>1.5){
+ vec2 cirrusUV=d.xz/(y+.32)*.49+vec2(-clockTime*.013,clockTime*.012);
+ float cirrus=texture2D(cloudTex,cirrusUV*vec2(.84,2.85)).r;
+ cirrus*=.66+.34*texture2D(cloudTex,cirrusUV*2.6).r;
+ float veil=smoothstep(.32,.64,cirrus)*smoothstep(.015,.30,y);
+ c=mix(c,mix(vec3(.12,.16,.26),vec3(.95,.89,.82),daylight),veil*(.18+.15*warm));
+ float rim=smoothstep(.42,.70,n-edge+.46)*smoothstep(.05,.57,sd);
+ clouds+=vec3(1.,.60,.31)*rim*(twilight*.53+daylight*.21);
+ c+=vec3(1.,.58,.32)*pow(sd,9.)*warm*.21*(1.-cloudCover*.65);
+}
+if(skyQuality>2.5){
+ float horizonBand=exp(-y*9.)*smoothstep(-.025,.04,d.y);
+ float sunHaze=pow(sd,5.)*(.14+.28*twilight)*(1.-cloudCover*.75);
+ c+=vec3(.93,.52,.26)*horizonBand*sunHaze;
+ clouds+=vec3(.12,.15,.26)*pow(max(dot(d,moonDir),0.),18.)*(1.-daylight)*shading;
+}
+if(skyQuality>3.5&&d.y>-.015){
+ // Integrate cloud opacity from several planes and light each one from the sun side.
+ float t=clockTime*.019;
+ vec3 cloudAccum=vec3(0.);
+ float transmittance=1.;
+ float coverage=mix(.57,.37,cloudCover);
+ for(int layer=0;layer<8;layer++){
+  float hgt=float(layer)/7.;
+  vec2 uvLayer=d.xz/(y+.18)*(.16+.14*hgt)+vec2(t,t*.38)+vec2(0.24,0.37)*hgt;
+  float cell=texture2D(cloudTex,uvLayer).r;
+  float fine=texture2D(cloudTex,uvLayer*2.8+vec2(.21,.07)).r;
+  float density3=cell*.78+fine*.22;
+  float falloff=sin((.12+hgt*.76)*3.14159);
+  float opacity=smoothstep(coverage,coverage+.14,density3)*falloff*.36;
+  float towardSun=texture2D(cloudTex,uvLayer+sunDir.xz*(.047+.018*hgt)).r;
+  float silver=smoothstep(.06,.49,density3-towardSun+.11*sd);
+  vec3 shaded=mix(vec3(.32,.40,.53),vec3(.71,.74,.78),hgt);
+  vec3 brightCloud=mix(vec3(.96,.98,1.),vec3(1.,.70,.49),warm);
+  vec3 layerColor=mix(shaded,brightCloud,clamp(.35+.71*silver,0.,1.));
+  layerColor=mix(vec3(.085,.115,.19)*(1.+.65*silver),layerColor,daylight);
+  cloudAccum+=layerColor*opacity*transmittance;
+  transmittance*=1.-opacity;
+ }
+ float cloudHorizon=smoothstep(.015,.18,y);
+ float opacityTotal=1.-transmittance;
+ clouds=mix(clouds,cloudAccum/max(opacityTotal,.001),.92);
+ cloud=max(cloud*.37,opacityTotal*cloudHorizon);
+ c=mix(c,c*vec3(.84,.99,1.13),daylight*(1.-cloudCover)*smoothstep(.06,.55,y)*.72);
+}
+if(skyQuality>4.5){
+ float backlight=pow(sd,4.)*daylight;
+ clouds=mix(clouds*vec3(.83,.90,1.03),clouds*vec3(1.07,1.04,.99),clamp(shading+backlight*.28,0.,1.));
+ c=mix(c,c*vec3(.87,.98,1.12),daylight*smoothstep(.06,.62,y)*.52);
+}
+float moonDot=dot(d,moonDir);float moon= smoothstep(.99984,.99994,moonDot)*smoothstep(-.035,.04,moonDir.y);float moonHalo=pow(max(moonDot,0.),24.);float crater=.82+.18*texture2D(cloudTex,d.xz*53.).r;c+=vec3(.76,.86,1.)*(moon*crater+pow(max(moonDot,0.),170.)*.10)*nightVis;c+=vec3(.10,.14,.24)*moonHalo*nightVis*.55;
+float sunVisible=smoothstep(-.035,.015,sunDir.y);float sunDisc=smoothstep(.99978,.99994,sd)*sunVisible;float glow=(pow(sd,24.)*.12+pow(sd,250.)*.30)*sunVisible;vec3 sunColor=mix(vec3(1.,.56,.25),vec3(1.,.98,.80),smoothstep(.0,.38,sunDir.y));c+=sunColor*(glow+sunDisc*1.7);c=mix(c,clouds,cloud*.92);c=mix(vec3(.07,.09,.14)*(0.45+.55*daylight)+vec3(.10,.06,.10)*nightVis*.35,c,smoothstep(-.13,.018,d.y));c=mix(c,vec3(.40,.47,.52)*(.18+.82*daylight)*(.83+.25*density),cloudCover*.82);gl_FragColor=vec4(clamp(c,0.,1.),1.);}`;
+let skyProgram=null,skyBuffer=null,cloudTexture=null,skyLoc={};
+function setupSky(){if(!realGL)return;try{skyProgram=gl.createProgram();gl.attachShader(skyProgram,shader(gl.VERTEX_SHADER,skyVS));gl.attachShader(skyProgram,shader(gl.FRAGMENT_SHADER,gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision===0?skyFS.replace('highp','mediump'):skyFS));gl.linkProgram(skyProgram);if(!gl.getProgramParameter(skyProgram,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(skyProgram));skyBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);skyLoc.p=gl.getAttribLocation(skyProgram,'p');for(const k of ['forward','right','up','sunDir','moonDir','lens','daylight','twilight','clockTime','cloudTex','cloudCover','skyQuality'])skyLoc[k]=gl.getUniformLocation(skyProgram,k);
+// Seamless, embedded fractal texture. No network or image loading is required.
+const size=256,bytes=new Uint8Array(size*size);let seed=1729;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};const grids=[4,8,16,32,64,128].map(n=>({n,a:Float32Array.from({length:n*n},rand)}));const weights=[.33,.25,.18,.12,.075,.045];function sample(g,x,y){let a=x*g.n,b=y*g.n,i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j;u=u*u*(3-2*u);v=v*v*(3-2*v);let get=(p,q)=>g.a[((q%g.n+g.n)%g.n)*g.n+((p%g.n+g.n)%g.n)];return (get(i,j)*(1-u)+get(i+1,j)*u)*(1-v)+(get(i,j+1)*(1-u)+get(i+1,j+1)*u)*v;}for(let y=0;y<size;y++)for(let x=0;x<size;x++){let v=0;for(let i=0;i<grids.length;i++)v+=weights[i]*sample(grids[i],x/size,y/size);bytes[y*size+x]=Math.round(Math.max(0,Math.min(1,(v-.5)*1.7+.5))*255);}cloudTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,size,size,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,bytes);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);gl.generateMipmap(gl.TEXTURE_2D);gl.useProgram(prog);}catch(e){console.warn('Sky shader unavailable:',e);skyProgram=null;gl.useProgram(prog);}}
+function atmosphere(t){let angle=(t-360)/1440*2*Math.PI;const sun=norm([Math.cos(angle)*.9,Math.sin(angle),.30]),moon=norm([-sun[0],-sun[1],-.35]);let elevation=sun[1],daylight=clamp((elevation+.15)/.35,0,1);daylight=daylight*daylight*(3-2*daylight);let direct=clamp((elevation+.02)/.32,0,1);direct=direct*direct*(3-2*direct);let twilight=Math.exp(-Math.pow((elevation+.02)/.17,2));let moonGlow=clamp((moon[1]+.12)/.28,0,1)*(1-daylight);let tint=[.78+.22*daylight+.18*twilight,.70+.28*daylight+.08*twilight,.86+.14*daylight];let skyTint=[.16+.57*daylight+.10*moonGlow,.24+.55*daylight+.14*moonGlow,.34+.66*daylight+.28*moonGlow];let fog=[.025+.56*daylight+.10*twilight+.03*moonGlow,.038+.62*daylight+.08*twilight+.05*moonGlow,.090+.72*daylight+.16*twilight+.16*moonGlow];return {sun,moon,daylight,direct,twilight,tint:tint.map(v=>clamp(v,0,1)),skyTint:skyTint.map(v=>clamp(v,0,1)),fog:fog.map(v=>clamp(v,0,1))};}
+function drawSky(a,puddleReflection=false){if(!skyProgram)return;const f=[Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),Math.cos(player.yaw)*Math.cos(player.pitch)],r=norm(cross(f,[0,1,0])),u=cross(r,f),q=Math.tan(Math.PI/5.5);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.depthMask(false);gl.useProgram(skyProgram);gl.bindBuffer(gl.ARRAY_BUFFER,skyBuffer);gl.enableVertexAttribArray(skyLoc.p);gl.vertexAttribPointer(skyLoc.p,2,gl.FLOAT,false,0,0);for(const [k,v] of Object.entries({forward:f,right:r,up:u,sunDir:a.sun,moonDir:a.moon}))gl.uniform3fv(skyLoc[k],puddleReflection&&(k==='forward'||k==='right'||k==='up')?[v[0],-v[1],v[2]]:v);gl.uniform2f(skyLoc.lens,q*cv.width/cv.height,q);gl.uniform1f(skyLoc.cloudCover,weather.cloud);gl.uniform1f(skyLoc.skyQuality,fastMode?0:megaMaxMode?5:megaMode?4:maxMode?3:highMode?2:1);gl.uniform1f(skyLoc.daylight,a.daylight);gl.uniform1f(skyLoc.twilight,a.twilight);gl.uniform1f(skyLoc.clockTime,a.clock/60);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,cloudTexture);gl.uniform1i(skyLoc.cloudTex,0);gl.drawArrays(gl.TRIANGLES,0,3);gl.disableVertexAttribArray(skyLoc.p);gl.depthMask(true);gl.depthFunc(gl.LESS);gl.useProgram(prog);}
+setupSky();
+let seed=923;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296},clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),pick=a=>a[Math.floor(rnd()*a.length)],dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),rgb=h=>[parseInt(h.slice(0,2),16)/255,parseInt(h.slice(2,4),16)/255,parseInt(h.slice(4,6),16)/255];
+const S=[],D=[],colliders=[],places=[],roads=[-90,-45,0,45,90];
+const roadEdge=95,carLimit=92;let trafficReady=false;const trafficParking=[{id:0,x:114,z:51.8,owner:null},{id:1,x:126,z:51.8,owner:null}];const trafficBay=(x,z)=>x>=110&&x<=130&&z>=50&&z<=53.6;
+const eastConnections=[-45,0,45];
+const mainRoadAt=(x,z)=>(Math.abs(x)<=roadEdge&&Math.abs(z)<=roadEdge&&roads.some(r=>Math.abs(x-r)<=5||Math.abs(z-r)<=5))||(x>=roadEdge&&x<=100&&eastConnections.some(r=>Math.abs(z-r)<=5));const col={road:rgb('343e47'),walk:rgb('a2a4a2'),grass:rgb('577a51'),white:rgb('dfdfd1'),yellow:rgb('d6bb6c'),dark:rgb('24323c'),window:rgb('83b4c1'),lit:rgb('ffe5a1')};
+function tri(a,b,c,n,color,g=0,out=S){for(const p of [a,b,c])out.push(...p,...n,...color,g)}function quad(a,b,c,d,n,color,g=0,out=S){tri(a,b,c,n,color,g,out);tri(a,c,d,n,color,g,out)}
+function box(x,y,z,w,h,d,c,g=0,out=S,angle=0){const co=Math.cos(angle),si=Math.sin(angle),v=(a,b,k)=>[x+a*co-k*si,y+b,z+a*si+k*co],n=(a,b,k)=>[a*co-k*si,b,a*si+k*co],a=w/2,b=h/2,k=d/2;const p=[v(-a,-b,-k),v(a,-b,-k),v(a,b,-k),v(-a,b,-k),v(-a,-b,k),v(a,-b,k),v(a,b,k),v(-a,b,k)];for(const [ids,nn] of [[[0,1,2,3],n(0,0,-1)],[[5,4,7,6],n(0,0,1)],[[4,0,3,7],n(-1,0,0)],[[1,5,6,2],n(1,0,0)],[[3,2,6,7],n(0,1,0)],[[4,5,1,0],n(0,-1,0)]])quad(...ids.map(i=>p[i]),nn,c,g,out)}
+// Continuous window frame: only exposed surfaces, with two individually fitted panes.
+// u = horizontal along facade; v = height; depth = outward from the wall centre.
+function emitBuildingWindow(level,axis,side,x,z,y,a,b,lo,hi,wallThickness,t,frameColor,sillColor,glassColor,panoramic=false){
+ const m=(a+b)/2,mullion=.030,embed=.009,depth=wallThickness/2+.039;
+ const mesh=level.mesh,glass=level.glassMesh,start=mesh.length,glassStart=glass.length;
+ const point=(u,v,k)=>axis==='x'?[x+u,y+v,z+side*k]:[x+side*k,y+v,z+u];
+ const normal=(u,v,k)=>axis==='x'?[u,v,side*k]:[side*k,v,u];
+ const face=(p,n,c,out=mesh,g=0)=>quad(...p.map(a=>point(...a)),normal(...n),c,g,out);
+ const aa=a-embed,bb=b+embed,ll=lo-embed,hh=hi+embed,L=lo+t,H=hi-t;
+ const spans=[[a+t,m-mullion],[m+mullion,b-t]];
+ // Outer faces have no seams across the sill, header, or jambs.
+ for(const k of [-depth,depth]){
+  const r=(u0,u1,v0,v1)=>face([[u0,v0,k],[u1,v0,k],[u1,v1,k],[u0,v1,k]],[0,0,Math.sign(k)],frameColor);
+  r(aa,bb,ll,L);r(aa,bb,H,hh);r(aa,a+t,L,H);r(m-mullion,m+mullion,L,H);r(b-t,bb,L,H);
+ }
+ const vertical=(u,v0,v1,n)=>face([[u,v0,-depth],[u,v0,depth],[u,v1,depth],[u,v1,-depth]],[n,0,0],frameColor);
+ const horizontal=(v,u0,u1,n)=>face([[u0,v,-depth],[u1,v,-depth],[u1,v,depth],[u0,v,depth]],[0,n,0],frameColor);
+ // Perimeter is slightly embedded in masonry; no coplanar wall/frame interface.
+ vertical(aa,ll,hh,-1);vertical(bb,ll,hh,1);horizontal(ll,aa,bb,-1);horizontal(hh,aa,bb,1);
+ for(const [A,B] of spans){vertical(A,L,H,1);vertical(B,L,H,-1);horizontal(L,A,B,1);horizontal(H,A,B,-1);
+  // Pane edges extend 2 mm into the solid frame and cannot leave pinholes.
+  const e=.002;face([[A-e,L-e,0],[B+e,L-e,0],[B+e,H+e,0],[A-e,H+e,0]],[0,0,1],glassColor,glass,.2);
+ }
+ // One exterior sill, embedded into the wall and lower frame, with a sloped top.
+ // All surfaces are at distinct coordinates; no decorative strips or floating ends.
+ if(!panoramic){const u0=a-.045,u1=b+.045,k0=wallThickness/2-.012,k1=depth+.075;
+ const bot=lo-.044,v0=lo+.017,v1=lo-.004;
+ face([[u0,bot,k0],[u1,bot,k0],[u1,bot,k1],[u0,bot,k1]],[0,-1,0],sillColor);
+ face([[u0,bot,k1],[u1,bot,k1],[u1,v1,k1],[u0,v1,k1]],[0,0,1],sillColor);
+ face([[u0,bot,k0],[u0,bot,k1],[u0,v1,k1],[u0,v0,k0]],[-1,0,0],sillColor);
+ face([[u1,bot,k1],[u1,bot,k0],[u1,v0,k0],[u1,v1,k1]],[1,0,0],sillColor);
+ face([[u0,v0,k0],[u1,v0,k0],[u1,v1,k1],[u0,v1,k1]],norm([0,k1-k0,v0-v1]),sillColor);
+ // The rear face is buried in the masonry, so it is deliberately omitted.
+ }
+ const center=point(m,(lo+hi)/2,0);
+ level.windows.push({axis,side,x:center[0],y:center[1],z:center[2],width:b-a,lo:y+lo,hi:y+hi,glassStart,glassEnd:glass.length,frameStart:start,frameEnd:mesh.length,frameDepth:depth,wallThickness,frameWidth:t,mullion,spanCount:spans.length});
+}
+
+// Shared finished surface heights, used by scenery, NPCs and camera.
+const roadY=.005,paveY=.22,parkY=paveY,pathY=paveY;
+const publicSeats=[],publicBins=[];let fountainWaterCenter=null;const fountainSurface=[];
+const parks=[],parkSpots=[],parkGeometryAudit={tiles:[],flowers:[],courts:[]};
+const courtLayout={a:-7.1,b:-7.1,w:5.5,d:5.5};
+function onCourt(a,b){return Math.abs(a-courtLayout.a)<courtLayout.w/2&&Math.abs(b-courtLayout.b)<courtLayout.d/2;}
+function parkPath(a,b){const x=Math.abs(a),z=Math.abs(b);return x<=1.3||z<=1.3||(x<=4&&z<=4)||(x<=12&&z<=12&&(x>=10||z>=10));}
+function parkAt(a){return parks.find(p=>Math.abs(a.x-p.x)<=14.5&&Math.abs(a.z-p.z)<=14.5)||null;}
+
+// Extension of the existing 10 m streets, not a road hidden beneath the square.
+const civicRoadRects=[{x:120,z:-45,w:40,d:10},{x:120,z:0,w:40,d:10},{x:135,z:-22.5,w:10,d:35}];
+// Continuous pedestrian connection between the bank apron and the north sidewalk of McDonald’s.
+const bankSouthLink={x:112.5,z:33.5,w:35,d:7};
+const civicPaveRects=[{x:112.5,z:-22.5,w:35,d:35},{x:141.5,z:-22.5,w:3,d:61},{x:117.5,z:-51.5,w:45,d:3},{x:117.5,z:6.5,w:45,d:3},bankSouthLink];
+const civicCrossings=[{axis:'x',x:113,z:-45},{axis:'x',x:113,z:0},{axis:'z',x:135,z:-22}];
+function inSurface(x,z,r){return Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2;}
+function civicRoadAt(x,z){return civicRoadRects.some(r=>inSurface(x,z,r));}
+const bankPave={x:112.5,z:19,w:35,d:22},officePave={x:112.5,z:-66,w:35,d:26},mcdPave={x:112.5,z:67.5,w:35,d:35},mcdNorthWalk={x:112.5,z:38.5,w:35,d:3},auroraPave={x:147.5,z:67.5,w:35,d:35},auroraNorthWalk={x:147.5,z:38.5,w:35,d:3};
+function civicPaveAt(x,z){return civicPaveRects.some(r=>inSurface(x,z,r))||inSurface(x,z,bankPave)||inSurface(x,z,officePave)||inSurface(x,z,mcdPave)||inSurface(x,z,mcdNorthWalk)||inSurface(x,z,auroraPave)||inSurface(x,z,auroraNorthWalk);}
+function cityBounds(x,z){return (Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
+function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z))return roadY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
+function actorGround(a){const b=buildingAt(a);if(b?.mcd&&a.stairActive){const st=b.stair,t=clamp((a.z-st.z0)/(st.z1-st.z0),0,1);return base+.044+floorH*(a===player?t:(t<=0?0:Math.min(st.steps,Math.floor(t*st.steps)+1)/st.steps));}return b?base+(a.floor||0)*floorH+.044:groundHeight(a.x,a.z);}
+const groundAudit=[];
+function support(kind,x,z,g){groundAudit.push({kind,x,z,bottom:g});}
+function bench(x,z,g=groundHeight(x,z)){g=groundHeight(x,z);support("bench",x,z,g);registerPublicSeats(x,z,0,-.035,.4875,"bench",[-.64,.64],-.86);streetSolids.push({x,z,w:1.15,d:.38});const steel=rgb('41494e'),wood=rgb('a37b51');for(const a of [-.83,.83]){box(x+a,g+.21,z,.13,.42,.46,steel);box(x+a,g+.52,z+.24,.09,.75,.09,steel);box(x+a,g+.09,z,.19,.08,.55,steel);}for(let k=0;k<4;k++)box(x,g+.45,z-.235+k*.15,2.3,.075,.125,wood);for(let k=0;k<3;k++)box(x,g+.65+k*.13,z+.29,2.3,.095,.065,wood);box(x,g+.007,z,2.48,.01,.70,rgb('8b908b'));}
+function registerPublicSeats(x,z,rot,v,h,kind,slots,front){const c=Math.cos(rot),s=Math.sin(rot);for(const u of slots){const seat={x:x+u*c-v*s,z:z+u*s+v*c,yaw:kind==='buswait'?-rot:Math.PI-rot,relax:true,hipY:h+.075,public:true,id:publicSeats.length,kind};publicSeats.push({x:x+u*c-front*s,z:z+u*s+front*c,seat});}}
+const treeRecords=[];
+function tree(x,z){const g=groundHeight(x,z);support('tree',x,z,g);streetSolids.push({x,z,w:.24,d:.24});let state=(Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663)^98317)>>>0;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};const H=4.0+rand()*1.25, R=1.25+rand()*.40;const bark=rgb('795d43'),greens=['416c37','557b3e','6e9148','72994f','355e34'].map(rgb);treeRecords.push({x,z,g,H,R});
+ function cylinder(a,b,r0,r1,N=9){let axis=norm(b.map((v,i)=>v-a[i])),u=norm(cross(axis,Math.abs(axis[1])>.94?[1,0,0]:[0,1,0])),v=cross(axis,u);const ring=(p,r,t)=>p.map((q,i)=>q+r*(u[i]*Math.cos(t)+v[i]*Math.sin(t)));for(let j=0;j<N;j++){let t=j*2*Math.PI/N,t2=(j+1)*2*Math.PI/N,nn=norm(u.map((q,i)=>q*Math.cos((t+t2)/2)+v[i]*Math.sin((t+t2)/2)));quad(ring(a,r0,t),ring(a,r0,t2),ring(b,r1,t2),ring(b,r1,t),nn,bark,-1,S);}}
+ function clump(cx,cy,cz,rx,ry,rz,c){const N=10,M=7;let pts=[],norms=[];for(let i=0;i<=M;i++){let lat=-Math.PI/2+i*Math.PI/M;for(let j=0;j<N;j++){let ang=j*2*Math.PI/N,dx=Math.cos(lat)*Math.cos(ang),dy=Math.sin(lat),dz=Math.cos(lat)*Math.sin(ang),q=1+(rand()-.5)*.25;pts.push([cx+dx*rx*q,cy+dy*ry*q,cz+dz*rz*q]);norms.push(norm([dx/rx,dy/ry,dz/rz]));}}let emit=(a,b,d)=>{for(const i of [a,b,d])S.push(...pts[i],...norms[i],...c,-2);};for(let i=0;i<M;i++)for(let j=0;j<N;j++){let k=i*N+j,l=i*N+(j+1)%N;emit(k,l,k+N);emit(l,l+N,k+N);}}
+ const lean=(rand()-.5)*.25;const mid=[x+lean,g+H*.54,z],top=[x+lean*.6,g+H*.88,z+.12];cylinder([x,g,z],mid,.205,.115,12);cylinder(mid,top,.115,.035,10);
+ for(let j=0;j<5;j++){let a=j*2*Math.PI/5+rand()*.45,cx=x+Math.cos(a)*R*.58,cz=z+Math.sin(a)*R*.58,cy=g+H*(.68+rand()*.10);cylinder([x+lean*.6,g+H*.45,z],[cx,cy,cz],.075,.025,7);clump(cx,cy,cz,R*.72,H*.20,R*.70,greens[j]);}
+ clump(x+lean,g+H*.91,z,R*.76,H*.19,R*.75,greens[2]);
+ // Separate little leaf clusters break the spherical silhouette.
+ for(let j=0;j<105;j++){let a=rand()*Math.PI*2,h=rand()*2-1,rr=Math.sqrt(1-h*h),dx=Math.cos(a)*rr,dz=Math.sin(a)*rr;let cx=x+dx*R*(.77+rand()*.29),cy=g+H*.77+h*H*.22,cz=z+dz*R*(.77+rand()*.29);let n=norm([dx,.35+h,dz]),u=norm(cross(n,[0,1,0])),v=cross(n,u),sz=.10+rand()*.13,c=greens[Math.floor(rand()*greens.length)];let p=(a,b)=>[cx+u[0]*a+v[0]*b,cy+u[1]*a+v[1]*b,cz+u[2]*a+v[2]*b];quad(p(-sz,0),p(0,-sz*.58),p(sz,0),p(0,sz*.58),n,c,-2,S);}}
+const shadeMesh=[];function treeShadows(a){shadeMesh.length=0;for(const t of treeRecords){if(dist(t,player)>(highMode?62:38))continue;const len=a.direct>.05?Math.min(t.H*(maxMode?.68:highMode?.54:.35)/Math.max(highMode?.28:.4,a.sun[1]),maxMode?11:highMode?8:3):0,dx=-a.sun[0]*len,dz=-a.sun[2]*len;let cx=t.x+dx*(highMode?.74:.52),cz=t.z+dz*(highMode?.74:.52),rx=t.R*.84+Math.abs(dx)*.28,rz=t.R*.84+Math.abs(dz)*.28;const p=(ang,k)=>{let x=cx+Math.cos(ang)*rx*k,z=cz+Math.sin(ang)*rz*k;return [x,groundHeight(x,z)+.003,z];};const center=[cx,groundHeight(cx,cz)+.003,cz],normal=[0,1,0];const steps=maxMode?36:highMode?28:16;for(let i=0;i<steps;i++){let a=i*2*Math.PI/steps,b=(i+1)*2*Math.PI/steps;for(const [pt,alpha] of [[center,.8],[p(a,.60),.5],[p(b,.60),.5],[p(a,.60),.5],[p(a,1),0],[p(b,1),0],[p(a,.60),.5],[p(b,1),0],[p(b,.60),.5]])shadeMesh.push(...pt,...normal,alpha,0,0,-3);}}}
+// Each street lamp is placed on a real pavement and points toward its own carriageway.
+const lampRecords=[],streetLampLens=3.65;
+function lamp(x,z,dx,dz,road,axis){
+ const g=groundHeight(x,z),angle=Math.atan2(dz,dx),reach=1.88;
+ const hx=x+dx*reach,hz=z+dz*reach;
+ support('lamp',x,z,g);streetSolids.push({x,z,w:.22,d:.22});
+ const steel=rgb('53616a'), trim=rgb('36434b'), zinc=rgb('89969d'), baseSteel=rgb('737d83'), lens=rgb('e3e9e7');
+ // All geometry uses this local coordinate frame: u points toward the carriageway.
+ const point=(u,y,v=0)=>[x+dx*u-dz*v,g+y,z+dz*u+dx*v];
+ // Smooth, capped, tapered round sections, with an independently oriented axis.
+ function tube(a,b,r0,r1,color,N=12){
+  const axis=norm(b.map((v,i)=>v-a[i])),u=norm(cross(axis,Math.abs(axis[1])>.95?[1,0,0]:[0,1,0])),v=cross(axis,u),slope=(r0-r1)/Math.hypot(...b.map((q,i)=>q-a[i]));
+  const rad=t=>u.map((q,i)=>q*Math.cos(t)+v[i]*Math.sin(t));
+  const ring=(p,r,t)=>p.map((q,i)=>q+r*rad(t)[i]);
+  const emit=(p,n)=>S.push(...p,...n,...color,2.2);
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,t2=(i+1)*2*Math.PI/N,p=ring(a,r0,t),q=ring(a,r0,t2),r=ring(b,r1,t2),w=ring(b,r1,t),n0=norm(rad(t).map((q,k)=>q+axis[k]*slope)),n1=norm(rad(t2).map((q,k)=>q+axis[k]*slope));emit(p,n0);emit(q,n1);emit(r,n1);emit(p,n0);emit(r,n1);emit(w,n0);tri(a,q,p,axis.map(q=>-q),color,2.2,S);tri(b,w,r,axis,color,2.2,S);}
+ }
+ // Elliptical die-cast housing: several bevel rings, not a rectangular block.
+ function housing(rings,color,glow=2.2,N=20){
+  const p=(r,t)=>point(reach+r[3]+r[1]*Math.cos(t),r[0],r[2]*Math.sin(t));
+  for(let k=0;k<rings.length-1;k++){let a=rings[k],b=rings[k+1];for(let i=0;i<N;i++){let t=2*Math.PI*i/N,t2=2*Math.PI*(i+1)/N;let p0=p(a,t),p1=p(a,t2),p2=p(b,t2),p3=p(b,t);let nn=norm(cross(p1.map((v,j)=>v-p0[j]),p3.map((v,j)=>v-p0[j])));let rad=[dx*Math.cos((t+t2)/2)-dz*Math.sin((t+t2)/2),0,dz*Math.cos((t+t2)/2)+dx*Math.sin((t+t2)/2)];if(dot(nn,rad)<0)nn=nn.map(v=>-v);quad(p0,p1,p2,p3,nn,color,glow,S);}}
+  for(let j of [0,rings.length-1]){let r=rings[j],n=[0,j===0?-1:1,0];for(let i=0;i<N;i++)tri(point(reach+r[3],r[0]),p(r,2*Math.PI*i/N),p(r,2*Math.PI*(i+1)/N),n,color,glow,S);}
+ }
+ // Flush plinth, anchor plate, four nuts and tapered shaft with service cover.
+ tube(point(0,0),point(0,.065),.22,.22,baseSteel,16);
+ tube(point(0,.065),point(0,.12),.17,.15,trim,16);
+ for(let i=0;i<4;i++){let a=Math.PI/4+i*Math.PI/2,u=.165*Math.cos(a),v=.165*Math.sin(a);tube(point(u,.065,v),point(u,.105,v),.023,.023,zinc,6);}
+ tube(point(0,.10),point(0,.50),.125,.109,steel,16);
+ tube(point(0,.50),point(0,4.05),.109,.060,steel,16);
+ box(x-dx*.105,g+.65,z-dz*.105,.024,.34,.115,trim,2.2,S,angle);
+ // Swept gooseneck arm: a quarter-circle flowing into a horizontal tube.
+ const R=.63,curve=[];for(let i=0;i<=8;i++){let t=i*Math.PI/16;curve.push(point(R*(1-Math.cos(t)),4.05+R*Math.sin(t)));}
+ for(let i=0;i<curve.length-1;i++)tube(curve[i],curve[i+1],.062,.062,steel,12);
+ tube(curve[curve.length-1],point(reach-.26,4.68),.062,.052,steel,12);
+ tube(point(reach-.40,4.68),point(reach-.22,4.68),.071,.071,trim,12);
+ housing([[4.595,.335,.135,-.025],[4.625,.41,.185,0],[4.73,.43,.20,0],[4.80,.35,.15,-.018],[4.82,.27,.10,-.025]],steel);
+ housing([[4.585,.322,.135,.025],[4.604,.345,.149,.025],[4.625,.345,.149,.025]],trim);
+ housing([[4.570,.28,.105,.035],[4.583,.30,.119,.035],[4.596,.30,.119,.035]],lens,streetLampLens,20);
+ // Rear cooling ribs, individual service panel and visible LED modules.
+ for(let i=0;i<5;i++){const at=point(reach-.20+i*.087,4.795,0);box(...at,.032,.026,.21,trim,2.2,S,angle);}
+ for(const v of [-.078,.078]){const at=point(reach+.03,4.563,v);box(...at,.39,.012,.045,lens,streetLampLens,S,angle);}
+ lampRecords.push({x,z,g,dx,dz,road,axis,headX:hx,headZ:hz,headY:g+4.57,reach,model:'LED-curve'});
+}
+function streetLamps(){
+ for(let i=0;i<roads.length;i++)for(const side of [-1,1]){
+  // At the city boundary only the built-up side has a sidewalk.
+  if((i===0&&side===-1)||(i===roads.length-1&&side===1))continue;
+  const r=roads[i];
+  for(let j=0;j<roads.length-1;j++)for(const t of [11.5,33.5]){
+   const along=roads[j]+t,offset=side*6.2;
+   lamp(r+offset,along,-side,0,r,'z');
+   lamp(along,r+offset,0,-side,r,'x');
+  }
+ }
+}
+
+const facadeMaterial=.125;
+const buildings=[],roomObjects=[],doors=[],streetSolids=[],visited=new Set(),floorH=3.05,base=.22;

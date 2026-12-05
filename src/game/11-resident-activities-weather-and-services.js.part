@@ -1,0 +1,276 @@
+Object.assign(extraActivities,{cleanroom:['Убирает комнату','Идёт убирать комнату',13,0,-.06,.03,.08],laundry:['Разбирает и складывает одежду','Идёт разбирать одежду',15,0,-.04,.02,.08],mealprep:['Готовит продукты к обеду','Идёт готовить обед',12,0,-.04,.02,0],checklist:['Проверяет список покупок','Идёт проверить список покупок',7,0,.04,.04,0],journal:['Записывает планы на день','Идёт записывать планы',10,0,.04,.11,0],stretch:['Разминается дома','Идёт сделать разминку',12,-.05,-.07,.12,0],quiet:['Отдыхает в тишине','Идёт отдохнуть',15,0,.45,.05,0],walklong:['Прогуливается по парку','Идёт прогуляться',12,0,.10,.35,0],observe:['Наблюдает за городом','Идёт подышать воздухом',14,0,.14,.24,0],research:['Изучает книги по профессии','Идёт искать книги',23,0,-.03,.14,0],workbreak:['Отдыхает во время перерыва','Идёт на перерыв',12,0,.60,.10,0],unpack:['Разбирает покупки дома','Несёт покупки домой',10,0,-.02,.06,0],selectgoods:['Выбирает продукты на полке','Идёт выбирать продукты',7,0,-.01,.02,0],buswait:['Сидит на остановке','Идёт посидеть на остановке',16,0,.28,.14,0],trash:['Выбрасывает мусор','Идёт к урне',6,0,.03,.02,0],spit:['Смотрит под ноги','Остановился у тротуара',4,0,-.03,0,0]});
+Object.assign(homeRooms,{cleanroom:/Гостиная|Спальня/,laundry:/Спальня|Гардероб/,mealprep:/Кухня/,checklist:/Кухня|Гостиная/,journal:/Гостиная|Спальня/,stretch:/Гостиная|Спальня/,quiet:/Гостиная|Спальня/,unpack:/Кухня/});Object.assign(homePatterns,{cleanroom:/^Комод$|^Диван$/,laundry:/^Шкаф$|^Комод$/,mealprep:/^Кухонная плита$|^Кухонная мойка$/,checklist:/^Стол$|^Диван$/,journal:/^Стул$|^Диван$/,stretch:/^Диван$|^Стул$/,quiet:/^Диван$|^Кресло$|^Стул$/,unpack:/^Холодильник$|^Кухонная плита$|^Кухонная мойка$/});
+const homeState={sleep:'Идёт спать',eat:'Идёт на кухню',wash:'Идёт умываться',rest:'Идёт отдыхать',tidy:'Идёт заниматься домом',dress:'Идёт переодеваться'};
+function homeTask(n,mode){const h=n.household;return {id:'home:'+mode,b:h.b,f:h.f,point:homeCandidates(h,mode,n.homeSlot)[0]||apartmentTarget(h,mode),place:n.home,mode,state:homeState[mode]||extraActivities[mode]?.[1]||'Идёт по делам',duration:extraActivities[mode]?extraActivities[mode][2]+n.id%7:mode==='sleep'?Infinity:mode==='rest'?12+n.id%13:mode==='eat'?10+n.id%9:mode==='wash'?7+n.id%7:8+n.id%8};}
+function parkTask(n,t){const p=places.filter(p=>p.type==='park').sort((a,b)=>dist(n,a)-dist(n,b))[0],nodes=p.park?.walkNodes||[];return {id:'park',b:null,f:0,point:nodes[(n.id+(n.homeCycle||0)*3+Math.floor(t/45))%nodes.length]||p,place:p,mode:'park',state:'Идёт в парк',duration:20+n.id%19};}
+function purchaseProduct(b,id,buyer=null){const g=groceryCatalog.find(g=>g.id===id);if(!b?.kiosk||!publicHours(b)||!g||!Number.isFinite(b.stock[id])||b.stock[id]<1){fixAudit.invalidPurchases++;return false;}const balance=buyer?buyer.wallet:cash;if(!Number.isFinite(balance)||balance<g.price){fixAudit.invalidPurchases++;return false;}const bag=buyer?(buyer.groceries||(buyer.groceries={})):inventory;if((bag[id]||0)>=999)return false;if(buyer)buyer.wallet-=g.price;else cash-=g.price;b.stock[id]--;b.revenue+=g.price;bag[id]=(bag[id]||0)+1;groceryAudit.purchases++;if(buyer){groceryAudit.npcPurchases++;cityAudio?.event("scanner",buyer,"people",.65,9);}else{cityLife?.money(-g.price,g.name);save();cityAudio?.event("register",null,"ui",.85);}return true;}
+let restockTick=-1;function restockGroceries(){const tick=Math.floor(lifeNow()/120);if(tick===restockTick)return;restockTick=tick;for(const b of buildings.filter(b=>b.kiosk)){if(b.stockDay!==day){b.stockDay=day;for(const g of groceryCatalog)b.stock[g.id]=72;}else if(b.lastDelivery!==undefined){for(const g of groceryCatalog)b.stock[g.id]=Math.min(72,b.stock[g.id]+12);}b.lastDelivery=tick;}}
+function groceryCount(n){return groceryCatalog.reduce((s,g)=>s+Math.max(0,Math.floor(n.groceries?.[g.id]||0)),0);}
+function makeShoppingList(n,b){let budget=n.wallet,items=[],stock={...b.stock};const desired=['bread','milk','apple','veg','cheese','water','rice','tea'];const count=2+(n.id%3);for(let i=0;i<count;i++){const available=groceryCatalog.filter(g=>stock[g.id]>0&&budget>=g.price&&!items.includes(g.id));available.sort((a,b)=>((n.groceries?.[a.id]||0)*20-a.food*.18+a.price*n.life.p.thrift*.012)-((n.groceries?.[b.id]||0)*20-b.food*.18+b.price*n.life.p.thrift*.012)||desired.indexOf(a.id)-desired.indexOf(b.id));if(!available.length)break;const g=available[(n.id+i)%Math.min(3,available.length)];items.push(g.id);stock[g.id]--;budget-=g.price;}return items;}
+function npcBuy(n,b){if(buildingAt(n)!==b||n.floor!==0||dist(n,b.checkout)>.30)return false;let got=[];const list=n.life.shoppingList.length?n.life.shoppingList:makeShoppingList(n,b);for(const id of list)if(purchaseProduct(b,id,n))got.push(groceryCatalog.find(g=>g.id===id).name);if(!got.length)return false;n.lastPurchase=got.join(', ');n.life.shoppingList=[];n.life.shopPhase=null;n.life.shopId=null;n.life.returnHome=true;n.life.nextShop=lifeNow()+100+n.id%90;lifeAudit.checkout++;recordLife(n,'Купил продукты: '+n.lastPurchase);speak(n,'Покупки готовы: '+got.join(', ')+'.',4.8);return true;}
+const weatherKinds=[
+ {name:'Ясно',wind:.20,cloud:.06,rain:0,icon:'☀'},
+ {name:'Ветрено',wind:1,cloud:.30,rain:0,icon:'≋'},
+ {name:'Пасмурно',wind:.48,cloud:.74,rain:0,icon:'☁'},
+ {name:'Дождь',wind:.70,cloud:.95,rain:1,icon:'☂'}
+];
+const weatherCycle=[0,1,2,3,2,0,1,0,0,2,3,1,0,0,1,2,0];
+function weatherAt(d,t){
+ const hour=(d-1)*24+Math.floor(t/60);
+ const at=k=>weatherKinds[weatherCycle[((k%weatherCycle.length)+weatherCycle.length)%weatherCycle.length]];
+ const prev=at(hour-1),now=at(hour),next=at(hour+1),fraction=(t%60)/60;
+ const blend=clamp((fraction-0.875)*8,0,1),mix=k=>now[k]+(next[k]-now[k])*blend;
+ return {...now,cloud:mix('cloud'),wind:mix('wind'),rain:mix('rain'),wet:Math.max(mix('rain'),prev.rain*Math.max(0,1-fraction*1.65))};
+}
+let weather=weatherAt(1,480);
+function underCanopy(x,z){
+ return stopClocks.some(q=>{const dx=x-q.x,dz=z-q.z,c=Math.cos(q.rot),s=Math.sin(q.rot);
+  return Math.abs(dx*c+dz*s)<1.38&&Math.abs(-dx*s+dz*c)<.72;});
+}
+function commuteLead(n){
+ if(n.task?.mode==='work')return 90;
+ const metres=dist(n,n.work.building)*1.3;
+ return clamp(12+metres*.65/Math.max(.65,n.speed)+3*(n.floor+n.workFloor),16,90);
+}
+function weatherBreak(n){
+ if(weather.rain<.35||n.shoppingIntent||n.life.returnHome||buildingAt(n)||onRoad(n.x,n.z)||n.energy<26||n.food<37||n.hygiene<30||speechClock<(n.nextRainBreak||0))return null;
+ n.nextRainBreak=speechClock+20+n.id%13;
+ const seats=streetActivitySpots.bus.filter(p=>dist(n,p)<28&&stationFree(n,{b:null,f:0},p)).sort((a,b)=>dist(n,a)-dist(n,b));
+ if(!seats.length)return null;
+ return {id:'weather:shelter',mode:'buswait',b:null,f:0,point:seats[0],alternatives:seats.slice(1),place:null,state:'Спешит под навес',duration:18+n.id%12,shelter:true};
+}
+function shopCost(n,p){
+ const b=p.building;
+ const queue=npcs.reduce((count,other)=>count+Number(other!==n&&other.task?.b===b&&['shop','selectgoods'].includes(other.task.mode)),0);
+ return dist(n,p)+queue*7+(gateAvailable(n,{b})?0:14);
+}
+// Only optional activities can be postponed. Paid orders, shopping baskets and
+// journeys through a doorway have their own completion and reservation rules.
+const leisureNames={
+ read:'чтение',study:'занятие в библиотеке',exercise:'тренировку',bench:'отдых на скамейке',
+ walklong:'прогулку',observe:'наблюдение за городом',readhome:'чтение дома',stretch:'разминку',
+ journal:'запись в дневнике',tv:'просмотр телевизора',garden:'прогулку',phone:'перерыв с телефоном'
+};
+const talkSubjects=['самочувствие','планы','работу','городские новости','любимые занятия','дела в городе','перекус','городские службы'];
+let nextHello=0,nextAttention=0;
+const inGreetingRange=new Set();
+function restoreNeighborhood(v){
+ smartRestore(v);acquaintance.clear();inGreetingRange.clear();nextHello=nextAttention=0;
+ if(Array.isArray(v?.neighbors))for(const pair of v.neighbors.slice(0,1500)){
+  if(!Array.isArray(pair)||pair.length!==3)continue;
+  const [a,b,count]=pair;
+  if(Number.isInteger(a)&&Number.isInteger(b)&&a>=0&&a<b&&b<npcs.length&&Number.isSafeInteger(count)&&count>0)
+   acquaintance.set(a+':'+b,Math.min(99,count));
+ }
+ for(const n of npcs){
+  const data=v?.citizens?.[n.id],met=data?.encounter,plan=data?.postponed;
+  n.encounter=met&&Number.isInteger(met.topic)&&talkSubjects[met.topic]&&Number.isFinite(met.at)&&met.at>=0&&met.at<=lifeNow()?{topic:met.topic,at:met.at}:null;
+  n.postponed=plan&&Object.hasOwn(leisureNames,plan.mode)&&Number.isFinite(plan.until)&&plan.until>lifeNow()&&plan.until<=lifeNow()+680?{mode:plan.mode,until:plan.until}:null;
+  n.reviewAfter=speechClock+(n.id%13)*.17;n.waveUntil=0;n.nextBenchVisit=0;if(n.pose)n.pose.gaze=0;
+ }
+}
+function rememberedPairs(){
+ return [...acquaintance].slice(-1500).map(([key,count])=>[...key.split(':').map(Number),count]);
+}
+function workDue(n){
+ return minutes>=n.shiftStart-commuteLead(n)&&minutes<n.shiftEnd&&businessPlan(n.work.building,n);
+}
+function reconsiderLeisure(n){
+ if(speechClock<n.reviewAfter)return;
+ n.reviewAfter=speechClock+2.6+(n.id%6)*.22;
+ const mode=n.task?.mode;
+ if(!Object.hasOwn(leisureNames,mode)||n.task.duration<=n.activity||activeTalk?.n===n||n.stairWalk||n.liftRide||n.streetGesture)return;
+ let reason='';
+ if(n.energy<18)reason='Сил почти не осталось, пора домой.';
+ else if(n.food<26&&groceryCount(n)>0)reason='Сначала надо поесть.';
+ else if(workDue(n))reason='Если выйду сейчас, успею на смену.';
+ if(!reason||onRoad(n.x,n.z)||n.path[0]?.kind||[...gateOwners.values()].includes(n))return;
+ n.postponed={mode,until:lifeNow()+660};
+ recordLife(n,'Пришлось отложить '+leisureNames[mode]+'. '+reason);
+ if(n.conversation)endConversation(n.conversation);
+ if(n.seated)n.standWait=.72;
+ releaseGates(n);n.path=[];n.task=null;n.seated=n.lying=null;n.arrived=false;n.activity=0;n.gridlock=n.stuck=0;n.think=0;
+ n.state=reason;
+}
+function resumeLeisure(n,t){
+ const plan=n.postponed;
+ if(!plan)return null;
+ if(plan.until<lifeNow()){n.postponed=null;return null;}
+ if(n.energy<42||n.food<45||n.hygiene<35||n.shoppingIntent||n.life.returnHome||n.life.failed[plan.mode]>speechClock)return null;
+ const task=leisureTask(n,plan.mode,t);
+ return task&&task.mode===plan.mode&&gateAvailable(n,task)?{...task,resuming:true}:null;
+}
+function sharedBench(n){
+ if(n.floor||n.energy<33||n.food<40||n.shoppingIntent||n.life.returnHome||n.social>76&&n.life.p.social<16||speechClock<(n.nextBenchVisit||0))return null;
+ n.nextBenchVisit=speechClock+14+n.id%9;
+ if(buildingAt(n)||onRoad(n.x,n.z))return null;
+ const friends=nearbyActors(n.x,n.z,0,14).filter(m=>m!==n&&m.seated?.public&&m.task&&m.activity+3<m.task.duration&&dist(n,m)<14&&
+  (n.household===m.household||acquaintance.has(pairKey(n,m)))).sort((a,b)=>familiarDistance(n,a)-familiarDistance(n,b));
+ for(const m of friends){
+  const mode=m.seated.kind;
+  if(mode==='bench'&&weather.wet>.3||n.life.failed[mode]>speechClock)continue;
+  const pts=mode==='buswait'?streetActivitySpots.bus:streetActivitySpots.bench;
+  const point=pts.find(p=>p.seat!==m.seated&&dist(p.seat,m.seated)<1.5&&p.seat.yaw===m.seated.yaw&&stationFree(n,{b:null,f:0},p));
+  if(point)return {id:'visit:'+mode,mode,b:null,f:0,point,place:null,host:m.id,state:'Идёт к свободному месту. Рядом — '+m.name,duration:16+n.id%8};
+ }
+ return null;
+}
+function greetingFor(n){
+ if(n.encounter){
+  if(n.encounter.topic===6&&n.life.memory.some(m=>m.text.startsWith('Вы поделились перекусом')))return 'Привет! Спасибо за угощение в прошлый раз.';
+  const then=Math.floor(n.encounter.at/1440),topic=talkSubjects[n.encounter.topic];
+  if(then<day)return (day-then===1?'Вчера':'В прошлый раз')+' мы говорили про '+topic+'. Как дела?';
+  return 'Снова привет! Помню наш разговор про '+topic+'.';
+ }
+ return relationships[n.name]?'Привет, давно знакомы!':'Привет! Я '+n.name+'.';
+}
+function noticePlayer(){
+ if(speechClock<nextAttention)return;
+ nextAttention=speechClock+.55;
+ for(const n of inGreetingRange)if(n.floor!==player.floor||dist(n,player)>8||buildingAt(n)!==buildingAt(player))inGreetingRange.delete(n);
+ if(activeTalk||speechClock<nextHello||onRoad(player.x,player.z))return;
+ const nearby=nearbyActors(player.x,player.z,player.floor||0,4.7);
+ // Prefer someone the player knows. Strangers with a sociable disposition can also introduce themselves.
+ const eligible=nearby.filter(n=>!inGreetingRange.has(n)&&dist(n,player)<4.7&&(n.encounter||relationships[n.name]||n.life.p.social>=20)&&
+  !(n.speech?.until>speechClock)&&!['work','sleep'].includes(n.task?.mode)&&canTalk(n)&&speechClear(n,player));
+ eligible.sort((a,b)=>Number(Boolean(b.encounter))-Number(Boolean(a.encounter))||dist(a,player)-dist(b,player));
+ const n=eligible[0];if(!n)return;
+ speak(n,greetingFor(n),3.8);n.waveUntil=speechClock+1.65;n.greetCooldown=12;
+ inGreetingRange.add(n);nextHello=speechClock+(n.encounter?10:32);
+}
+function gazeAt(n,p,dt){
+ let target=activeTalk?.n===n||n.waveUntil>speechClock?player:null;
+ if(!target&&n.conversation)target=n.conversation.a===n?n.conversation.b:n.conversation.a;
+ let angle=0;
+ if(target)angle=Math.atan2(target.x-n.x,target.z-n.z)-p.heading;
+ else if(n.trafficWait>0)angle=.80*Math.sin(speechClock*2.8+n.id);
+ angle=p.lying?0:clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.78,.78);
+ p.gaze=(p.gaze||0)+(angle-(p.gaze||0))*(1-Math.exp(-dt*6));
+}
+function taskExplanation(n){
+ const task=n.task;
+ if(n.stairActive)return n.stairWalk?.to===1?'Поднимаюсь по лестнице.':'Спускаюсь по лестнице.';
+ if(n.liftRide)return 'Еду в лифте на '+(n.liftRide.to+1)+' этаж.';
+ if(!task)return n.postponed?'Пришлось отложить '+leisureNames[n.postponed.mode]+'. Сейчас выберу, куда идти.':'Пока решаю, за что взяться.';
+ if(task.mode==='work')return n.arrived?'Я на смене до '+fmtNpcTime(n.shiftEnd)+'.':'Иду на работу в «'+n.work.name+'». Смена с '+fmtNpcTime(n.shiftStart)+', а до входа ещё '+Math.round(dist(n,n.work.building))+' м.';
+ if(task.resuming)return 'Снова есть время на '+leisureNames[task.mode]+'.';
+ const host=npcs[task.host];if(host?.seated?.public&&dist(host.seated,task.point.seat||task.point)<1.5)return 'Здесь '+host.name+'. '+(n.arrived?'Сидим рядом.':'Рядом есть свободное место.');
+ if(task.shelter)return n.arrived?'Под навесом сухо. Подожду, пока дождь ослабеет.':'Хочу переждать дождь под крышей остановки.';
+ if(n.life.returnHome&&task.mode==='unpack')return 'Несу продукты домой. Надо разобрать покупки.';
+ if(task.mode==='shop'||task.mode==='selectgoods')return n.arrived?'Сверяюсь со списком покупок.':'Иду за продуктами в «'+task.b.name+'».';
+ if(task.mode==='eat'&&n.food<35)return 'Пора поесть. Дома ещё есть продукты.';
+ if(task.mode==='sleep'&&n.energy<28)return 'Очень хочется спать. Дома отдохну.';
+ if(task.place&&!n.arrived)return task.state+' · '+task.place.name+'.';
+ return (n.state||task.state)+'.';
+}
+
+function familiarDistance(n,m){return dist(n,m)-.76*Math.min(2,acquaintance.get(pairKey(n,m))||0);}
+function cityArms(n,p,side,shoulder,elbow,wrist,kind){
+ const t=speechClock+n.id*.37,w=Math.sin(t*3),base=shoulder[1],right=side===1;
+ const pose=(ex,ey,ez,wx,wy,wz)=>{
+  elbow.splice(0,3,side*ex,base+ey,ez);wrist.splice(0,3,side*wx,base+wy,wz);
+ };
+ if(kind==='read'){const turn=Math.pow(Math.max(0,Math.sin(t*1.4)),6);pose(.23,-.22,.11,.105-(right?.11*turn:0),-.17+(right?.04*turn:0),.30);}
+ if(kind==='phone'){pose(.22,-.21,.12,right?.065:.105,-.145+(right?.023*w:0),right?.29:.26);}
+ if(kind==='drink'&&right){const sip=(Math.sin(t*1.5)+1)/2;pose(.24,-.16+.09*sip,.13,.075,-.20+.39*sip,.24-.12*sip);}
+ if(kind==='stretch'){const lift=(Math.sin(t*1.7)+1)/2;pose(.38+.07*(1-lift),-.10+.27*lift,.03,.53-.16*lift,-.27+.66*lift,.06);}
+ if(kind==='wave'&&right){const a=clamp((1.65-(n.waveUntil-speechClock))/.24,0,1)*clamp((n.waveUntil-speechClock)/.24,0,1);pose(.22+.1*a,-.26+.28*a,.06,.23+a*(.14+.08*Math.sin(t*12)),-.50+.78*a,.07+.05*a);}
+ if(kind==='chat'){
+  const line=n.speech,age=Math.max(0,speechClock-(line?.since??speechClock));
+  const beat=clamp(age/.24,0,1)*clamp(((line?.until??speechClock)-speechClock)/.28,0,1);
+  const emphasis=beat*(.42+.58*Math.pow(Math.max(0,Math.sin(age*4.7+side*.8)),2));
+  const main=(n.id%2===0)===right?1:.48;
+  const a=emphasis*main;
+  const e=[side*(.233+.066*a),base-.274+.080*a,.041+.105*a];
+  const w=[side*(.217+.118*a),base-.492+.258*a,.071+.215*a];
+  for(let k=0;k<3;k++){
+   elbow[k]+=(e[k]-elbow[k])*beat;wrist[k]+=(w[k]-wrist[k])*beat;
+  }
+ }
+ if(kind==='carry'&&right){pose(.235,-.26,.025,.25,-.5,.04+.04*Math.sin(p.phase)*p.walk);}
+ if(kind==='organ'){const t0=speechClock*8+side*1.3;pose(.22,-.21,.22,.14+.055*Math.sin(t0*.27),-.19+.014*Math.sin(t0),.46+.04*Math.sin(t0*.53));}
+ if(kind==='type'){const key=Math.sin(t*8+side*2);pose(.24,-.28,.12,.13,-.31+.027*key,.39+.024*Math.sin(t*4+side));}
+}
+function cityPoseKind(n,p){
+ if(p.lying||n.streetGesture)return '';
+ if(activeTalk?.n===n)return n.speech?.until>speechClock?'chat':'';
+ if((n.life.returnHome||n.mcdPending?.collected||n.car&&n.collected&&!n.ate)&&n.path.length)return 'carry';
+ if(n.waveUntil>speechClock)return 'wave';
+ if(n.conversation&&n.speech?.until>speechClock&&!n.path.length)return 'chat';
+ if(!n.arrived||n.path.length)return '';
+ const mode=n.task?.mode;
+ if(mode==='churchOrgan'&&churchPeriod(minutes)==='concert')return 'organ';
+ if(['read','readhome','research'].includes(mode))return 'read';
+ if(mode==='phone'||mode==='buswait'&&n.id%2===0)return 'phone';
+ if(mode==='mcdMeal')return 'drink';
+ if(n.task?.serviceKind&&!n.task.queue&&['bankVisit','civicVisit','mcdOrder'].includes(mode))return 'chat';
+ if(['tea','coffee'].includes(mode)&&n.task.mealPaid)return 'drink';
+ if(mode==='stretch'||mode==='exercise')return 'stretch';
+ if(mode==='work'&&n.seated&&!n.seated.relax)return 'type';
+ return '';
+}
+const streetProps=[];
+function handProp(n,p,side,wrist,kind){
+ if(dist(player,n)>15)return;
+ const right=side===1;
+ if(!(kind==='read'&&!right||kind==='phone'&&!right||kind==='drink'&&right||kind==='carry'&&right))return;
+ const a=p.heading,c=Math.cos(a),s=Math.sin(a),w=n.appearance.build,h=n.appearance.height;
+ const x=p.rx+w*(wrist[0]*c+wrist[2]*s),z=p.rz+w*(-wrist[0]*s+wrist[2]*c),y=p.ground+h*wrist[1];
+ const piece=(u,v,k,dx,dy,dz,color)=>box(x+c*u+s*v,y+k,z-s*u+c*v,dx,dy,dz,rgb(color),0,streetProps,-a);
+ if(kind==='phone'){piece(0,0,.035,.086,.125,.019,'303b40');piece(0,-.012,.039,.066,.094,.006,'92c0cb');}
+ if(kind==='read'){piece(.09,.025,.016,.27,.035,.17,'884f3c');piece(.09,.026,.039,.254,.012,.16,'eedfba');piece(.09,.026,.048,.009,.007,.15,'867958');}
+ if(kind==='drink'){piece(0,0,.065,.077,.13,.077,'f1d6ac');piece(0,0,.134,.086,.012,.086,'724d40');}
+ if(kind==='carry'){piece(0,0,-.21,.24,.25,.14,n.mcdPending?.collected||n.car&&n.collected?'d5b47b':'b88a54');for(const u of [-.048,.048])piece(u,0,-.042,.014,.09,.022,'795638');piece(0,0,.002,.11,.012,.022,'795638');}
+}
+
+function shopTask(n){const opts=places.filter(p=>p.building?.kiosk&&publicHours(p.building)&&groceryCatalog.some(g=>p.building.stock[g.id]>0&&g.price<=n.wallet));const costs=new Map(opts.map(p=>[p,shopCost(n,p)]));opts.sort((a,b)=>costs.get(a)-costs.get(b));const p=opts.find(p=>p.building.id===n.life.shopId)||opts.find(p=>gateAvailable(n,{b:p.building}))||opts[0];if(!p)return null;const b=p.building,phase=n.life.shopPhase==='checkout'&&n.life.shopId===b.id?'checkout':'browse',points=b.floors[0].objects.filter(o=>o.shopRole==='browse');const point=phase==='checkout'?b.checkout:(points[(n.id+(n.homeCycle||0))%points.length]||b.checkout);return {id:phase==='checkout'?'errand':'shop:select',b,f:0,point,place:p,mode:phase==='checkout'?'shop':'selectgoods',state:phase==='checkout'?'Идёт к кассе':'Идёт за продуктами',duration:phase==='checkout'?5+n.id%3:7+n.id%5};}
+function leisureTask(n,mode,t){if(mode==='bench'&&weather.wet>.3)return null;const spec=extraActivities[mode];if(mode==='walklong'||mode==='observe'){const a=parkTask(n,t);if(mode==='walklong'){const nodes=a.place.park?.walkNodes||[],near=nodes.filter(v=>dist(n,v)>4&&dist(n,v)<17);a.point=near[(n.id+(n.homeCycle||0)*3)%near.length]||a.point;return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:2+n.id%3};}return {...a,id:'leisure:'+mode,mode,state:spec[1],duration:spec[2]+n.id%5};}if(mode==='research'){const a=leisureTask(n,'read',t);if(!a)return null;return {...a,id:'leisure:research',mode,state:spec[1],duration:spec[2]};}if(mode==='bench'||mode==='buswait'||mode==='trash'||mode==='spit'){let points=[];if(mode==='bench'||mode==='buswait'){points=(mode==='bench'?streetActivitySpots.bench:streetActivitySpots.bus).filter(p=>!npcs.some(a=>a!==n&&a.task?.point?.seat===p.seat));}else if(mode==='trash'){for(const bin of publicBins)for(let k=0;k<8;k++){const a=k*Math.PI/4;points.push({x:bin.x+Math.sin(a)*.72,z:bin.z+Math.cos(a)*.72,bin});}}else{if(buildingAt(n)||onRoad(n.x,n.z))return null;for(let k=0;k<8;k++){const yaw=k*Math.PI/4;const point={x:n.x,z:n.z,yaw,mark:{x:n.x+Math.sin(yaw)*.65,z:n.z+Math.cos(yaw)*.65}};if(!buildingAt(point.mark)&&!blocked(point.mark.x,point.mark.z,n,true))points.push(point);}}
+ points=points.filter(p=>!buildingAt(p)&&!onRoad(p.x,p.z)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b:null,f:0},p)).sort((a,b)=>dist(n,a)-dist(n,b));if(!points.length)return null;return {id:'leisure:'+mode,b:null,f:0,point:points[0],alternatives:points.slice(1,12),place:null,mode,state:spec[1],duration:mode==='trash'?3.1:mode==='spit'?2.1:spec[2]+n.id%8};}if(mode==='workbreak'){const b=n.work.building,f=n.workFloor;const p=roomTarget(b,f,null,/Диван|Столик|Кухонная|Книжные|Товары/)||jobTarget(n);return {id:'break',b,f,point:p,place:n.work,mode,state:spec[1],duration:spec[2]+n.id%5,pattern:/Диван|Столик|Кухонная|Книжные|Товары/};}if(['read','study','exercise','coffee','browse'].includes(mode)){const type={read:'library',study:'library',exercise:'gym',coffee:'cafe',browse:'shop'}[mode],choices=places.filter(p=>p.type===type&&publicHours(p.building)).sort((a,b)=>dist(n,a)-dist(n,b));const p=(mode==='coffee'&&(n.id+(n.homeCycle||0))%4===0?choices.find(v=>v.building.mcd&&venueLoad(v.building,n)<16):null)||choices[(n.id+(n.homeCycle||0))%Math.min(choices.length,2)]||choices[0];if(!p)return parkTask(n,t);const f=(n.id+(n.homeCycle||0))%p.building.levels,pattern={read:/Книжные|Книжный|чтени/i,study:/чтени|Книжн/i,exercise:/Тренажёр/,coffee:/Столик кафе|Диван/,browse:/Касса|Товары/}[mode];let point=roomTarget(p.building,f,null,pattern)||roomTarget(p.building,0,null,pattern);if(!point)return parkTask(n,t);return {id:'leisure:'+mode,b:p.building,f:point.f??f,point,place:p,mode,state:spec[1],duration:spec[2]+n.id%8,pattern};}
+ if(['picnic','fountain','garden','bench'].includes(mode)){const p=places.filter(p=>p.type==='park').sort((a,b)=>dist(n,a)-dist(n,b))[0],pattern={picnic:/пикник/i,fountain:/фонтан/i,garden:/Беседка|Скамейка/,bench:/Скамейка/}[mode],spots=(p.park?.spots||[]).filter(o=>pattern.test(o.name)),point=spots[(n.id+(n.homeCycle||0))%spots.length]||p.park?.walkNodes?.[(n.id+Math.floor(t/25))%p.park.walkNodes.length]||p;return {id:'leisure:'+mode,b:null,f:0,point,place:p,mode,state:spec[1],duration:spec[2]+n.id%8};}
+ return mode==='park'?parkTask(n,t):mode==='shop'?shopTask(n):homeTask(n,mode);}
+const venueAudit={orders:0,meals:0,bankVisits:0,deposits:0,withdrawals:0,consultations:0};
+const citizenMenu=[{name:'Чізбургер',price:75,food:24},{name:'Картопля фрі',price:65,food:18},{name:'Біг Мак · меню',price:185,food:48},{name:'Кава',price:55,food:8}];
+function venueLoad(b,n){return npcs.reduce((c,a)=>c+Number(a!==n&&a.work.building!==b&&(a.task?.b===b||Math.abs(a.x-b.x)<b.w/2&&Math.abs(a.z-b.z)<b.d/2)),0);}
+function legacyVenueTask(n,mode){const b=mode==='bankVisit'?privatBank:mcdonalds;if(!publicHours(b)||minutes>b.business.close-35||n.work.building===b)return null;const cap=b.bank?6:16;if(mode!=='mcdMeal'&&venueLoad(b,n)>=cap)return null;
+ if(mode==='mcdMeal'){if(!n.mcdPending)return null;const floors=[(n.id+(n.homeCycle||0))%2,1-(n.id+(n.homeCycle||0))%2];for(const f of floors){const seat=b.tables.filter(t=>t.f===f).flatMap(t=>t.seats).find(s=>stationFree(n,{b,f},s.point)&&!npcs.some(a=>a!==n&&(a.task?.point?.diningSeat===s||a.seated===s)));if(!seat)continue;const task={id:'visit:meal',b,f,point:seat.point,place:b.place,mode,state:'Идёт к столику с заказом',duration:24+n.id%14};if(gateAvailable(n,task))return task;}return null;}
+ const coords=b.bank?[[ -5.4,1.35],[-2.7,1.35],[2.7,1.35],[5.4,1.35],[-6.68,-2.2],[6.68,-2.2]]:[[-4.6,.78],[-1.6,.78],[1.6,.78],[4.6,.78]];
+ const points=coords.map(([x,z],i)=>({x:b.x+x,z:b.z+z,service:i})).filter(p=>!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p));if(!points.length)return null;const i=(n.id+(n.homeCycle||0))%points.length;const task={id:'visit:'+mode,b,f:0,point:points[i],alternatives:points.filter((_,j)=>j!==i),place:b.place,mode,state:b.bank?'Идёт в ПриватБанк':'Идёт за заказом в McDonald’s',duration:b.bank?12+n.id%9:5+n.id%4};return gateAvailable(n,task)?task:null;}
+function selectVenueTask(n,t){const now=lifeNow();if(n.mcdPending){if(n.mcdPending.until<=now||!publicHours(mcdonalds)){n.wallet+=citizenMenu[n.mcdPending.dish]?.price||0;n.mcdPending=null;}else{const meal=venueTask(n,'mcdMeal');if(meal)return meal;}}
+ const mealDue=minutes>=510+(n.id*37)%620,bankDue=minutes>=535+(n.id*53)%390;
+ const mcd=mealDue&&n.wallet>=55&&n.food<85&&now>=(n.nextMcd||0)&&!(n.life.failed.mcdOrder>speechClock),bank=bankDue&&now>=(n.nextBank||0)&&!(n.life.failed.bankVisit>speechClock)&&(n.wallet>=100||(n.npcBank||0)>=50);
+ for(const mode of (n.id%3===0?['bankVisit','mcdOrder']:['mcdOrder','bankVisit'])){if(mode==='bankVisit'?!bank:!mcd)continue;const b=mode==='bankVisit'?privatBank:mcdonalds;const distance=dist(n,b);if(distance>95&&minutes<(b.bank?850:1020))continue;const task=venueTask(n,mode);if(task)return task;}return null;}
+
+// 0.96: real service stages, shared waiting areas and staffed service counters.
+const serviceAudit={queues:0,staffWaits:0,abandoned:0,prepared:0,pickups:0,bankOperations:0,auroraItems:0,auroraBaskets:0,civicRegistered:0,civicCompleted:0};
+const serviceReady=(n,b)=>!!(n&&n.task?.mode==='work'&&n.task.b===b&&n.arrived&&!n.path.length&&minutes>=n.shiftStart&&minutes<n.shiftEnd&&buildingAt(n)===b);
+function mcdServer(i){return mcdStaff.find(n=>n.mcdStation===mcdonalds.staffPoints[i]&&serviceReady(n,mcdonalds));}
+function bankServer(i){return bankStaff.find(n=>n.desk===privatBank.floors[0].workstations[i]&&serviceReady(n,privatBank));}
+function servicePoints(b,kind){const key='service96:'+kind;if(b[key])return b[key];let pts=[];
+ if(b.mcd){for(const z of [-.8,-2.0,-3.2])for(const x of [-4.6,-1.6,1.6,4.6])pts.push({x:b.x+x,z:b.z+z,f:0});}
+ else if(b.bank){for(const z of [-.4,-1.7,-3.0])for(const x of [-4.6,-2.3,2.3,4.6])pts.push({x:b.x+x,z:b.z+z,f:0});}
+ else if(b.aurora)pts=b.queuePoints.map(p=>({...p,f:0}));
+ else if(b.civic){for(const x of [-2.2,2.2,-3.3,3.3])for(const z of [-1.7,-2.8,-3.9])pts.push({x:b.x+x,z:b.entryZ+b.front*z,f:0});}
+ // Only connected, collision-free waiting positions outside the actual doorway.
+ const entry=gateClearIn(b);return b[key]=pts.filter(p=>!blocked(p.x,p.z,{...p,floor:0},true)&&dist(p,{x:b.x,z:b.entryZ})>2.4&&!!indoorRoute(b,0,entry,p));}
+function serviceTicket(n,b,kind){if(n.serviceTicket?.b!==b||n.serviceTicket.kind!==kind)n.serviceTicket={b,kind,at:speechClock,until:speechClock+150};return n.serviceTicket;}
+function serviceAhead(n,b,kind){const t=n.serviceTicket;if(!t||t.b!==b||t.kind!==kind)return false;return npcs.some(a=>a!==n&&a.serviceTicket?.b===b&&a.serviceTicket.kind===kind&&a.serviceTicket.until>speechClock&&a.task?.b===b&&a.task.queue&&(a.serviceTicket.at<t.at||a.serviceTicket.at===t.at&&a.id<n.id));}
+function serviceQueue(n,b,kind,mode){if(!publicHours(b))return null;const pts=servicePoints(b,kind).filter(p=>stationFree(n,{b,f:0},p));if(!pts.length)return null;pts.sort((a,c)=>dist(n,a)-dist(n,c));return {id:'service96:'+kind+':queue',b,f:0,point:pts[0],alternatives:pts.slice(1),place:b.place,mode,queue:true,serviceKind:kind,state:'Идёт в зону ожидания',duration:9+n.id%4};}
+function serviceOffer(n,b,kind,mode,points,duration,extra={}){const pts=points.filter(p=>!blocked(p.x,p.z,{...p,floor:p.f||0},true)&&stationFree(n,{b,f:p.f||0},p));if(!serviceAhead(n,b,kind)&&pts.length){pts.sort((a,c)=>dist(n,a)-dist(n,c));const f=pts[0].f||0;return {id:'service96:'+kind,b,f,point:pts[0],alternatives:pts.filter(p=>(p.f||0)===f).slice(1),place:b.place,mode,state:extra.state||'Идёт к сотруднику',duration,serviceKind:kind,...extra};}return serviceQueue(n,b,kind,mode);}
+function venueTask(n,mode){const b=mode==='bankVisit'?privatBank:mcdonalds;if(!publicHours(b)||n.work.building===b||(!n.mcdPending&&minutes>b.business.close-35))return null;
+ if(mode==='mcdMeal'){if(!n.mcdPending)return null;if(!n.mcdPending.collected){if(n.mcdPending.readyAt>speechClock)return serviceQueue(n,b,'mcdPickup','mcdOrder');const points=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i})).filter(p=>mcdServer(p.service));return serviceOffer(n,b,'mcdPickup','mcdOrder',points,3,{pickup:true,state:'Идёт за готовым заказом'});}return legacyVenueTask(n,mode);}
+ if(venueLoad(b,n)>=(b.bank?10:18)&&buildingAt(n)!==b)return null;
+ if(b.mcd){const points=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i})).filter(p=>mcdServer(p.service));return serviceOffer(n,b,'mcdOrder',mode,points,7+n.id%4,{state:'Идёт сделать заказ'});}
+ const operation=n.npcBank>=50&&n.wallet<150?'withdraw':n.wallet>=240?'deposit':'consult';const coords=[[-5.4,1.35],[-2.7,1.35],[2.7,1.35],[5.4,1.35],[-6.68,-2.2],[6.68,-2.2]];let pts=coords.map(([x,z],i)=>({x:b.x+x,z:b.z+z,service:i})).filter(p=>p.service>=4||bankServer(p.service));if(operation==='consult')pts=pts.filter(p=>p.service<4);else if(n.id%3!==0&&pts.some(p=>p.service>=4))pts=pts.filter(p=>p.service>=4);return serviceOffer(n,b,'bank:'+operation,mode,pts,11+n.id%6,{operation,state:operation==='consult'?'Идёт на консультацию':'Идёт выполнить банковскую операцию'});}
+const civicServices=['Справка о месте проживания','Регистрация обращения','Консультация по документам','Заявление на городскую услугу'];
+function civicClientPoints(kind){const key='client96:'+kind;if(cityHall[key])return cityHall[key];const b=cityHall,out=[];for(const n of civicStaff){if(n.mayor||!n.desk)continue;const r=n.desk.room.name;if(kind==='register'&&!/Ресепшен|Секретариат|Приёмная/.test(r))continue;if(kind==='process'&&!/справок|Юридический|Открытый офис/.test(r))continue;const f=n.workFloor,desk=n.desk;const from=f?liftPoint(b,f):gateClearIn(b);const candidates=[];for(const radius of [1.1,1.35,1.65,2.0])for(let i=0;i<16;i++){const angle=i*Math.PI/8,p={x:desk.deskX+radius*Math.cos(angle),z:desk.deskZ+radius*Math.sin(angle),f,worker:n};if(Math.abs(p.x-desk.room.x)>desk.room.w-.30||Math.abs(p.z-desk.room.z)>desk.room.d-.30||dist(p,desk)<1.05||desk.approaches.some(a=>dist(a,p)<.90)||blocked(p.x,p.z,{...p,floor:f},true)||b.floors[f].doors.some(d=>dist(d,p)<.85))continue;candidates.push(p);}candidates.sort((p,q)=>dist(p,desk)-dist(q,desk));const point=candidates.find(p=>indoorRoute(b,f,from,p));if(point)out.push(point);}return b[key]=out;}
+function civicVisit(n){const b=cityHall,now=lifeNow();if(!publicHours(b)||n.work.building===b||minutes>b.business.close-45||n.civicNext>now)return null;const kind=n.civicFile?.registered?'process':'register';if(!n.civicFile&&venueLoad(b,n)>=6)return null;const pts=civicClientPoints(kind).filter(p=>serviceReady(p.worker,b));return serviceOffer(n,b,'civic:'+kind,'civicVisit',pts,14+n.id%8,{civicStage:kind,state:kind==='register'?'Идёт зарегистрировать обращение':'Идёт в отдел за документами'});}
+function serviceActivity(n){const t=n.task,b=t.b;if(!publicHours(b)){t.duration=n.activity;return;}if(t.queue){if(!t.ticketed){t.ticketed=true;const q=serviceTicket(n,b,t.serviceKind);if(q.until<=speechClock){n.serviceTicket=null;serviceAudit.abandoned++;n.life.failed[t.mode]=speechClock+30;t.duration=n.activity;return;}serviceAudit.queues++;}n.state=t.serviceKind==='mcdPickup'?'Ждёт готовности заказа':'Ждёт своей очереди';if(n.activity>=5)t.duration=n.activity;return;}
+ const server=b.mcd?mcdServer(t.point.service):b.bank&&t.point.service<4?bankServer(t.point.service):b.civic?t.point.worker:null;
+ if((b.mcd||b.bank&&t.point.service<4||b.civic)&&!serviceReady(server,b)){if(!t.served){serviceAudit.staffWaits++;serviceTicket(n,b,t.serviceKind);t.retryCheckout=true;t.duration=n.activity;n.state='Сотрудник отошёл, ищет свободное окно';}return;}
+ n.serviceTicket=null;
+ if(b.mcd){n.angle=0;if(t.pickup){n.state='Забирает готовый заказ';if(n.activity>=2&&!t.served&&n.mcdPending){t.served=true;n.mcdPending.collected=true;serviceAudit.pickups++;speak(n,'Заказ готов, пора за столик.',3);}return;}
+  n.state=n.activity<2?'Изучает меню':n.activity<4?'Выбирает блюдо':'Оплачивает заказ';if(n.activity<4||t.served)return;t.served=true;if(n.mcdPending)return;const choices=citizenMenu.map((d,i)=>({d,i,score:Math.abs(d.food-Math.max(8,85-n.food))+d.price/(Math.max(100,n.wallet))*20+(n.id+i*7)%5})).filter(v=>v.d.price<=n.wallet).sort((a,c)=>a.score-c.score);const item=choices[0];if(!item){n.nextMcd=lifeNow()+60;return;}n.wallet-=item.d.price;n.mcdPending={dish:item.i,until:lifeNow()+120,readyAt:speechClock+10+n.id%9,collected:false};n.nextMcd=lifeNow()+230+n.id%95;venueAudit.orders++;serviceAudit.prepared++;recordLife(n,'Оплатил заказ: '+item.d.name);speak(n,'Заказал '+item.d.name+'. Жду приготовления.',4);return;}
+ if(b.bank){n.angle=t.point.service>=4?(t.point.service===4?-Math.PI/2:Math.PI/2):0;n.state=t.point.service>=4?(n.activity<2?'Вставляет карту':n.activity<5?'Выбирает операцию на банкомате':'Получает чек'):(n.activity<4?'Обсуждает банковскую услугу':'Сотрудник проводит операцию');if(n.activity<6||t.served)return;t.served=true;n.npcBank=n.npcBank||0;let amount=0;if(t.operation==='withdraw'){amount=Math.min(100,n.npcBank);if(amount>0){n.npcBank-=amount;n.wallet+=amount;venueAudit.withdrawals++;}}else if(t.operation==='deposit'){amount=Math.max(0,Math.min(150,Math.floor(n.wallet-150)));if(amount>0){n.wallet-=amount;n.npcBank+=amount;venueAudit.deposits++;}}else venueAudit.consultations++;serviceAudit.bankOperations++;venueAudit.bankVisits++;n.nextBank=lifeNow()+420+n.id%240;recordLife(n,t.operation==='consult'?'Получил банковскую консультацию':(t.operation==='withdraw'?'Снял ':'Внёс ')+'₴'+amount);speak(n,'Всё готово, спасибо.',3);return;}
+ if(b.civic){n.angle=Math.atan2(server.x-n.x,server.z-n.z);n.state=t.civicStage==='register'?(n.activity<4?'Объясняет причину визита':'Регистрирует заявление'):(n.activity<5?'Передаёт документы':'Получает готовую справку');if(n.activity<8||t.served)return;t.served=true;if(t.civicStage==='register'){n.civicFile={registered:true,type:civicServices[n.id%4],until:lifeNow()+160};serviceAudit.civicRegistered++;recordLife(n,'Зарегистрировал обращение в мэрии');}else{n.civicFile=null;n.civicNext=lifeNow()+1440*(2+n.id%4);n.life.mood=clamp(n.life.mood+7,0,100);serviceAudit.civicCompleted++;recordLife(n,'Получил документы в мэрии');}speak(n,t.civicStage==='register'?'Теперь в нужный отдел.':'Спасибо, документы получил.',3);}
+}
+

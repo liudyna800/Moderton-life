@@ -1,0 +1,443 @@
+// 0.95: optional civic activities and city phone. Uses existing navigation, money and venues.
+cityLife=(()=>{
+ const finite=(v,d=0,max=1e9)=>Number.isFinite(v)?Math.max(0,Math.min(max,v)):d, esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), fmt=n=>Math.round(n).toLocaleString('ru-RU'), now=()=>day*1440+minutes, dayFmt=t=>`День ${Math.floor(t/1440)} · ${fmtNpcTime(Math.floor(t%1440))}`;
+ const defaults=()=>({housing:null,career:careerDefaults(),xp:0,meters:0,run:0,visits:{},districts:{},favorites:[],contacts:{},contactStars:[],daily:{day:0,counts:{},claimed:[]},weekly:{week:0,counts:{},claimed:false},streak:0,lastGoalDay:0,medals:[],delivery:null,deliveries:0,failed:0,ledger:[],budget:0,spendDay:0,spent:0,goal:0,reminders:[],itinerary:[],tourActive:false,tourDone:0,chatDay:{},litterDay:0,picked:[],bag:0,recycled:0,clubs:{library:0,gym:0,park:0},clubDays:{},volunteer:0});
+ let s=defaults(),last={x:player.x,z:player.z},elapsed=0,tab='home',query='',filter='all',onlyOpen=false,nearLitter=null,noticeDay=0;
+ // The career board uses the same buildings, hours, time and ledger as city life.
+ const vacancies=[
+  {id:'shop',b:auroraMarket,title:'Сотрудник магазина',rep:0,pay:115,desk:/^Касса №/,steps:[[/^Товары ·/, 'Сверить выкладку и остатки',18],[/^Касса №/,'Обслужить очередь',26],[/^Касса №/,'Закрыть кассовую ведомость',14]],question:'Цена на полке отличается от цены в кассе. Что делать?',answers:['Проверить ценник и уточнить цену у ответственного','Попросить покупателя уйти','Провести товар второй раз'],correct:0},
+  {id:'cafe',b:mcdonalds,title:'Сотрудник ресторана',rep:0,pay:125,desk:/^Каса ·/,steps:[[/^Термінал самообслуговування/,'Проверить открытые заказы',16],[/^Каса ·/,'Собрать заказы по чекам',27],[/^Каса ·/,'Сверить выдачу за смену',15]],question:'Как проверить заказ перед выдачей?',answers:['По размеру пакета','Сверить состав и номер с чеком','По времени ожидания'],correct:1},
+  {id:'office',b:skyline,title:'Помощник аналитика',rep:2,pay:165,desk:/^Стойка приёма$/,steps:[[/^Стойка приёма$/,'Получить задание',12],[/^Рабочий стол$/,'Проверить таблицу и собрать отчёт',32],[/^Стойка приёма$/,'Сдать отчёт администратору',14]],question:'В отчёте расходятся две цифры. Что сделать первым?',answers:['Выбрать большую','Убрать обе','Сверить исходные записи'],correct:2},
+  {id:'bank',b:privatBank,title:'Сотрудник отделения',rep:4,pay:195,desk:/^Стойка обслуживания$/,steps:[[/^Стойка обслуживания$/,'Открыть журнал обращений',15],[/^Стойка обслуживания$/,'Разобрать заявки посетителей',30],[/^Стойка обслуживания$/,'Сверить журнал и закрыть смену',15]],question:'Как поступить с личными данными клиента?',answers:['Открывать только нужные документы для его обращения','Делиться ими с посетителями','Оставлять документы у стойки'],correct:0},
+  {id:'city',b:cityHall,title:'Сотрудник приёмной',rep:6,pay:225,desk:/^Стойка приёма$/,steps:[[/^Стойка приёма$/,'Зарегистрировать новые обращения',16],[/^Рабочий стол$/,'Подготовить ответы и справки',32],[/^Стойка приёма$/,'Передать документы в канцелярию',16]],question:'Куда направить обращение, если его тема вне вашей компетенции?',answers:['В корзину','Зарегистрировать и передать в профильный отдел','Оставить без ответа'],correct:1}
+ ];
+ const cityContracts=[
+  ['orientation','Освоиться в городе','Посетите три разных здания',3,95,2,()=>Object.keys(s.visits).length],
+  ['network','Местные знакомства','Познакомьтесь с четырьмя разными жителями',4,115,2,()=>Object.keys(s.contacts).length],
+  ['courier','Надёжный курьер','Доставьте две посылки в срок',2,150,2,()=>s.deliveries],
+  ['cleanup','Чистый квартал','Сдайте пять предметов на переработку',5,120,2,()=>s.recycled],
+  ['employee','Первые смены','Завершите три официальные смены',3,190,3,()=>Object.values(s.career.shifts).reduce((sum,n)=>sum+n,0)],
+  ['mentor','Старший сотрудник','Отработайте семь смен в одной организации',7,330,4,()=>Math.max(0,...Object.values(s.career.shifts))]
+ ];
+ const vacancy=id=>vacancies.find(v=>v.id===id);
+ function careerDefaults(){return {rep:0,claims:[],shifts:{},application:null,employee:null,shift:null,lastShiftDay:0};}
+ function restoreCareer(value){
+  const result=careerDefaults();
+  if(!value||typeof value!=='object')return result;
+  result.rep=Math.floor(finite(value.rep,0,10000));result.lastShiftDay=Math.floor(finite(value.lastShiftDay,0,day));
+  result.claims=cityContracts.filter(([id])=>Array.isArray(value.claims)&&value.claims.includes(id)).map(([id])=>id);
+  for(const {id} of vacancies){const n=Math.floor(finite(value.shifts?.[id],0,10000));if(n)result.shifts[id]=n;}
+  const app=value.application,shift=value.shift;
+  if(vacancy(value.employee))result.employee=value.employee;
+  if(!result.employee&&app&&vacancy(app.id))result.application={id:app.id,passed:app.passed===true,retry:finite(app.retry)};
+  if(result.employee&&shift?.id===result.employee&&Number.isInteger(shift.step)&&shift.step>=0&&shift.step<3&&Number.isFinite(shift.end)&&shift.end>now())result.shift={id:shift.id,step:shift.step,end:shift.end};
+  return result;
+ }
+ const isCareerBuilding=b=>vacancies.some(v=>v.b===b);
+ const rank=v=>(s.career.shifts[v.id]||0)>=7?2:(s.career.shifts[v.id]||0)>=3?1:0;
+ const rankName=v=>['Стажёр','Сотрудник','Старший сотрудник'][rank(v)];
+ const salary=v=>Math.round(v.pay*[1,1.2,1.45][rank(v)]);
+ const site=v=>get('b'+v.b.id);
+ function careerStation(v,pattern,o){
+  return o&&o.building===v.b&&o.f===0&&pattern.test(o.name);
+ }
+ function careerNearby(v,pattern){
+  if(buildingAt(player)!==v.b||player.floor!==0||player.stairActive)return false;
+  return v.b.floors[0].objects.some(o=>careerStation(v,pattern,o)&&dist(player,o)<2.35&&visiblePoint(o,player));
+ }
+ function careerReply(text){notify(text);return false;}
+ function handleCareer(action,id){
+  const c=s.career;
+  if(action==='careerClaim'){
+   const goal=cityContracts.find(([key])=>key===id);
+   if(!goal||c.claims.includes(id)||goal[6]()<goal[3])return false;
+   c.claims.push(id);c.rep+=goal[5];reward(goal[4],'Задание: '+goal[1]);save();return true;
+  }
+  if(action==='careerCancel'){if(c.application){c.application=null;save();}return true;}
+  if(action==='careerQuit'){if(c.shift)return careerReply('Сначала завершите текущую смену');c.employee=null;save();return true;}
+  const v=vacancy(action==='careerAnswer'?c.application?.id:id);
+  if(!v)return false;
+  if(action==='careerApply'){
+   if(c.employee||c.application||c.rep<v.rep)return careerReply('Проверьте условия вакансии');
+   c.application={id:v.id,passed:false,retry:0};save();return careerReply('Отклик отправлен. Подойдите к стойке работодателя.');
+  }
+  const op=site(v);
+  if(!opened(op))return careerReply('Организация закрыта · '+businessHours(v.b));
+  if(action==='careerAnswer'||action==='careerSign'){
+   const app=c.application;
+   if(!app||app.id!==v.id||!careerNearby(v,v.desk))return careerReply('Подойдите к стойке работодателя на первом этаже');
+   if(action==='careerAnswer'){
+    if(app.passed||now()<app.retry)return false;
+    if(Number(id)!==v.correct){app.retry=now()+20;save();return careerReply('Ответ не подошёл. Повтор через 20 игровых минут.');}
+    app.passed=true;
+   }else{
+    if(!app.passed||c.employee)return false;
+    c.employee=v.id;c.application=null;notify('Договор подписан. Можно начать первую оплачиваемую смену.');
+   }
+   save();return true;
+  }
+  if(c.employee!==v.id)return false;
+  if(c.shift&&now()>=c.shift.end){c.shift=null;save();}
+  if(action==='careerStart'){
+   if(c.shift||c.lastShiftDay===day)return careerReply('Смена уже начата или отработана сегодня');
+   if(!careerNearby(v,v.desk))return careerReply('Отметьтесь у стойки работодателя');
+   const duration=v.steps.reduce((sum,step)=>sum+step[2],0),close=v.b.business?.close??1440;
+   if(minutes+duration>=close)return careerReply('До закрытия недостаточно времени для смены');
+   if(stats.energy<25||stats.food<20)return careerReply('Перед сменой поешьте и отдохните');
+   c.lastShiftDay=day;c.shift={id:v.id,step:0,end:Math.min(day*1440+close,now()+180)};save();return true;
+  }
+  if(action!=='careerStep'||!c.shift)return false;
+  const [pattern,label,length]=v.steps[c.shift.step];
+  if(!careerNearby(v,pattern))return careerReply('Подойдите к рабочему месту на первом этаже');
+  if(now()+length>=c.shift.end)return careerReply('На этот этап уже не хватает времени');
+  if(stats.energy<12||stats.food<10)return careerReply('Сначала поешьте и отдохните');
+  timeAdd(length);stats.energy=Math.max(0,stats.energy-5);stats.food=Math.max(0,stats.food-3);
+  c.shift.step++;
+  if(c.shift.step===v.steps.length){
+   const pay=salary(v);c.shift=null;c.shifts[v.id]=(c.shifts[v.id]||0)+1;c.rep++;worked++;add('work');
+   reward(pay,'Зарплата · '+v.title);notify('Смена завершена · +₴ '+pay+' · '+rankName(v));
+  }else notify(label+' · выполнено');
+  save();return true;
+ }
+ function careerObject(o){
+  const c=s.career,v=vacancy(c.employee||c.application?.id);
+  if(!v||!opened(site(v)))return false;
+  const pattern=c.shift?v.steps[c.shift.step][0]:v.desk;
+  if(!careerStation(v,pattern,o)||!careerNearby(v,pattern))return false;
+  panel(`<h2>${esc(o.name)}</h2><div id="careerOptions"></div>`);
+  const options=$('careerOptions');
+  for(const [label,callback] of [['Работа и собеседование',()=>open('jobs')],['Обычные действия',()=>objectPanel(o,true)],['В игру',hidePanel]]){
+   const button=document.createElement('button');button.textContent=label;button.onclick=callback;options.appendChild(button);
+  }
+  return true;
+ }
+ function careerMarker(m){
+  const c=s.career,v=vacancy(c.employee||c.application?.id);
+  if(paused||!v||player.floor!==0||buildingAt(player)!==v.b||!opened(site(v)))return '';
+  if(c.employee&&!c.shift&&c.lastShiftDay===day)return '';
+  const pattern=c.shift?v.steps[c.shift.step][0]:v.desk;
+  let best=null,nearest=12;
+  for(const o of v.b.floors[0].objects){
+   if(!careerStation(v,pattern,o))continue;
+   const d=dist(player,o);
+   if(d>=nearest||!visiblePoint(o,player))continue;
+   const point=project(m,o.x,v.b.floors[0].y+1.32,o.z);
+   if(point){best=point;nearest=d;}
+  }
+  return best?`<div class="name civicMarker" style="left:${best[0]}px;top:${best[1]}px">${c.shift?'Рабочее место':c.application?'Собеседование':'Начало смены'}</div>`:'';
+ }
+ function careerMarkup(){
+  const c=s.career,app=c.application,v=vacancy(c.employee||app?.id);
+  if(c.employee&&v){
+   const shift=c.shift,step=shift&&v.steps[shift.step],pattern=step?.[0]??v.desk;
+   const station=v.b.floors[0].objects.find(o=>careerStation(v,pattern,o));
+   return '<h3>Трудовой договор</h3>'+line(v.title,v.b.name+' · '+rankName(v)+' · ₴ '+salary(v)+' за смену',btn('Маршрут','nav',site(v)?.key))+
+    line(step?step[1]:'Начать смену',step?'Этап '+(shift.step+1)+' из 3 · '+station?.name+' · до '+dayFmt(shift.end):'Этаж 1 · '+(station?.name||'стойка')+' · '+businessHours(v.b)+' · смен сегодня: '+Number(c.lastShiftDay===day),
+    step?btn('Выполнить','careerStep',v.id,!careerNearby(v,pattern)):btn('Отметиться','careerStart',v.id,!careerNearby(v,pattern)||c.lastShiftDay===day)+btn('Уволиться','careerQuit'))+
+    howTo([step?'На первом этаже найди рабочее место: '+(station?.name||'стойка')+'. Подойди к нему вплотную.':'Приди по рабочему адресу и на первом этаже отметься у стойки: '+(station?.name||'стойка')+'.',step?'Нажми E / «Действие» и выбери «Работа и собеседование» или открой «Работа» в телефоне. Нажми «Выполнить».':'Открой «Работа» в телефоне и нажми «Отметиться», или взаимодействуй со стойкой.','Выполни все 3 этапа до конца срока. Зарплата начисляется после последнего этапа.']);
+  }
+  if(app&&v){
+   const near=careerNearby(v,v.desk)&&opened(site(v));
+   return '<h3>Собеседование</h3>'+howTo(['Построй маршрут до организации и войди в рабочее время.','Оставайся на первом этаже. Найди стойку: '+(v.b.floors[0].objects.find(o=>careerStation(v,v.desk,o))?.name||'стойка работодателя')+'.','У стойки нажми E / «Действие» или открой «Работа» в телефоне. Ответь на вопрос и подпиши договор.'])+line(v.title,v.b.name+' · этаж 1 · '+businessHours(v.b),btn('Маршрут','nav',site(v)?.key)+btn('Отозвать','careerCancel'))+
+    (app.passed?line('Собеседование пройдено','Подпишите договор на месте',btn('Подписать','careerSign',v.id,!near)):
+     line(v.question,now()<app.retry?'Повтор после '+dayFmt(app.retry):'Ответьте у стойки работодателя',v.answers.map((answer,i)=>btn(answer,'careerAnswer',i,!near||now()<app.retry)).join('')));
+  }
+  return '<h3>Вакансии · репутация '+c.rep+'</h3>'+howTo(['Выбери вакансию и нажми «Откликнуться». Магазин и ресторан открыты сразу.','Приди по маршруту, пройди собеседование у стойки на первом этаже и подпиши договор.','Закрытые вакансии открываются за репутацию из городских заданий.'],btn('К заданиям','tab','goals'),'Как устроиться на работу')+vacancies.map(v=>line(v.title,v.b.name+' · ₴ '+v.pay+' за смену · '+businessHours(v.b)+(v.rep?' · репутация '+v.rep:''),btn('Откликнуться','careerApply',v.id,c.rep<v.rep))).join('');
+ }
+ const findHousing=id=>housingListings.find(h=>h.id===id);
+ let housingGuest=null;
+ function restoreHousing(value){
+  if(!value||!findHousing(value.id)||!['rent','own'].includes(value.mode))return null;
+  if(value.mode==='rent'&&(!Number.isInteger(value.until)||value.until<1))return null;
+  return {id:value.id,mode:value.mode,until:value.mode==='rent'?value.until:0,guests:[...new Set(Array.isArray(value.guests)?value.guests.filter(id=>Number.isInteger(id)&&npcs.some(n=>n.id===id)):[])].slice(0,8)};
+ }
+ const activeHousing=()=>s.housing&&(s.housing.mode==='own'||day<s.housing.until)?findHousing(s.housing.id):null;
+ function housingAccess(unit,actor){
+  if(activeHousing()!==unit)return false;
+  return actor===player||s.housing.guests.includes(actor.id);
+ }
+ function guestExit(unit,n){
+  if(!unit||buildingAt(n)!==unit.b||n.floor!==unit.f||!housingInside(unit,n.x,n.z))return;
+  const exit={x:unit.door.x-unit.side*.60,z:unit.door.z};
+  const path=indoorRoute(unit.b,unit.f,n,exit);
+  if(!path)return;
+  releaseGates(n);n.task=null;n.path=path;n.arrived=false;n.seated=null;n.lying=null;
+  n.think=0;n.state='Покидает квартиру';
+ }
+ function cancelGuest(){
+  if(!housingGuest)return;
+  const {unit,n}=housingGuest;housingGuest=null;
+  if(n.task?.mode==='playerGuest'){releaseGates(n);n.task=null;n.path=[];n.arrived=false;n.think=0;}
+  guestExit(unit,n);
+ }
+ function checkHousingGuest(){
+  if(housingGuest){
+   const {unit,n}=housingGuest;
+   if(n.task?.mode!=='playerGuest'||!housingAccess(unit,n)||n.activity>=40){
+    if(!n.liftRide&&!n.stairWalk)cancelGuest();
+   }
+  }
+ }
+ function inviteHousingGuest(unit,id){
+  if(!housingAccess(unit,player)||!s.housing.guests.includes(id)||housingGuest)return false;
+  const n=npcs.find(v=>v.id===id);
+  if(!n||n.liftRide||n.stairWalk||n.path.some(p=>p.kind==='gateEnd'&&gateOwners.get(p.gate)===n))return false;
+  if(n.work.building!==n.home.building&&minutes>=n.shiftStart&&minutes<n.shiftEnd){notify('Житель сейчас на смене');return false;}
+  for(const p of homeCandidates(unit,'rest',0).slice(0,8)){
+   if(!housingInside(unit,p.x,p.z)||!freeOfActors(n,p.x,p.z,unit.f,.65))continue;
+   const task={id:'playerGuest',mode:'playerGuest',b:unit.b,f:unit.f,point:p,place:unit.b.place,state:'Идёт в гости',duration:40};
+   const path=planCitizen(n,task);
+   if(!path)continue;
+   if(n.conversation)endConversation(n.conversation);
+   releaseGates(n);n.task=task;n.path=path;n.arrived=false;n.activity=0;n.seated=null;n.lying=null;n.think=6;n.stuck=0;n.gridlock=0;
+   housingGuest={unit,n};notify(n.name+' идёт в гости');return true;
+  }
+  return false;
+ }
+ function housingAction(action,key){
+  const unit=findHousing(key),current=activeHousing(),record=s.housing;
+  if(action==='housingRoute'){
+   if(unit)return routeTo(get('b'+unit.b.id));
+   return false;
+  }
+  if(action==='housingBuy'||action==='housingRent'){
+   if(!unit||current&&current!==unit||record?.mode==='own')return false;
+   const buying=action==='housingBuy',price=buying?unit.price:unit.rent;
+   if(cash<price){notify('Недостаточно наличных');return false;}
+   cash-=price;money(-price,buying?'Покупка квартиры':'Аренда квартиры на 3 дня');
+   s.housing={id:unit.id,mode:buying?'own':'rent',until:buying?0:Math.max(day,record?.id===unit.id?record.until:0)+3,guests:record?.id===unit.id?(record.guests||[]):[]};
+   save();notify(buying?'Квартира куплена':'Аренда оплачена на 3 дня');return false;
+  }
+  if(action==='housingRelease'){
+   if(!current)return false;
+   if(record.mode==='own'){const payout=Math.floor(current.price*.6);cash+=payout;money(payout,'Продажа квартиры');}
+   s.housing=null;cancelGuest();save();return false;
+  }
+  if(!current)return false;
+  const id=Number(key);
+  if(!Number.isInteger(id)||!npcs.some(n=>n.id===id)||!s.contacts[id])return false;
+  if(action==='housingAllow'&&!record.guests.includes(id)&&record.guests.length<8){record.guests.push(id);save();}
+  if(action==='housingRevoke'&&record.guests.includes(id)){
+   record.guests=record.guests.filter(v=>v!==id);
+   if(housingGuest?.n.id===id&& !housingGuest.n.liftRide&&!housingGuest.n.stairWalk)cancelGuest();
+   save();
+  }
+  if(action==='housingInvite'&&!inviteHousingGuest(current,id))notify('Житель пока не может прийти. Попробуйте позже.');
+  return false;
+ }
+ const housingName=unit=>unit.b.name+' · квартира №'+unit.number;
+ function housingMarkup(){
+  const unit=activeHousing(),record=s.housing;
+  if(!unit)return '<h3>Свободные квартиры</h3>'+
+   (record?.mode==='rent'?'<p>Срок аренды истёк. Квартиру можно снять снова.</p>':'')+
+   housingListings.map(h=>line(housingName(h),'Этаж '+(h.f+1)+' · купить ₴ '+h.price+' · 3 дня аренды ₴ '+h.rent,
+    btn('Маршрут','housingRoute',h.id)+btn('Снять','housingRent',h.id,cash<h.rent)+btn('Купить','housingBuy',h.id,cash<h.price))).join('');
+  const guestRows=Object.keys(s.contacts).map(Number).filter(id=>npcs.some(n=>n.id===id)).sort((a,b)=>Number(record.guests.includes(b))-Number(record.guests.includes(a))).slice(0,60);
+  return '<h3>Моя квартира</h3>'+line(housingName(unit),'Этаж '+(unit.f+1)+' · '+(record.mode==='own'?'Собственность':'Аренда до начала дня '+record.until),
+   btn('Маршрут','housingRoute',unit.id)+(record.mode==='rent'?btn('Продлить · ₴ '+unit.rent,'housingRent',unit.id,cash<unit.rent)+btn('Выкупить · ₴ '+unit.price,'housingBuy',unit.id,cash<unit.price):''))+
+   howTo(['Дойди до дома по маршруту. Если квартира выше первого этажа, вызови лифт.','Найди дверь «Квартира №'+unit.number+'» и нажми E или «Действие».','Разреши доступ знакомому ниже. Кнопка «Пригласить» отправит его в гости, если он свободен.'],'','Как попасть домой')+
+   '<h3>Гости · '+record.guests.length+'/8</h3>'+
+   (guestRows.length?guestRows.map(id=>{const allowed=record.guests.includes(id),n=npcs.find(o=>o.id===id);return line(n.name,allowed?'Есть доступ':'Доступ закрыт',allowed?btn('Пригласить','housingInvite',id,!!housingGuest)+btn('Отозвать доступ','housingRevoke',id):btn('Разрешить','housingAllow',id,record.guests.length>=8));}).join(''):'<p>Сначала поговори с жителем, чтобы добавить его в знакомые.</p>')+
+   `<details class="city95tutorial"><summary>${record.mode==='own'?'Продать квартиру':'Завершить аренду'}</summary>${btn(record.mode==='own'?'Продать за ₴ '+Math.floor(unit.price*.6):'Завершить без возврата оплаты','housingRelease')}</details>`;
+ }
+ const nums=['xp','meters','run','streak','lastGoalDay','deliveries','failed','budget','spendDay','spent','goal','tourDone','litterDay','bag','recycled','volunteer'];
+ function restore(v){s=defaults();if(v&&typeof v==='object'){
+  s.career=restoreCareer(v.career);s.housing=restoreHousing(v.housing);
+  for(const k of nums)s[k]=finite(v[k]);
+  for(const k of ['visits','districts','contacts','clubs','clubDays','chatDay'])if(v[k]&&typeof v[k]==='object'&&!Array.isArray(v[k]))for(const [id,val] of Object.entries(v[k]).slice(0,500))if(/^[\w:-]{1,50}$/.test(id)&&Number.isFinite(val))s[k][id]=finite(val);
+  for(const k of ['favorites','contactStars','medals','picked','itinerary'])if(Array.isArray(v[k]))s[k]=[...new Set(v[k].filter(x=>typeof x==='string'&&x.length<80))].slice(0,k==='itinerary'?5:500);
+  for(const [k,key] of [['daily','day'],['weekly','week']])if(v[k]&&typeof v[k]==='object'){s[k][key]=finite(v[k][key]);for(const c of ['walk','visit','chat','work','clean','delivery','park','read','sport'])s[k].counts[c]=finite(v[k].counts?.[c]);s[k].claimed=k==='daily'?(Array.isArray(v[k].claimed)?v[k].claimed.filter(x=>typeof x==='string').slice(0,3):[]):v[k].claimed===true;}
+  if(Array.isArray(v.ledger))s.ledger=v.ledger.filter(e=>e&&Number.isFinite(e.amount)&&Number.isFinite(e.at)&&typeof e.label==='string').slice(-100).map(e=>({amount:Math.max(-1e9,Math.min(1e9,e.amount)),at:finite(e.at),label:e.label.slice(0,80),kind:e.kind==='transfer'?'transfer':'cash'}));
+  if(Array.isArray(v.reminders))s.reminders=v.reminders.filter(e=>e&&typeof e.text==='string'&&Number.isFinite(e.at)&&e.at>=now()).slice(0,12).map(e=>({text:e.text.slice(0,70),at:finite(e.at)}));
+  s.tourActive=v.tourActive===true&&s.itinerary.length>0;const d=v.delivery;if(d&&typeof d.source==='string'&&typeof d.dest==='string'&&Number.isFinite(d.until)&&Number.isFinite(d.reward)&&['pickup','drop'].includes(d.stage))s.delivery={source:d.source,dest:d.dest,until:finite(d.until),reward:finite(d.reward,0,180),stage:d.stage};
+ }last={x:player.x,z:player.z};roll();}
+ function roll(){if(s.daily.day!==day){s.daily={day,counts:{},claimed:[]};s.chatDay={};if(s.lastGoalDay<day-1)s.streak=0;}const w=Math.floor((day-1)/7)+1;if(s.weekly.week!==w)s.weekly={week:w,counts:{},claimed:false};if(s.spendDay!==day){s.spendDay=day;s.spent=0;}if(s.litterDay!==day){s.litterDay=day;s.picked=[];}}
+ function add(k,n=1){roll();for(const p of [s.daily,s.weekly])p.counts[k]=(p.counts[k]||0)+n;}
+ function xp(n){s.xp+=n;}
+ function money(amount,label,kind='cash'){roll();if(!Number.isFinite(amount)||!amount)return;s.ledger.push({at:now(),amount,label:String(label).slice(0,80),kind});if(s.ledger.length>100)s.ledger.shift();if(kind==='cash'&&amount<0){const old=s.spent;s.spent-=amount;if(s.budget>0&&old<s.budget&&s.spent>=s.budget)notify('Городской телефон: дневной бюджет исчерпан');}}
+ function reward(n,label){cash+=n;money(n,label);xp(Math.max(5,Math.round(n/3)));}
+ const directory=()=>cityMapData().map((p,i)=>({...p,key:p.building?'b'+p.building.id:'p'+i}));
+ const get=k=>directory().find(p=>p.key===k), name=k=>get(k)?.name||'Неизвестное место';
+ const opened=p=>!!p&&(!p.building?.business||publicHours(p.building));
+ function at(p){return !!p&&(p.building?buildingAt(player)===p.building:!buildingAt(player)&&dist(player,p.destination)<2.5);}
+ function routeTo(p){if(!p)return false;selectMapPin({...p});hidePanel();notify('Маршрут: '+p.name);return true;}
+ function navigate(k){return routeTo(get(k));}
+ const district=()=>player.x>95?'Восточный деловой район':(player.z<0?'Северный':'Южный')+' '+(player.x<0?'запад':'восток');
+ const districtKey=()=>player.x>95?'east':(player.z<0?'n':'s')+(player.x<0?'w':'e');
+ const dailySets=[[['walk','Пройти пешком 120 м',120,45],['visit','Посетить 2 здания',2,35],['chat','Поговорить с 2 жителями',2,30]],[['walk','Пройти 180 м',180,50],['park','Посетить парк',1,30],['clean','Сдать 2 предмета на переработку',2,45]],[['delivery','Завершить доставку',1,60],['chat','Поговорить с жителем',1,20],['walk','Пройти 100 м',100,30]]];
+ const goals=()=>dailySets[(day-1)%dailySets.length];
+ const medals=[['walk','Первый километр',()=>s.meters>=1000],['tour','Путешественник',()=>s.tourDone>=1],['city','Пять адресов',()=>Object.keys(s.visits).length>=5],['social','Пять знакомых',()=>Object.keys(s.contacts).length>=5],['deliver','Курьер',()=>s.deliveries>=3],['green','Чистый город',()=>s.recycled>=10],['week','Семь дней подряд',()=>s.streak>=7],['club','Городской клуб',()=>Object.values(s.clubs).reduce((a,b)=>a+b,0)>=5],['district','Весь Модертон',()=>Object.keys(s.districts).length>=5],['save','Копилка',()=>s.goal>0&&bankBalance>=s.goal]];
+ function checkMedals(){for(const [key,label,test] of medals)if(!s.medals.includes(key)&&test()){s.medals.push(key);xp(35);notify('Достижение: '+label);cityAudio?.event('success',null,'ui',.6);}}
+ function claim(key){roll();const g=goals().find(g=>g[0]===key);if(!g||s.daily.claimed.includes(key)||(s.daily.counts[key]||0)<g[2])return false;s.daily.claimed.push(key);s.career.rep++;reward(g[3],'Ежедневная цель: '+g[1]);if(s.daily.claimed.length===3&&s.lastGoalDay!==day){s.streak=s.lastGoalDay===day-1?s.streak+1:1;s.lastGoalDay=day;xp(25);}save();return true;}
+ function claimWeek(){roll();if(s.weekly.claimed||(s.weekly.counts.walk||0)<800||(s.weekly.counts.delivery||0)<2||(s.weekly.counts.clean||0)<5)return false;s.weekly.claimed=true;s.career.rep+=3;reward(300,'Недельный вызов');save();return true;}
+ function moved(m,running){if(m<=0||m>2)return;s.meters+=m;if(running)s.run+=m;add('walk',m);}
+ function contact(n){if(!n||!Number.isInteger(n.id)||!npcs.includes(n))return;let k=String(n.id);s.contacts[k]=(s.contacts[k]||0)+1;if(s.chatDay[k]!==day){s.chatDay[k]=day;add('chat');}if(s.contacts[k]===1)xp(8);}
+ function visit(b){if(!b)return;const k='b'+b.id;if(s.visits[k]!==day){if(!s.visits[k])xp(10);s.visits[k]=day;add('visit');}}
+ function action(label,cost,p){if(p.type==='work')add('work');if(/почитать|книг/i.test(label))add('read');if(/трениров/i.test(label))add('sport');}
+ function jobs(){const candidates=directory().filter(p=>p.building?.business&&opened(p));const sources=candidates.filter(p=>['shop','food','bank','civic','work','library'].includes(p.type));return sources.flatMap((a,i)=>{const others=candidates.filter(b=>b.key!==a.key&&dist(a,b)>25);if(!others.length)return [];const b=others[(i*3+day)%others.length];return [{source:a.key,dest:b.key,reward:Math.round(45+dist(a,b)*.42),until:now()+180,stage:'pickup'}];}).slice(0,6);}
+ function accept(i){if(s.delivery)return false;const j=jobs()[i];if(!j)return false;s.delivery=j;save();return true;}
+ function courier(){const d=s.delivery;if(!d)return false;if(now()>d.until){s.delivery=null;s.failed++;save();notify('Срок доставки истёк');return false;}const p=get(d.stage==='pickup'?d.source:d.dest);if(!at(p)||!opened(p)){notify('Подойдите внутрь открытого заведения');return false;}if(d.stage==='pickup'){d.stage='drop';const stop=activeDeliveryStop();if(stop)selectMapPin({...stop});save();notify('Посылка получена. Следуй к получателю.');return true;}s.delivery=null;s.deliveries++;add('delivery');reward(d.reward,'Доставка: '+p.name);save();notify('Доставка завершена · +₴ '+d.reward);return true;}
+ // A deterministic set of collectible points near actual city bins. No extra NPCs or geometry.
+ let litterCache=null;function litter(){if(litterCache?.day===day)return litterCache.points;const pts=[];for(let i=0;i<publicBins.length;i++){const bin=publicBins[i];if((i+day)%3===0)continue;for(let j=0;j<8;j++){const a=(i*2.4+j*Math.PI/4+day*.2),p={x:bin.x+Math.cos(a)*1.3,z:bin.z+Math.sin(a)*1.3};if(cityBounds(p.x,p.z)&&!buildingAt(p)&&!onRoad(p.x,p.z)&&!blocked(p.x,p.z,{...p,floor:0},true)){pts.push({...p,key:'l'+i,bin:i,name:'Мусор для переработки'});break;}}if(pts.length>=18)break;}litterCache={day,points:pts};return pts;}
+ function nearestLitter(){return litter().filter(p=>!s.picked.includes(p.key)).reduce((a,p)=>!a||dist(player,p)<dist(player,a)?p:a,null);}
+ function collect(){roll();const p=nearestLitter();if(!p||buildingAt(player)||dist(player,p)>1.8||s.bag>=8)return false;s.picked.push(p.key);s.bag++;xp(2);save();cityAudio?.event('trash',player,'world',.6,8);notify('Подобрано · '+s.bag+'/8');return true;}
+ function binNearby(){return !buildingAt(player)&&publicBins.some(b=>dist(player,b)<2.1);}
+ function recycle(){if(!binNearby()||!s.bag)return false;const n=s.bag;s.bag=0;s.recycled+=n;add('clean',n);reward(n*8,'Переработка отходов');save();cityAudio?.event('trash',player,'world',.7,8);notify('Сдано: '+n+' · +₴ '+n*8);return true;}
+ function nearestBin(){return publicBins.reduce((a,b)=>!a||dist(player,b)<dist(player,a)?b:a,null);}
+ function club(k){const b=buildingAt(player),park=parkAt(player);if(k==='library'&&(!b||b.type!=='library'||!publicHours(b))||k==='gym'&&(!b||b.type!=='gym'||!publicHours(b))||k==='park'&&!park||k==='volunteer'&&(!b?.civic||!publicHours(b))||!['library','gym','park','volunteer'].includes(k))return false;if(s.clubDays[k]===day)return false;
+  if(k==='gym'&&(stats.energy<25||stats.food<20)){notify('Сначала отдохните и поешьте');return false;}
+  s.clubDays[k]=day;if(k==='volunteer'){s.volunteer++;timeAdd(30);stats.energy=clamp(stats.energy-5,0,100);reward(35,'Помощь городской администрации');}else{s.clubs[k]=(s.clubs[k]||0)+1;xp(15);timeAdd(k==='park'?20:30);stats.mood=clamp(stats.mood+(k==='gym'?18:12),0,100);if(k==='gym'){stats.energy=clamp(stats.energy-12,0,100);stats.hygiene=clamp(stats.hygiene-6,0,100);add('sport');}if(k==='library')add('read');if(k==='park')stats.energy=clamp(stats.energy+8,0,100);}save();notify('Занятие завершено');return true;}
+ function tick(dt){elapsed+=dt;if(elapsed<.45)return;elapsed=0;roll();checkHousingGuest();const b=buildingAt(player);if(b)visit(b);const dk=districtKey();if(!s.districts[dk]){s.districts[dk]=day;xp(12);}const p=parkAt(player);if(p&&s.clubDays.parkVisit!==day){s.clubDays.parkVisit=day;add('park');}
+  if(s.career.shift&&now()>=s.career.shift.end){s.career.shift=null;save();notify('Рабочая смена закончилась до сдачи всех этапов');}
+  if(s.delivery&&now()>s.delivery.until){s.delivery=null;s.failed++;notify('Срок доставки истёк');}
+  if(s.tourActive&&s.itinerary.length&&at(get(s.itinerary[0]))){const done=s.itinerary.shift();xp(6);if(s.itinerary.length){selectMapPin(get(s.itinerary[0]));notify('Точка посещена · следующая: '+name(s.itinerary[0]));}else{s.tourActive=false;s.tourDone++;xp(20);notify('Маршрут завершён: все точки посещены');}save();}
+  const due=s.reminders.filter(r=>r.at<=now());if(due.length){s.reminders=s.reminders.filter(r=>r.at>now());notify('Напоминание: '+due.map(r=>r.text).join(' · '));}
+  checkMedals();nearLitter=buildingAt(player)?null:nearestLitter();const q=$('cityQuick');if(q){const ready=nearLitter&&dist(player,nearLitter)<=1.8&&s.bag<8,drop=binNearby()&&s.bag>0;const stop=activeDeliveryStop(),deliveryReady=at(stop)&&opened(stop);q.hidden=!deliveryReady&&!ready&&!drop;q.textContent=deliveryReady?(s.delivery.stage==='pickup'?'Забрать посылку':'Передать посылку'):drop?'Сдать мусор · '+s.bag:'Подобрать мусор';q.dataset.action=deliveryReady?'courier':drop?'recycle':'collect';}
+ }
+ let trashBuffer=null,trashSignature='',trashCount=0;
+ function renderLitter(){if(fallback)return;const sig=day+':'+s.picked.join(',');if(sig!==trashSignature){trashSignature=sig;const out=[];for(const p of litter())if(!s.picked.includes(p.key)){const y=groundHeight(p.x,p.z),i=p.bin%3,rot=(p.bin*1.7+day)%6.28;if(i===0){box(p.x,y+.027,p.z,.22,.045,.15,rgb('eee8d4'),0,out,rot);box(p.x+.035,y+.052,p.z-.028,.09,.026,.07,rgb('c8c7bb'),0,out,rot+.6);}else if(i===1){box(p.x,y+.048,p.z,.25,.09,.085,rgb('699b7c'),0,out,rot);box(p.x+Math.cos(rot)*.14,y+.048,p.z+Math.sin(rot)*.14,.054,.07,.052,rgb('e9e7c9'),0,out,rot);box(p.x,y+.095,p.z,.095,.009,.086,rgb('e6dca8'),0,out,rot);}else{box(p.x,y+.053,p.z,.17,.10,.11,rgb('af5651'),0,out,rot);box(p.x,y+.108,p.z,.17,.01,.11,rgb('bfc3c3'),0,out,rot);}}if(!trashBuffer)trashBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,trashBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(out),gl.DYNAMIC_DRAW);trashCount=out.length;}if(trashCount)draw(trashBuffer,trashCount);}
+ function flatLitter(){for(const p of litter())if(!s.picked.includes(p.key)){ctx.fillStyle=p.bin%3===0?'#e9e3c9':p.bin%3===1?'#75aa83':'#b85c53';ctx.fillRect(p.x-.11,p.z-.08,.22,.16);}}
+ function marker(m,building){
+  if(paused||fallback||building||!nearLitter||dist(player,nearLitter)>16)return '';
+  if(!speechClear({...nearLitter,floor:0},player)||!visiblePoint(nearLitter,player))return '';
+  const point=project(m,nearLitter.x,groundHeight(nearLitter.x,nearLitter.z)+.35,nearLitter.z);
+  return point?`<div class="name civicMarker" style="left:${point[0]}px;top:${point[1]}px">♻ Подобрать мусор</div>`:'';
+ }
+ const btn=(label,act,arg='',disabled=false)=>`<button data-city-act="${act}" data-arg="${esc(arg)}" ${disabled?'disabled':''}>${esc(label)}</button>`, line=(title,detail,actions='')=>`<article class="city95row"><div><b>${esc(title)}</b><small>${esc(detail)}</small></div><div class="city95actions">${actions}</div></article>`, bar=(n,max)=>`<div class="city95bar"><i style="width:${clamp(n/max*100,0,100)}%"></i></div>`;
+ function howTo(steps,actions='',title='Как выполнить'){
+  return `<details class="city95tutorial"><summary>${esc(title)}</summary><ol>${steps.map(step=>`<li>${esc(step)}</li>`).join('')}</ol>${actions}</details>`;
+ }
+ function tutorial(key){
+  const guides={
+   walk:[['Выйди на улицу и иди пешком по тротуарам.','Счётчик обновляется по пройденным метрам.']],
+   orientation:[['Зайди внутрь трёх разных зданий. Подойдут магазин, библиотека или кафе.','Посещение засчитывается при входе. Затем вернись за наградой.'],btn('К новому зданию','tutorialNav','newBuilding')],
+   visit:[['Зайди внутрь нужного количества разных зданий за текущий игровой день.','Повторный вход в то же здание сегодня не добавит прогресс.'],btn('К следующему зданию','tutorialNav','dailyBuilding')],
+   network:[['Подойди к жителю на улице или в парке. Нажми E или «Действие», когда появится «Поговорить».','Выбери реплику и познакомься так с четырьмя разными жителями.'],btn('К парку','tutorialNav','park')],
+   chat:[['Подойди к жителю и нажми E или «Действие». Выбери реплику в диалоге.','Для счётчика за день выбирай разных жителей.'],btn('К парку','tutorialNav','park')],
+   park:[['Построй маршрут до парка и зайди внутрь его территории.','Как только появится название парка, посещение засчитается.'],btn('К ближайшему парку','tutorialNav','park')],
+   courier:[['Открой курьерскую службу и нажми «Принять» у заказа. Договор и репутация не нужны.','Войди в первое заведение и нажми «Забрать посылку».','Войди в заведение получателя и нажми «Передать посылку» до конца срока.'],btn('Открыть заказы','tab','courier')],
+   cleanup:[['Нажми «Найти мусор». Подойди к предмету и нажми F или «Подобрать мусор».','Дойди до урны по кнопке «К урне» и нажми F или «Сдать мусор».','В задания засчитывается именно сдача, а не подбор.'],btn('Найти мусор','litterNav','',!nearestLitter())+btn('К урне','binNav')],
+   employee:[['В разделе «Работа» выбери вакансию и отправь отклик.','Приди к стойке в рабочее время, пройди собеседование и подпиши договор.','Отметься у стойки, выполни все три этапа и получи зарплату. Повтори в другой игровой день.'],btn('Открыть вакансии','tab','jobs')],
+   mentor:[['Устройся на работу и заверши семь оплаченных смен у одного работодателя.','После третьей и седьмой смены должность и оплата повышаются автоматически.'],btn('Открыть договор','tab','jobs')]
+  };
+  const aliases={delivery:'courier',clean:'cleanup'};
+  const guide=guides[aliases[key]||key];
+  return guide?howTo(...guide):'';
+ }
+ function tutorialDestination(key){
+  const candidates=directory().filter(p=>{
+   if(key==='park')return p.type==='park';
+   if(!p.building||!opened(p))return false;
+   return key==='dailyBuilding'?s.visits[p.key]!==day:!s.visits[p.key];
+  });
+  return candidates.sort((a,b)=>dist(player,a.destination)-dist(player,b.destination))[0];
+ }
+ function activeDeliveryStop(){
+  const d=s.delivery;
+  return d&&get(d.stage==='pickup'?d.source:d.dest);
+ }
+ function courierMarkup(){
+  const d=s.delivery,p=activeDeliveryStop();
+  const guide=howTo(['Выбери заказ и нажми «Принять». Можно начать сразу.','Маршрут приведёт к отправителю. Войди внутрь и нажми «Забрать посылку» на экране или в телефоне.','После получения посылки маршрут переключится на получателя. Войди внутрь и нажми «Передать посылку».','Уложись в срок, указанный в заказе. Оплата поступит после передачи.'],'','Как стать курьером');
+  return `<h3>Курьерская служба</h3>${guide}${d?line(d.stage==='pickup'?'1 из 2 · Забрать посылку':'2 из 2 · Передать посылку',
+   (p?.name||'Точка доставки')+' · '+businessHours(p?.building)+' · до '+dayFmt(d.until)+' · ₴ '+d.reward,
+   btn(d.stage==='pickup'?'К отправителю':'К получателю','nav',p?.key)+btn(d.stage==='pickup'?'Забрать посылку':'Передать посылку','courier','',!at(p)||!opened(p))+btn('Отменить','cancel')):
+   jobs().map((j,i)=>line(name(j.source)+' → '+name(j.dest),'₴ '+j.reward+' · 3 игровых часа',btn('Принять','accept',i))).join('')||'<p>Заказов пока нет. Зайди сюда, когда заведения откроются.</p>'}
+   <p>Доставлено: ${s.deliveries} · не выполнено: ${s.failed}</p>${btn('К вакансиям','tab','jobs')}`;
+ }
+ const tabs=[['home','Профиль'],['housing','Жильё'],['goals','Цели'],['map','Места'],['jobs','Работа'],['courier','Курьер'],['clubs','Досуг'],['money','Финансы'],['social','Связи'],['news','Город']];
+ function body(){roll();if(tab==='housing')return housingMarkup();if(tab==='home')return `<div class="city95hero"><span>ПАСПОРТ МОДЕРТОНА</span><h2>Уровень ${1+Math.floor(s.xp/100)}</h2><p>${fmt(s.xp)} XP · ${fmt(s.xp%100)}/100 до следующего уровня</p>${bar(s.xp%100,100)}</div><div class="city95tiles">${[['Пешком',fmt(s.meters)+' м'],['Бегом',fmt(s.run)+' м'],['Адреса',Object.keys(s.visits).length+' / '+buildings.length],['Районы',Object.keys(s.districts).length+' / 5'],['Доставки',s.deliveries],['Серия дней',s.streak]].map(([a,b])=>`<div><small>${a}</small><strong>${b}</strong></div>`).join('')}</div><h3>Достижения · ${s.medals.length}/${medals.length}</h3>${medals.map(([k,n])=>line(n,s.medals.includes(k)?'Получено · 35 XP':'В процессе')).join('')}<h3>Печати посещений</h3>${Object.keys(s.visits).length?Object.entries(s.visits).map(([k,d])=>line(name(k),'Последний визит: день '+d,btn('Маршрут','nav',k))).join(''):'<p>Зайдите в любое здание, чтобы получить печать.</p>'}`;
+ if(tab==='goals')return `<h3>Городские задания · репутация ${s.career.rep}</h3>${cityContracts.map(([id,title,description,target,pay,rep,count])=>{const done=s.career.claims.includes(id),n=count();return line(title,description+' · '+Math.min(n,target)+'/'+target+' · ₴ '+pay+' · +'+rep+' репутации',btn(done?'Получено':'Забрать','careerClaim',id,done||n<target))+bar(n,target)+tutorial(id);}).join('')}<h3>Ежедневные задания · день ${day}</h3>${goals().map(([k,label,target,pay])=>{const count=s.daily.counts[k]||0,claimed=s.daily.claimed.includes(k);return line(label,`${fmt(Math.min(count,target))}/${target} · ₴ ${pay}`,btn(claimed?'Получено':'Забрать','claim',k,claimed||count<target))+bar(count,target)+tutorial(k);}).join('')}<p>Серия: ${s.streak} дней. Выполняйте все три задания каждый игровой день.</p><h3>Недельный вызов · неделя ${s.weekly.week}</h3>${line('800 м пешком',fmt(s.weekly.counts.walk||0)+' / 800')+tutorial('walk')+line('2 доставки',(s.weekly.counts.delivery||0)+' / 2')+tutorial('delivery')+line('5 предметов на переработку',(s.weekly.counts.clean||0)+' / 5')+tutorial('clean')}${btn(s.weekly.claimed?'Награда получена':'Получить ₴ 300','week','',s.weekly.claimed||(s.weekly.counts.walk||0)<800||(s.weekly.counts.delivery||0)<2||(s.weekly.counts.clean||0)<5)}`;
+ if(tab==='map'){let list=directory().filter(p=>(filter==='all'||filter==='fav'&&s.favorites.includes(p.key)||p.type===filter)&&(!onlyOpen||opened(p))&&p.name.toLowerCase().includes(query.toLowerCase()));return `<div class="city95tools"><input id="citySearch" placeholder="Поиск места" value="${esc(query)}"><select id="cityFilter">${[['all','Все места'],['fav','Избранное'],...Object.entries(cityMapTypes).map(([k,v])=>[k,v.label])].map(([k,v])=>`<option value="${k}" ${k===filter?'selected':''}>${esc(v)}</option>`).join('')}</select><label><input id="cityOpen" type="checkbox" ${onlyOpen?'checked':''}> Только открытые</label></div>${btn('Применить','filter')}${btn('Домой','homeRoute')}${btn('Ближайшее открытое','nearest')}<h3>Маршрут из нескольких точек · ${s.itinerary.length}/5${s.tourActive?" · активен":""}</h3>${s.itinerary.map(k=>line(name(k),'Следующая остановка',btn('Убрать','tourRemove',k))).join('')}${btn('Начать маршрут','tourStart','',!s.itinerary.length)}${btn('Очистить','tourClear','',!s.itinerary.length)}<h3>Справочник · ${list.length}</h3>${list.sort((a,b)=>dist(player,a)-dist(player,b)).map(p=>line(p.name,`${opened(p)?'Открыто':'Закрыто'} · ${fmt(dist(player,p))} м${p.building?.business?' · '+businessHours(p.building):''}`,btn('Идти','nav',p.key)+btn(s.favorites.includes(p.key)?'★':'☆','favorite',p.key)+btn('+ Маршрут','tourAdd',p.key,s.itinerary.includes(p.key)||s.itinerary.length>=5))).join('')}`;}
+ if(tab==='courier')return courierMarkup();
+ if(tab==='jobs'){const l=nearestLitter();return `<h3>Быстрый старт</h3>${line('Стать курьером','Заказы доступны сразу',btn('Открыть заказы','tab','courier'))}${careerMarkup()}<h3>Чистый город</h3>${tutorial('clean')}${line('Сбор на переработку',`${s.bag}/8 в сумке · сдано ${s.recycled}`,btn('Найти мусор','litterNav','',!l)+btn('Подобрать','collect','',!l||dist(player,l)>1.8||!!buildingAt(player)||s.bag>=8))}${line('Пункт сбора','₴ 8 за предмет',btn('К урне','binNav')+btn('Сдать','recycle','',!binNearby()||!s.bag))}`;}
+ if(tab==='clubs')return `<h3>Городские клубы</h3>${[['library','Читательский клуб','Чтение в библиотеке · 30 мин',p=>p.building?.type==='library'],['gym','Спортивный клуб','Лёгкое занятие · 30 мин',p=>p.building?.type==='gym'],['park','Клуб прогулок','Отдых в парке · 20 мин',p=>p.type==='park'],['volunteer','Волонтёрство','Помощь в администрации · 30 мин · ₴ 35',p=>p.building?.civic]].map(([k,n,d,f])=>{let p=directory().filter(f).sort((a,b)=>dist(player,a)-dist(player,b))[0];return line(n,d+' · посещений '+(k==='volunteer'?s.volunteer:s.clubs[k]||0),btn('Маршрут','nav',p?.key,!p)+btn(s.clubDays[k]===day?'Сегодня выполнено':'Участвовать','club',k,s.clubDays[k]===day));}).join('')}<p>Для участия нужно прийти на место. Каждое занятие доступно один раз в игровой день.</p>`;
+ if(tab==='money')return `<div class="city95tiles"><div><small>Наличные</small><strong>₴ ${fmt(cash)}</strong></div><div><small>Банк</small><strong>₴ ${fmt(bankBalance)}</strong></div><div><small>Расходы сегодня</small><strong>₴ ${fmt(s.spent)}</strong></div><div><small>Дневной лимит</small><strong>${s.budget?'₴ '+fmt(s.budget):'Не задан'}</strong></div></div><h3>Бюджет и цель накопления</h3><label>Лимит расходов в день<input id="cityBudget" type="number" min="0" max="1000000" value="${s.budget}"></label><label>Цель на банковском счёте<input id="cityGoal" type="number" min="0" max="1000000" value="${s.goal}"></label>${btn('Сохранить цели','budget')}${s.goal?bar(bankBalance,s.goal)+`<p>₴ ${fmt(bankBalance)} / ${fmt(s.goal)}</p>`:''}${btn('К банку','nav',directory().find(p=>p.building?.bank)?.key||'')}${btn('Ближайший банкомат','atmNav')}<div class="phoneSectionTitle">Карты Visa / MasterCard</div><div class="phoneMiniCards">${bankCards.length?bankCards.map(c=>bankCardHtml(c,true)).join(''):'<div class="phoneMiniCard">Нет карт · оформите их в ПриватБанке или банкомате</div>'}</div><h3>История операций</h3>${s.ledger.slice().reverse().map(e=>line(e.label,dayFmt(e.at)+' · '+(e.amount>0?'+':'−')+'₴ '+fmt(Math.abs(e.amount))+(e.kind==='transfer'?' · перевод':''))).join('')||'<p>История пополняется после покупок, работы и подработок.</p>'}`;
+ if(tab==='social')return `<h3>Знакомые · ${Object.keys(s.contacts).length}</h3>${Object.keys(s.contacts).sort((a,b)=>Number(s.contactStars.includes(b))-Number(s.contactStars.includes(a))).map(k=>{const n=npcs[Number(k)];return n?line(n.name,n.job+' · бесед: '+s.contacts[k]+' · '+n.state,btn(s.contactStars.includes(k)?'★':'☆','star',k)):''}).join('')||'<p>Ответьте жителю в диалоге, чтобы он появился в контактах.</p>'}<h3>Напоминания по игровому времени</h3><label>Что сделать<input id="cityReminder" maxlength="70" placeholder="Например, зайти в магазин"></label><label>Через сколько игровых минут<input id="cityDelay" type="number" min="1" max="1440" value="30"></label>${btn('Добавить','reminder','',s.reminders.length>=12)}${s.reminders.map((r,i)=>line(r.text,dayFmt(r.at),btn('Удалить','remRemove',i))).join('')}`;
+ return `<h3>Город сегодня · ${district()}</h3>${line('Погода',weather.name+' · '+(weather.rain>.3?'Дождь: осторожнее на дороге':'Уличные прогулки доступны'),btn('Прогноз','forecast'))}${line('Транспорт',cars.filter(c=>c.actualSpeed>.1).length+' машин в движении · '+cars.filter(c=>c.mode==='parked').length+' припарковано',btn('Статистика','traffic'))}${line('Заведения',businessBuildings.filter(publicHours).length+' из '+businessBuildings.length+' открыто')}${line('Жители',npcs.length+' постоянных · '+trafficVisitors.length+' гостей ресторана',btn('Симуляция','smart'))}<h3>Открытые места рядом</h3>${directory().filter(p=>p.building?.business&&opened(p)).sort((a,b)=>dist(player,a)-dist(player,b)).slice(0,6).map(p=>line(p.name,fmt(dist(player,p))+' м · '+businessHours(p.building),btn('Маршрут','nav',p.key))).join('')}`;
+ }
+ let phonePictures=[],cameraPending=false,phoneReturn='launcher';
+ const appIcons={housing:['#7259a4','M3 11l9-8 9 8 M5 10v11h14V10 M10 21v-7h4v7'],home:['#3e807b','M5 20v-2a7 7 0 0 1 14 0v2 M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8'],goals:['#d79d45','M5 4h14v16H5z M8 9l2 2 5-5 M8 15h8'],map:['#568c54','M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15m6-12v15'],jobs:['#5176bc','M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v2h4v-2'],courier:['#537fa5','M3 8l9-5 9 5v9l-9 5-9-5z M3 8l9 5 9-5 M12 13v9'],clubs:['#a05d9e','M4 10h16 M7 6v8 M17 6v8 M4 8v4m16-4v4 M9 18h6'],money:['#388367','M3 5h18v14H3z M3 10h18 M7 15h4'],social:['#5684ac','M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2'],news:['#bd675b','M4 4h13v16H4z M17 8h3v12h-3 M7 8h7m-7 4h7m-7 4h7'],camera:['#555c68','M3 7h4l2-3h6l2 3h4v13H3z M12 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8'],gallery:['#9c72bd','M3 4h18v16H3z M3 17l6-6 4 4 3-3 5 5 M16 8h.01'],settings:['#73828c','M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2 2m8.8 8.8 2 2m0-12.8-2 2m-8.8 8.8-2 2 M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10']};
+ function phoneIcon(k){const [color,path]=appIcons[k]||appIcons.home;return `<i class="phoneAppIcon" style="--appcolor:${color}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></i>`;}
+ function phoneApp(k,n){return `<button class="phoneApp" data-phone="${k}">${phoneIcon(k)}<span>${esc(n)}</span></button>`;}
+ const phoneSystemKey='moderton-phone-system';
+ const phoneSystem={theme:'dark',brightness:100};
+ try{
+  const savedSystem=JSON.parse(localStorage.getItem(phoneSystemKey)||'{}');
+  if(savedSystem?.theme==='light')phoneSystem.theme='light';
+  if(Number.isFinite(savedSystem?.brightness))phoneSystem.brightness=clamp(savedSystem.brightness,35,100);
+ }catch{}
+ const phoneHistory=[],phoneRecents=[];
+ let shadeReturn='launcher';
+ function savePhoneSystem(){try{localStorage.setItem(phoneSystemKey,JSON.stringify(phoneSystem));}catch{}}
+ const appTitle=k=>tabs.find(([key])=>key===k)?.[1]||({camera:'Камера',gallery:'Галерея',settings:'Настройки'}[k]||'Приложение');
+ const phoneTile=(symbol,label,key,active=false)=>`<button class="phoneTile" data-phone="${key}"${active?' aria-pressed="true"':''}><b aria-hidden="true">${symbol}</b>${esc(label)}</button>`;
+ function phoneAppHeader(key,title=appTitle(key)){
+  return `<header class="phoneAppHeader">${phoneIcon(key)}<h2>${esc(title)}</h2></header>`;
+ }
+ function phoneScreen(t){
+  const clock=fmtNpcTime(Math.floor(minutes));
+  if(t==='lock')return `<div class="phoneLock"><div class="phoneLockDate">День ${day} · ${esc(weather.name)}</div><div class="phoneLockTime">${clock.replace(':','<span>:</span>')}</div><button data-phone="launcher" class="phoneUnlock">Разблокировать <span aria-hidden="true">↑</span></button></div>`;
+  if(t==='shade'){
+   const d=s.delivery,shift=s.career.shift;
+   return `<section class="phoneShade"><header><strong>${clock}</strong><span>День ${day} · ${esc(weather.name)}</span></header>
+   <div class="phoneTiles">${phoneTile('◐',phoneSystem.theme==='dark'?'Тёмная тема':'Светлая тема','theme',phoneSystem.theme==='dark')}${phoneTile('♪','Звук города','sound')}${phoneTile('⌖','Карта','map')}${phoneTile('⚙','Настройки','settings')}</div>
+   <label class="phoneBrightness">Яркость экрана <input aria-label="Яркость экрана" type="range" data-phone-brightness min="35" max="100" value="${phoneSystem.brightness}"></label>
+   <h3>Уведомления</h3><div class="phoneNotices">${d?`<button data-phone="courier"><b>Курьер</b><span>${d.stage==='pickup'?'Забрать':'Передать'} посылку до ${esc(dayFmt(d.until))}</span></button>`:''}
+   ${shift?`<button data-phone="jobs"><b>Рабочая смена</b><span>Этап ${shift.step+1} из 3</span></button>`:''}
+   ${s.reminders.slice(0,3).map(r=>`<button data-phone="news"><b>Напоминание</b><span>${esc(r.text)}</span></button>`).join('')}
+   ${!d&&!shift&&!s.reminders.length?'<p>Нет новых уведомлений</p>':''}</div>
+   <button class="phoneShadeClose" data-phone="shade-close">Свернуть шторку</button></section>`;
+  }
+  if(t==='recents')return `<div class="phoneAppBody"><h2>Недавние</h2><div class="phoneRecentList">${phoneRecents.length?phoneRecents.map(k=>phoneApp(k,appTitle(k))).join(''):'<p>Открытые приложения появятся здесь.</p>'}</div></div>`;
+ if(t==='launcher')return `<div class="phoneWallpaper"><div class="phoneWidget"><small>ДЕНЬ ${day}</small><strong>${clock}</strong><span>${esc(weather.name)} · ₴ ${fmt(cash)}</span></div>
+   <button class="phoneSearch" data-phone="apps"><span aria-hidden="true">⌕</span> Все приложения <span aria-hidden="true">↑</span></button>
+   <div class="phoneGrid phoneHomeGrid">${[['goals','Задания'],['jobs','Работа'],['courier','Курьер'],['money','Финансы'],['housing','Жильё'],['settings','Настройки']].map(([k,n])=>phoneApp(k,n)).join('')}</div>
+   <div class="phoneDock">${phoneApp('social','Связи')}${phoneApp('map','Карта')}${phoneApp('camera','Камера')}${phoneApp('gallery','Галерея')}</div></div>`;
+ if(t==='apps')return `<div class="phoneAppBody phoneAppDrawer"><h2>Все приложения</h2><input id="phoneAppSearch" type="search" placeholder="Найти приложение" aria-label="Поиск приложений"><div class="phoneGrid">${tabs.map(([k,n])=>phoneApp(k,n)).join('')}${phoneApp('camera','Камера')}${phoneApp('gallery','Галерея')}${phoneApp('settings','Настройки')}</div><p id="phoneAppEmpty" hidden>Приложения не найдены</p></div>`;
+ if(t==='camera')return `<div class="phoneCamera">${phoneAppHeader('camera','Камера')}<div class="phoneCameraView"><canvas id="phoneView" width="480" height="640"></canvas><div class="phoneFocus"></div><span>ИГРОВАЯ КАМЕРА</span></div><div class="phoneCameraMode">ФОТО · 1×</div><div class="phoneCameraControls"><button data-phone="gallery" aria-label="Галерея">${phoneIcon('gallery')}</button><button class="phoneShutter" data-phone="capture" aria-label="Сделать фото"></button><button data-phone="launcher" aria-label="Домой">⌂</button></div><small id="phoneCameraStatus">Камера снимает вид игрока</small></div>`;
+ if(t==='gallery')return `<div class="phoneAppBody">${phoneAppHeader('gallery','Галерея')}<p>Снимки текущей сессии · ${phonePictures.length}/12</p><div class="phoneGallery">${phonePictures.map((x,i)=>`<button data-phone="photo:${i}" aria-label="Фото ${i+1}"><img src="${x}" alt="Снимок города ${i+1}"></button>`).join('')}</div>${phonePictures.length?'':'<p>Сделайте первый снимок в приложении «Камера».</p>'}<button data-phone="camera">Открыть камеру</button></div>`;
+ if(t.startsWith('photo:')){const i=Number(t.slice(6)),x=phonePictures[i];return `<div class="phoneAppBody">${phoneAppHeader('gallery','Фотография')}${x?`<img class="phoneFullPhoto" src="${x}" alt="Снимок города"><button data-phone="delete:${i}">Удалить снимок</button>`:''}<button data-phone="gallery">Назад в галерею</button></div>`;}
+ if(t==='settings')return `<div class="phoneAppBody">${phoneAppHeader('settings','Настройки')}<div class="phoneSettingsList"><button data-phone="theme">Тема экрана <strong>${phoneSystem.theme==='dark'?'Тёмная':'Светлая'}</strong></button><label class="phoneBrightness">Яркость экрана <input aria-label="Яркость экрана" type="range" data-phone-brightness min="35" max="100" value="${phoneSystem.brightness}"></label><button data-phone="sound">Звук города</button><button data-phone="lock">Заблокировать экран</button></div><p>Moderton OS 2</p></div>`;
+ return `<div class="phoneAppBody">${phoneAppHeader(t)}<div id="city95content">${body()}</div></div>`;}
+ function phoneFrame(){const c=$('phoneView');if(!c||$('overlay').style.display==='none')return;try{const g=c.getContext('2d');const r=c.width/c.height,sw=Math.min(cv.width,cv.height*r),sh=Math.min(cv.height,cv.width/r);g.drawImage(cv,(cv.width-sw)/2,(cv.height-sh)/2,sw,sh,0,0,c.width,c.height);}catch{}if(cameraPending){cameraPending=false;try{phonePictures.unshift(c.toDataURL('image/jpeg',.84));phonePictures=phonePictures.slice(0,12);if($('phoneCameraStatus'))$('phoneCameraStatus').textContent='Снимок сохранён · '+phonePictures.length+'/12';cityAudio?.event('uiClick',null,'ui',.7);}catch{if($('phoneCameraStatus'))$('phoneCameraStatus').textContent='Не удалось сохранить снимок';}}}
+ function open(t='lock',record=true){const previous=tab;cameraPending=false;const was=$('panel').querySelector('.phoneDevice')&&$('overlay').style.display!=='none';if(!was)phoneHistory.length=0;else if(record&&previous!==t)phoneHistory.push(previous);if(phoneHistory.length>24)phoneHistory.shift();tab=t;if(tabs.some(([key])=>key===t)||['camera','gallery','settings'].includes(t)){const i=phoneRecents.indexOf(t);if(i>=0)phoneRecents.splice(i,1);phoneRecents.unshift(t);if(phoneRecents.length>7)phoneRecents.pop();}panel(`<section class="navigationPanel city95 phoneDevice ${was?'phoneAlready':''}" aria-label="Смартфон Moderton"><div class="phoneSide sideVolume"></div><div class="phoneSide sidePower"></div><div class="phoneScreen modertonPhoneScreen" data-theme="${phoneSystem.theme}" data-app="${esc(t)}" style="--screen-dim:${1-phoneSystem.brightness/100};--phone-accent:${(appIcons[t]||appIcons.home)[0]}"><div class="phoneTopBar"><button class="phoneStatus" type="button" data-phone="shade" aria-label="Быстрые настройки"><span>${fmtNpcTime(Math.floor(minutes))}</span><span class="phoneIndicators">▂▄▆ <svg viewBox="0 0 24 13"><rect x="1" y="1" width="19" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="3" y="3" width="15" height="7" rx="1" fill="currentColor"/><path d="M22 4v5" stroke="currentColor" stroke-width="2"/></svg></span></button><button id="cityClose" type="button" aria-label="Убрать телефон"><span aria-hidden="true">×</span>Убрать</button></div><div class="phoneBody">${phoneScreen(t)}</div><footer class="phoneNav"><button data-phone="back" aria-label="Назад">‹</button><button class="phoneHome" data-phone="launcher" aria-label="Домой"><i></i></button><button data-phone="recents" aria-label="Недавние приложения">▢</button></footer></div></section>`);document.body.classList.add('phone-mode');$('cityClose').onclick=hidePanel;$('panel').querySelector('.city95').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.phone){const k=b.dataset.phone;if(k==='back'){open(phoneHistory.pop()||(tab==='lock'?'launcher':'lock'),false);return;}if(k==='shade'){if(tab==='shade')open(shadeReturn,false);else{shadeReturn=tab;open('shade',false);}return;}if(k==='shade-close'){open(shadeReturn,false);return;}if(k==='theme'){phoneSystem.theme=phoneSystem.theme==='dark'?'light':'dark';savePhoneSystem();open(tab,false);return;}if(k==='sound'){cityAudio?.settings();return;}if(k==='capture'){cameraPending=true;if($('phoneCameraStatus'))$('phoneCameraStatus').textContent='Снимаю…';return;}if(k.startsWith('delete:')){phonePictures.splice(Number(k.slice(7)),1);open('gallery');return;}open(k);return;}if(b.dataset.cityAct)handle(b.dataset.cityAct,b.dataset.arg);};
+  const screen=document.querySelector('.modertonPhoneScreen'),search=$('phoneAppSearch');
+  screen.addEventListener('input',event=>{
+   if(!event.target.matches('[data-phone-brightness]'))return;
+   phoneSystem.brightness=Number(event.target.value);
+   screen.style.setProperty('--screen-dim',1-phoneSystem.brightness/100);
+  });
+  screen.addEventListener('change',event=>{if(event.target.matches('[data-phone-brightness]'))savePhoneSystem();});
+  if(search)search.addEventListener('input',()=>{
+   const query=search.value.toLocaleLowerCase().trim();
+   let matches=0;
+   for(const app of screen.querySelectorAll('.phoneAppDrawer .phoneApp')){
+    app.hidden=!app.textContent.toLocaleLowerCase().includes(query);
+    if(!app.hidden)matches++;
+   }
+   $('phoneAppEmpty').hidden=matches>0;
+  });
+  let swipe=null;
+  screen.addEventListener('touchstart',event=>{
+   const finger=event.changedTouches[0],target=event.target;
+   if(tab==='lock'&&!target.closest('button'))swipe={kind:'unlock',x:finger.clientX,y:finger.clientY};
+   else if(target.closest('.phoneStatus')&&tab!=='shade')swipe={kind:'shade',x:finger.clientX,y:finger.clientY};
+  },{passive:true});
+  screen.addEventListener('touchcancel',()=>{swipe=null;},{passive:true});
+  screen.addEventListener('touchend',event=>{
+   if(!swipe)return;
+   const start=swipe,finger=event.changedTouches[0];swipe=null;
+   if(Math.abs(finger.clientX-start.x)>55)return;
+   const dy=finger.clientY-start.y;
+   if(start.kind==='unlock'&&dy< -45)open('launcher');
+   else if(start.kind==='shade'&&dy>45){shadeReturn=tab;open('shade',false);}
+  },{passive:true});
+ }
+
+ function handle(a,k){if(a.startsWith('housing')){if(!housingAction(a,k))open(tab);return;}if(a.startsWith('career')){handleCareer(a,k);open(tab);return;}let redraw=true;const p=get(k);switch(a){case 'tab':tab=k;break;case 'tutorialNav':if(routeTo(tutorialDestination(k)))return;notify('Подходящего места сейчас нет. Проверь часы работы.');break;case 'nav':if(navigate(k))return;break;case 'atmNav':{const a=directory().filter(p=>p.outdoorATM).sort((a,b)=>dist(player,a.destination)-dist(player,b.destination))[0];if(routeTo(a))return;notify('Банкоматы недоступны');break;}case 'homeRoute':{const h=directory().find(p=>p.building===homeSpawn);if(routeTo(h))return;break;}case 'nearest':{const p=directory().filter(p=>p.building?.business&&opened(p)&&(filter==='all'||filter==='fav'&&s.favorites.includes(p.key)||p.type===filter)).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(routeTo(p))return;notify('Нет открытых заведений');break;}case 'filter':query=$('citySearch').value.slice(0,80);filter=$('cityFilter').value;onlyOpen=$('cityOpen').checked;break;case 'favorite':if(p)s.favorites=s.favorites.includes(k)?s.favorites.filter(x=>x!==k):[...s.favorites,k];save();break;case 'tourAdd':if(p&&!s.itinerary.includes(k)&&s.itinerary.length<5)s.itinerary.push(k);save();break;case 'tourRemove':s.itinerary=s.itinerary.filter(x=>x!==k);s.tourActive=false;save();break;case 'tourClear':s.itinerary=[];s.tourActive=false;selectMapPin(null);save();break;case 'tourStart':if(s.itinerary.length){s.tourActive=true;save();if(navigate(s.itinerary[0]))return;s.tourActive=false;}break;case 'claim':claim(k);break;case 'week':claimWeek();break;case 'accept':if(accept(Number(k))&&routeTo(activeDeliveryStop())){notify('Заказ принят. Войди к отправителю и нажми «Забрать посылку».');return;}break;case 'courier':{const pickup=s.delivery?.stage==='pickup';if(courier()&&pickup&&s.delivery){hidePanel();return;}break;}case 'cancel':if(s.delivery){s.delivery=null;s.failed++;save();}break;case 'litterNav':{const q=nearestLitter();if(q&&routeTo({...q,destination:q}))return;break;}case 'binNav':{const b=nearestBin();if(b){let q=litter().find(p=>publicBins[p.bin]===b);if(!q)for(let i=0;i<8;i++){const a=i*Math.PI/4,v={x:b.x+1.3*Math.cos(a),z:b.z+1.3*Math.sin(a)};if(!onRoad(v.x,v.z)&&!blocked(v.x,v.z,{...v,floor:0},true)){q=v;break;}}if(q&&routeTo({...q,name:'Урна',destination:q}))return;}break;}case 'collect':if(!collect())notify('Подойдите к мусору');break;case 'recycle':if(!recycle())notify('Подойдите к урне с мусором');break;case 'club':if(!club(k))notify('Занятие доступно на месте, в рабочее время, один раз в день');break;case 'budget':s.budget=finite(Number($('cityBudget').value),0,1e6);s.goal=finite(Number($('cityGoal').value),0,1e6);save();break;case 'star':if(s.contacts[k])s.contactStars=s.contactStars.includes(k)?s.contactStars.filter(x=>x!==k):[...s.contactStars,k];save();break;case 'reminder':{const text=$('cityReminder').value.trim().slice(0,70),m=Number($('cityDelay').value);if(text&&m>=1&&m<=1440&&s.reminders.length<12){s.reminders.push({text,at:now()+m});save();}break;}case 'remRemove':s.reminders.splice(Number(k),1);save();break;case 'forecast':forecastPanel(false);return;case 'traffic':trafficPanel();return;case 'smart':smartPanel();return;default:redraw=false;}if(redraw)open(tab);}
+ restore(saved?.cityLife);
+ $('cityPhone').onclick=()=>open('lock');for(const [id,action] of [['desktopPhone',()=>open('lock')],['desktopGoals',()=>open('goals')],['desktopJobs',()=>open('jobs')],['desktopBank',()=>open('money')],['desktopMap',cityMapPanel],['desktopBag',()=>inventoryPanel()]])$(id).onclick=()=>{if(!paused)action();};$('cityQuick').onclick=()=>{if(paused)return;const action=$('cityQuick').dataset.action;if(action==='courier'){if(courier())$('cityQuick').hidden=true;}else if(action==='recycle')recycle();else collect();};
+ return {open,phoneFrame,tick,marker,housingAccess,isCareerBuilding,careerObject,careerMarker,renderLitter,flatLitter,moved,contact,visit,action,money,restore,snapshot:()=>s,claim,claimWeek,accept,courier,collect,recycle,club,nearestLitter,litter,jobs,handle};
+})();
+

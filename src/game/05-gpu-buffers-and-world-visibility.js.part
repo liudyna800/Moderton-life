@@ -1,0 +1,247 @@
+const db=gl.createBuffer(),shadowBuffer=gl.createBuffer();
+const gpuIndexExt=realGL?gl.getExtension('OES_element_index_uint'):null, gpuVaoExt=realGL?gl.getExtension('OES_vertex_array_object'):null;
+const gpuIndexRecords=new WeakMap(),gpuVaos=new WeakMap();
+// Reuse CPU staging memory. bufferData still snapshots exactly the used prefix.
+let dynamicVertices=new Float32Array(0);
+function uploadDynamic(buffer, vertices){
+ if(dynamicVertices.length<vertices.length){
+  dynamicVertices=new Float32Array(Math.max(vertices.length,dynamicVertices.length*2,4096));
+ }
+ dynamicVertices.set(vertices);
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,dynamicVertices.subarray(0,vertices.length),gl.DYNAMIC_DRAW);
+}
+function deleteStaticBuffer(buffer){if(!buffer)return;const index=gpuIndexRecords.get(buffer),vao=gpuVaos.get(buffer);if(vao&&gpuVaoExt)gpuVaoExt.deleteVertexArrayOES(vao);if(index?.ib)gl.deleteBuffer(index.ib);gl.deleteBuffer(buffer);gpuVaos.delete(buffer);gpuIndexRecords.delete(buffer);}const gpuAudit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
+function uploadStatic(data){const buffer=gl.createBuffer();if(fallback)return buffer;const src=data instanceof Float32Array?data:new Float32Array(data),n=src.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ if(n<90||(!gpuIndexExt&&n>65535)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
+ const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n),heads=new Map(),next=new Int32Array(n);let u=0;
+ for(let i=0;i<n;i++){let off=i*10,h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);let j=heads.get(h);while(j!==undefined&&j>=0){let equal=true;for(let k=0;k<10;k++)if(ob[j*10+k]!==bits[off+k]){equal=false;break;}if(equal)break;j=next[j];}if(j===undefined||j<0){j=u++;next[j]=heads.get(h)??-1;heads.set(h,j);for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;}
+ const use16=u<=65536,idx=use16?new Uint16Array(indices):indices;const cost=u*40+idx.byteLength;if(cost>=src.byteLength||(!use16&&!gpuIndexExt)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
+ gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,u*10),gl.STATIC_DRAW);const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuIndexRecords.set(buffer,{ib,n,type:use16?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});gpuAudit.originalVertices+=n;gpuAudit.uniqueVertices+=u;gpuAudit.indexedMeshes++;gpuAudit.bytesSaved+=src.byteLength-cost;return buffer;
+}
+function meshBounds(data){let a=[Infinity,Infinity,Infinity],b=[-Infinity,-Infinity,-Infinity];for(let i=0;i<data.length;i+=10)for(let j=0;j<3;j++){a[j]=Math.min(a[j],data[i+j]);b[j]=Math.max(b[j],data[i+j]);}return {a,b};}
+// World-space illumination atlas: all lamps are baked once, never chosen by camera position.
+const businessBuildings=buildings.filter(b=>['work','shop','cafe','library','gym'].includes(b.type)||b.kiosk||b.bank||b.mcd||b.church);
+const hoursByType={work:[480,1080],shop:[480,1260],cafe:[480,1320],library:[540,1140],gym:[420,1320]};
+const businessAudit={opened:0,closed:0,staffOpened:0,staffClosed:0,automaticOpened:0,automaticClosed:0,rejected:0,evacuations:0,atlasUpdates:0};
+for(const b of businessBuildings){const k=b.id%3*30;let [open,close]=b.church?[480,1200]:b.aurora?[480,1260]:b.civic?[540,1020]:b.bank?[510,1050]:b.mcd?[420,1380]:b.panoramic?[480,1140]:b.kiosk?[420+k,1260+k]:hoursByType[b.type]||[480,1140];if(!b.aurora&&!b.civic&&!b.bank&&!b.mcd&&!b.panoramic&&!b.kiosk&&!b.church){open+=k;close-=k;}if(b.name==='Офис Northline'){open=450;close=1200;}if(b.name==='Кофейня на углу'){open=480;close=1290;}b.business={open,close,phase:'open',lights:true,staff:[],keeper:null,lastEmployee:null};}
+function businessHours(b){return b?.business?fmtNpcTime(b.business.open)+'–'+fmtNpcTime(b.business.close):'';}
+function publicHours(b){return !b?.business||(minutes>=b.business.open&&minutes<b.business.close&&b.business.phase==='open');}
+function businessEntry(b,n){if(!b?.business)return true;const h=b.business;if(publicHours(b))return true;return !!(n&&n.work?.building===b&&minutes>=h.open-15&&minutes<h.open&&(h.phase==='staff'||h.keeper===n));}
+function businessPlan(b,n){if(!b?.business||publicHours(b))return true;const h=b.business;return !!(n&&n.work?.building===b&&minutes>=h.open-100&&minutes<h.open);}
+const LIGHT_SIZE=512,LIGHT_WORLD=280,LIGHT_MIN=-110;
+const lightAudit={lamps:lampRecords.length,windows:0,litWindows:0,windowQuads:0,textureSize:LIGHT_SIZE};
+function windowPower(b,f,i){const v=((Math.imul(b.id+11,73)^Math.imul(f.f+3,137)^Math.imul(i+5,193))>>>0)%100;if(b.kiosk||b.bank||b.mcd||b.aurora)return .94;return v<(b.type==='residence'||b.type==='home'?68:83)?(.68+(v%7)*.045):0;}
+let cachedStreetLight=null,cachedLampCores=null;
+function buildCityLightAtlas(initial=true){
+ const street=cachedStreetLight||new Float32Array(LIGHT_SIZE*LIGHT_SIZE);
+ const cores=cachedLampCores||new Float32Array(street.length);
+ const windows=new Float32Array(street.length),windowSpill=new Float32Array(street.length),step=LIGHT_WORLD/LIGHT_SIZE;
+ function splat(arr,x,z,r,power,dx=0,dz=0){const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step)),j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){let a=LIGHT_MIN+(i+.5)*step-x,c=LIGHT_MIN+(j+.5)*step-z,q=Math.hypot(a,c)/r;if(q>=1)continue;let dir=dx||dz?clamp((a*dx+c*dz+.8)/1.6,0,1):1;let fall=(1-q*q);arr[j*LIGHT_SIZE+i]+=power*fall*fall*dir;}}
+ if(!cachedStreetLight){
+  for(const l of lampRecords){
+   const park=l.model==='park',dx=l.dx||0,dz=l.dz||0;
+   splat(street,l.headX,l.headZ,park?7.8:13,park?1.05:1.42);
+   splat(cores,l.headX+dx*.95,l.headZ+dz*.95,park?3.6:5.8,park?.96:1.20);
+  }
+  cachedStreetLight=street;
+  cachedLampCores=cores;
+ }
+ for(const b of buildings)for(const f of b.floors){for(let i=0;i<f.windows.length;i++){const w=f.windows[i];if(initial){w.light=windowPower(b,f,i);lightAudit.windows++;if(w.light)lightAudit.litWindows++;}if(!w.light||b.business?.lights===false)continue;const dx=w.axis==='z'?w.side:0,dz=w.axis==='x'?w.side:0;const y=w.y-base;const power=w.light*(b.kiosk?.83:.62)/(1+y*.35);splat(windows,w.x+dx*.22,w.z+dz*.22,4.8+Math.min(y,8)*.35,power,dx,dz);
+  if(y<4) splat(windowSpill,w.x+dx*.72,w.z+dz*.72,2.8,power*1.2,dx,dz);
+ }
+ // Each pane gets the same light as its own window, including distant opaque LOD.
+ if(initial)for(const w of f.windows){for(let j=w.glassStart+9;j<w.glassEnd;j+=10)f.glassMesh[j]=(b.mcd||b.aurora?12:10)+w.light;lightAudit.windowQuads+=(w.glassEnd-w.glassStart)/60;}}
+
+ const bytes=new Uint8Array(street.length*4);for(let k=0;k<street.length;k++){bytes[k*4]=Math.round(clamp(street[k]/2,0,1)*255);bytes[k*4+1]=Math.round(clamp(windows[k]/2,0,1)*255);bytes[k*4+2]=Math.round(clamp(cores[k]/2,0,1)*255);bytes[k*4+3]=Math.round(clamp(windowSpill[k]/2,0,1)*255);}
+ return bytes;
+}
+const cityLightData=buildCityLightAtlas();let cityLightTexture=null;
+if(realGL){cityLightTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,LIGHT_SIZE,LIGHT_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,cityLightData);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);}
+function sampleCityLight(x,z){const i=clamp(Math.floor((x-LIGHT_MIN)/LIGHT_WORLD*LIGHT_SIZE),0,LIGHT_SIZE-1),j=clamp(Math.floor((z-LIGHT_MIN)/LIGHT_WORLD*LIGHT_SIZE),0,LIGHT_SIZE-1),k=(j*LIGHT_SIZE+i)*4;return [cityLightData[k]*2/255,cityLightData[k+1]*2/255];}
+function refreshBusinessLighting(){cityLightData.set(buildCityLightAtlas(false));businessAudit.atlasUpdates++;if(realGL){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,LIGHT_SIZE,LIGHT_SIZE,gl.RGBA,gl.UNSIGNED_BYTE,cityLightData);gl.activeTexture(gl.TEXTURE0);}}
+let lastLightBuilding=undefined,lastLightPower=-1;function interiorLight(b){const power=b?.business?.lights===false?0:1;if(lastLightBuilding!==b){gl.uniform4f(loc.uInteriorBox,b?.x||0,b?.z||0,b?b.w/2:0,b?b.d/2:0);lastLightBuilding=b;}if(lastLightPower!==power){gl.uniform1f(loc.uBuildingPower,power);lastLightPower=power;}}
+// Signal infrastructure: every regulated incoming road has a facing motor signal
+// and a pair of pedestrian heads at the actual crossing. All model parts share a local frame.
+const trafficHeads=[],signalPoles=[],signalApproaches=[],signalAudit={missing:[],staticTriangles:0,uploads:0,activeTriangles:0};
+const signalMetal=rgb('606a70'),signalDark=rgb('20272b'),signalTrim=rgb('343e43'),signalRubber=rgb('11191c');
+function signalTube(x,z,y0,y1,r0,r1,color,N=12,out=S){for(let i=0;i<N;i++){const a=i*2*Math.PI/N,b=(i+1)*2*Math.PI/N,point=(t,y,r)=>[x+r*Math.cos(t),y,z+r*Math.sin(t)],p=point(a,y0,r0),q=point(b,y0,r0),r=point(b,y1,r1),s=point(a,y1,r1);quad(p,q,r,s,norm([Math.cos((a+b)/2),(r0-r1)/(y1-y0),Math.sin((a+b)/2)]),color,0,out);tri([x,y1,z],s,r,[0,1,0],color,0,out);}}
+function signalHead(x,y,z,fx,fz,axis,nx,nz,arm,side){
+ const ped=axis==='ped',w=ped?.32:.36,h=ped?.66:1.06,depth=.27,angle=Math.atan2(-fx,fz),u=[fz,0,-fx],f=[fx,0,fz];
+ const point=(a,b,c)=>[x+a*u[0]+c*f[0],y+b,z+a*u[2]+c*f[2]],normal=(a,b,c)=>[a*u[0]+c*f[0],b,a*u[2]+c*f[2]];
+ const block=(a,b,c,W,H,D,col)=>{const p=point(a,b,c);box(...p,W,H,D,col,0,S,angle);};
+ // Moulded chamfered polycarbonate housing and a continuous gasket, not stacked boxes.
+ const oct=(W,H,r)=>[[-W/2+r,-H/2],[W/2-r,-H/2],[W/2,-H/2+r],[W/2,H/2-r],[W/2-r,H/2],[-W/2+r,H/2],[-W/2,H/2-r],[-W/2,-H/2+r]];
+ function shell(W,H,r,d0,d1,col){const p=oct(W,H,r);for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],nn=norm(normal(b[1]-a[1],a[0]-b[0],0));quad(point(...a,d0),point(...b,d0),point(...b,d1),point(...a,d1),nn,col);tri(point(0,0,d0),point(...b,d0),point(...a,d0),normal(0,0,-1),col);tri(point(0,0,d1),point(...a,d1),point(...b,d1),normal(0,0,1),col);}}
+ if(!ped)shell(w+.13,h+.13,.055,-.103,-.075,signalRubber);
+ shell(w,h,.038,-depth/2,depth/2,signalDark);shell(w-.026,h-.026,.029,depth/2+.002,depth/2+.012,signalTrim);
+ // Rear bracket, cable entry and two stainless fasteners.
+ block(0,-h*.30,-.178,.16,.09,.10,signalMetal);block(0,h*.30,-.178,.16,.09,.10,signalMetal);
+ block(0,0,-depth/2-.009,w-.065,h-.10,.018,signalRubber);
+ for(const a of [-1,1])for(const b of [-1,1])block(a*(w/2-.048),b*(h/2-.075),-depth/2-.022,.026,.026,.014,signalMetal);
+ for(let j=0;j<4;j++)block(0,-h*.15+j*.042,-depth/2-.022,w*.46,.015,.012,signalTrim);
+ const colors=ped?['red','green']:['red','yellow','green'],active={},detail={};
+ const ring=(out,cy,r0,r1,d0,d1,c,N=20)=>{for(let j=0;j<N;j++){const a=j*2*Math.PI/N,b=(j+1)*2*Math.PI/N,p=(t,r,d)=>point(Math.cos(t)*r,cy+Math.sin(t)*r,d);quad(p(a,r0,d0),p(b,r0,d0),p(b,r1,d1),p(a,r1,d1),norm(normal(Math.cos((a+b)/2),Math.sin((a+b)/2),.5)),c,0,out);}};
+ function disk(out,a,cy,r,d,col,glow=0,N=18){for(let j=0;j<N;j++){const t=j*2*Math.PI/N,k=(j+1)*2*Math.PI/N;tri(point(a,cy,d+.002),point(a+r*Math.cos(t),cy+r*Math.sin(t),d),point(a+r*Math.cos(k),cy+r*Math.sin(k),d),normal(0,0,1),col,glow,out);}}
+ function line(out,a,b,W,c,d){const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy),ox=-dy/l*W/2,oy=dx/l*W/2;quad(point(a[0]+ox,a[1]+oy,d),point(a[0]-ox,a[1]-oy,d),point(b[0]-ox,b[1]-oy,d),point(b[0]+ox,b[1]+oy,d),normal(0,0,1),c,-6,out);}
+ for(let i=0;i<colors.length;i++){const c=colors[i],cy=(colors.length-1-2*i)*(ped?.15:.172),r=ped?.115:.137,front=depth/2+.013,glass=front+.028,dim=rgb(c==='red'?'4b2527':c==='yellow'?'514623':'224438');active[c]=[];detail[c]=[];
+  if(!ped){ring(S,cy,r+.014,r+.010,front,front+.027,signalRubber);ring(S,cy,r+.010,r-.006,front+.027,glass,signalTrim);disk(S,0,cy,r-.006,glass,dim);}
+  else {block(0,cy,front+.009,.255,.255,.018,signalRubber);block(0,cy,front+.021,.226,.226,.008,dim);}
+  // Visor wraps around the upper half; its inner and outer skins close at the lip and sides.
+  const len=ped?.145:.22,rad=r+.012,N=10;for(let j=0;j<N;j++){const a=-.12+j*(Math.PI+.24)/N,b=-.12+(j+1)*(Math.PI+.24)/N,p=(t,R,D)=>point(R*Math.cos(t),cy+R*Math.sin(t),D),v=(t)=>normal(Math.cos(t),Math.sin(t),0);quad(p(a,rad,front),p(b,rad,front),p(b,rad,front+len),p(a,rad,front+len),v((a+b)/2),signalDark);quad(p(b,rad-.014,front),p(a,rad-.014,front),p(a,rad-.014,front+len),p(b,rad-.014,front+len),v((a+b)/2).map(v=>-v),signalRubber);quad(p(a,rad-.014,front+len),p(a,rad,front+len),p(b,rad,front+len),p(b,rad-.014,front+len),normal(0,0,1),signalTrim);if(j===0||j===N-1){const t=j===0?a:b;quad(p(t,rad-.014,front),p(t,rad,front),p(t,rad,front+len),p(t,rad-.014,front+len),normal(0,-1,0),signalDark);}}
+  const lit=rgb(c==='red'?'ff3b32':c==='yellow'?'ffd239':'46f582');
+  if(!ped){disk(active[c],0,cy,r-.007,glass+.005,lit,-6,20);const bright=rgb(c==='red'?'ffaba0':c==='yellow'?'fff4a6':'b1ffca');for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){const px=a*.025,py=b*.025;if(px*px+py*py>(r-.024)**2)continue;disk(detail[c],px,cy+py,.006,glass+.010,bright,-6,5);}}
+  else {const d=front+.03,head=[0,cy+.073];disk(active[c],head[0],head[1],.019,d,lit,-6,12);line(active[c],[0,cy+.046],[0,cy-.018],.030,lit,d);if(c==='red'){for(const sign of [-1,1]){line(active[c],[0,cy+.038],[sign*.041,cy-.006],.017,lit,d);line(active[c],[0,cy-.012],[sign*.022,cy-.087],.019,lit,d);}}else{line(active[c],[0,cy+.04],[-.045,cy+.007],.017,lit,d);line(active[c],[0,cy+.035],[.044,cy+.014],.017,lit,d);line(active[c],[0,cy-.012],[-.052,cy-.082],.019,lit,d);line(active[c],[0,cy-.012],[.053,cy-.061],.019,lit,d);}}
+ }
+ const head={id:trafficHeads.length,x,y,z,fx,fz,axis,nx,nz,arm,side,active,detail};trafficHeads.push(head);return head;
+}
+function signalPole(x,z,g,height){const p={x,z,g,height};signalPoles.push(p);const steel=signalMetal;
+ box(x,g+.045,z,.36,.09,.36,rgb('969f9c'));signalTube(x,z,g+.09,g+.20,.116,.094,signalDark);signalTube(x,z,g+.20,g+height,.067,.046,steel);signalTube(x,z,g+height,g+height+.04,.046,.027,signalTrim);box(x,g+.43,z+.058,.092,.23,.016,signalTrim);
+ for(const a of [-1,1])for(const b of [-1,1]){box(x+a*.125,g+.105,z+b*.125,.035,.027,.035,steel);}
+ streetSolids.push({x,z,w:.18,d:.18});return p;}
+const signalGeometryStart=S.length;
+for(const x of roads)for(const z of roads){const arms=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>dx===1?(x<90||x===90&&eastConnections.includes(z)):dx===-1?x>-90:dz===1?z<90:z>-90);if(arms.length<3)continue;
+ for(const [dx,dz] of arms){const arm=dx+','+dz,rx=-dz,rz=dx,heads=[],poles=[];
+  for(const side of [1,-1]){let pos=null;for(const along of [8.7,9.5,10.5,11.5]){for(const lateral of [6.15,6.7,7.25]){const px=x+dx*along+rx*lateral*side,pz=z+dz*along+rz*lateral*side;if(!cityBounds(px,pz)||mainRoadAt(px,pz)||civicRoadAt(px,pz)||streetSolids.some(o=>hitRect(px,pz,o,.39))||buildings.some(b=>Math.abs(px-b.x)<b.w/2+.65&&Math.abs(pz-b.z)<b.d/2+.65))continue;pos={x:px,z:pz,g:groundHeight(px,pz)};break;}if(pos)break;}
+   if(!pos){signalAudit.missing.push({x,z,arm,side});continue;}
+   const {x:px,z:pz,g}=pos;const pole=signalPole(px,pz,g,side===1?4.12:2.64);pole.side=side;pole.arm=arm;poles.push(pole);
+   if(side===1){const fx=dx,fz=dz;const hx=px+fx*.19,hz=pz+fz*.19;heads.push(signalHead(hx,g+3.51,hz,fx,fz,dx?'x':'z',x,z,arm,side));}
+   const fx=-rx*side,fz=-rz*side;heads.push(signalHead(px+fx*.19,g+2.14,pz+fz*.19,fx,fz,'ped',x,z,arm,side));
+  }
+  // Stop line across the incoming lane only; lies before the existing zebra.
+  const sx=x+dx*7.52+rx*2.5,sz=z+dz*7.52+rz*2.5;streetDecalQuad(sx,sz,dx?.18:4.7,dx?4.7:.18,col.white,roadY+.022);
+  signalApproaches.push({x,z,arm,heads,poles,dx,dz});
+ }
+}
+// Each incoming lane has a near head AND an independently oriented far-side repeater.
+// Four-way approaches share back-to-back housings on the existing tall poles.
+// At T junctions a repeater uses a far-side transverse pole, never an imaginary road arm.
+for(const a of signalApproaches){
+ const others=signalApproaches.filter(b=>b.x===a.x&&b.z===a.z),opposite=others.find(b=>b.dx===-a.dx&&b.dz===-a.dz),primary=a.heads.find(h=>h.axis!=='ped');
+ let pole=opposite?.poles.find(p=>p.side===1);
+ if(!pole){const candidates=others.flatMap(b=>b.poles).filter(p=>(p.x-a.x)*a.dx+(p.z-a.z)*a.dz<-5);candidates.sort((p,q)=>(q.height-p.height)||((p.x-a.x)*a.dx+(p.z-a.z)*a.dz)-((q.x-a.x)*a.dx+(q.z-a.z)*a.dz));pole=candidates[0];}
+ if(!pole||!primary){signalAudit.missing.push({x:a.x,z:a.z,arm:a.arm,repeater:true});continue;}
+ if(pole.height<4.12){signalTube(pole.x,pole.z,pole.g+pole.height,pole.g+4.12,.049,.046,signalMetal);signalTube(pole.x,pole.z,pole.g+4.12,pole.g+4.16,.046,.027,signalTrim);pole.height=4.12;}
+ const off=opposite?.poles.includes(pole) ? .21 : .35,hy=pole.g+3.51;
+ const hx=pole.x+a.dx*off,hz=pole.z+a.dz*off;
+ if(off>.25){const mx=(hx+pole.x)/2,mz=(hz+pole.z)/2;box(mx,hy,mz,a.dx?off:.10,.105,a.dz?off:.10,signalMetal);}
+ const h=signalHead(hx,hy,hz,a.dx,a.dz,a.dx?'x':'z',a.x,a.z,a.arm,2);h.repeater=true;a.heads.push(h);a.repeater=h;
+}
+signalAudit.repeaters=trafficHeads.filter(h=>h.repeater).length;
+signalAudit.staticTriangles=(S.length-signalGeometryStart)/30;
+// Choose ATM sites after parking, roads, buildings and other street fixtures have been placed.
+for(const [x,z,dx,dz] of [
+ [-83.3,-66,1,0],[-51.7,65,-1,0],[-6.7,-65,-1,0],[6.7,24,1,0],
+ [83.3,66,-1,0],[97.2,16,1,0],[127.4,-19,-1,0],[154,52.1,0,1]
+]){
+ for(const shift of [0,1.5,-1.5,3,-3,4.5,-4.5]){
+  if(placeStreetATM(x+shift*dz,z+shift*dx,dx,dz))break;
+ }
+}
+const streetChunks=[];if(!fallback){const bins=new Map();for(let i=0;i<S.length;i+=30){const x=(S[i]+S[i+10]+S[i+20])/3,z=(S[i+2]+S[i+12]+S[i+22])/3,key=Math.floor(x/22.5)+','+Math.floor(z/22.5);let ar=bins.get(key);if(!ar){ar=[];bins.set(key,ar);}for(let k=i;k<i+30;k++)ar.push(S[k]);}for(const ar of bins.values())streetChunks.push({buffer:uploadStatic(ar),count:ar.length,bounds:meshBounds(ar)});}
+S.length=0;
+function appendShellGlass(out,glass){
+ const seen=new Set();
+ for(let i=0;i+29<glass.length;i+=30){
+  const corners=[i,i+10,i+20];
+  const key=corners.map(k=>glass.slice(k,k+3).map(x=>Math.round(x*100000)).join(',')).sort().join('|');
+  if(seen.has(key))continue;
+  seen.add(key);
+  for(const k of corners)out.push(glass[k],glass[k+1],glass[k+2],glass[k+3],glass[k+4],glass[k+5],.32,.40,.46,glass[k+9]);
+ }
+}
+for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
+function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
+// Opaque facade rectangles are separate from gameplay geometry.
+function registerOccludingWall(building,floor,x,y,z,w,h,d){
+ if(fallback||floor.shellEnd!==undefined)return;
+ const axis=w<d?0:2, depth=axis===0?w:d, span=axis===0?d:w;
+ if(depth>.32||span<2||h<1.25)return;
+ const along=axis===0?z:x,center=axis===0?x:z;
+ (building.occludingWalls??=[]).push({
+  axis,center,depth,minU:along-span/2,maxU:along+span/2,minY:y-h/2,maxY:y+h/2
+ });
+}
+function mergeOccludingWalls(walls){
+ const groups=new Map();
+ for(const wall of walls){
+  const key=[wall.axis,wall.center,wall.depth,wall.minU,wall.maxU].join(',');
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(wall);
+ }
+ const merged=[];
+ for(const group of groups.values()){
+  group.sort((a,b)=>a.minY-b.minY);
+  let previous=null;
+  for(const wall of group){
+   if(previous&&wall.minY<=previous.maxY)previous.maxY=Math.max(previous.maxY,wall.maxY);
+   else{previous={...wall};merged.push(previous);}
+  }
+ }
+ return merged;
+}
+const OCCLUSION_MARGIN=.06;
+function cameraOccluders(eye,m,planes){
+ const result=[];
+ for(const building of buildings){
+  if(!building.occludingWalls||dist(building,player)>24)continue;
+  for(const wall of building.occludingWalls){
+   const {axis,center,depth,minU,maxU,minY,maxY}=wall;
+   const along=2-axis,direction=Math.sign(center-eye[axis]);
+   const plane=center-direction*depth/2,distance=(plane-eye[axis])*direction;
+   if(distance<.4||maxU-minU<=OCCLUSION_MARGIN*2||maxY-minY<=OCCLUSION_MARGIN*2)continue;
+   if(!boxInFrustum(planes,axis===0?plane:minU,minY,axis===0?minU:plane,
+                               axis===0?plane:maxU,maxY,axis===0?maxU:plane))continue;
+   // Reject faces cut by the camera near plane.
+   const nearDepth=m[axis*4+3]*plane+m[along*4+3]*(m[along*4+3]>0?minU:maxU)
+     +m[7]*(m[7]>0?minY:maxY)+m[15];
+   if(nearDepth<=VIEW_NEAR+.04)continue;
+   result.push({...wall,along,direction,distance,score:(maxU-minU)*(maxY-minY)/(distance*distance)});
+  }
+ }
+ result.sort((a,b)=>b.score-a.score);
+ return result.slice(0,16);
+}
+function projectedIntervalFits(min,max,origin,near,far,wallMin,wallMax){
+ const lower=origin+(min-origin)*(min<origin?near:far);
+ const upper=origin+(max-origin)*(max>origin?near:far);
+ return lower>=wallMin+OCCLUSION_MARGIN&&upper<=wallMax-OCCLUSION_MARGIN;
+}
+function wallHidesBounds(wall,bounds,eye){
+ const {axis,along,direction,distance}=wall;
+ const {a,b}=bounds;
+ const closest=((direction>0?a[axis]:b[axis])-eye[axis])*direction;
+ if(closest<=distance+.05)return false;
+ const furthest=((direction>0?b[axis]:a[axis])-eye[axis])*direction;
+ const near=distance/closest,far=distance/furthest;
+ return projectedIntervalFits(a[along],b[along],eye[along],near,far,wall.minU,wall.maxU)
+     && projectedIntervalFits(a[1],b[1],eye[1],near,far,wall.minY,wall.maxY);
+}
+function inFrustum(bounds,planes){
+ const {a,b}=bounds;
+ return boxInFrustum(planes,a[0],a[1],a[2],b[0],b[1],b[2]);
+}
+function boxInFrustum(planes,minX,minY,minZ,maxX,maxY,maxZ){
+ for(const p of planes){
+  const distance=p[0]*(p[0]>0?maxX:minX)+p[1]*(p[1]>0?maxY:minY)+p[2]*(p[2]>0?maxZ:minZ)+p[3];
+  if(!(distance>=0))return false;
+ }
+ return true;
+}
+// Buildings can be rejected as a group before testing their individual floors.
+const buildingRenderBounds=new WeakMap();
+function renderBoundsFor(b){
+ if(!buildingRenderBounds.has(b)){
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(const f of b.floors)for(let axis=0;axis<3;axis++){
+   min[axis]=Math.min(min[axis],f.bounds.a[axis]);
+   max[axis]=Math.max(max[axis],f.bounds.b[axis]);
+  }
+  buildingRenderBounds.set(b,{a:min,b:max});
+ }
+ return buildingRenderBounds.get(b);
+}
+let renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};
+const worldAttributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
+function draw(buf,count){if(!count||fallback)return;const index=gpuIndexRecords.get(buf);let vao=gpuVaoExt&&gpuVaos.get(buf);if(gpuVaoExt&&vao){gpuVaoExt.bindVertexArrayOES(vao);}else{if(gpuVaoExt){vao=gpuVaoExt.createVertexArrayOES();gpuVaoExt.bindVertexArrayOES(vao);gpuVaos.set(buf,vao);}gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(const [n,size,offset] of worldAttributes){gl.enableVertexAttribArray(loc[n]);gl.vertexAttribPointer(loc[n],size,gl.FLOAT,false,40,offset)}if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);}if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);else gl.drawArrays(gl.TRIANGLES,0,count/10);if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);else if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuAudit.drawCalls++;gpuAudit.submittedVertices+=count/10;}

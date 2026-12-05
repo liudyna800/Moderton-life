@@ -1,0 +1,531 @@
+const citizenModels=new Map();
+const uniformAudit={putOn:0,takenOff:0,cpuModels:0,gpuModels:0};
+const uniformStaff=[...mcdStaff,...bankStaff,...auroraStaff];
+function uniformProfile(n){
+ const p=n.civilianAppearance,b=n.work.building;
+ if(b.aurora){
+  return {...p,uniform:'aurora',cashier:Boolean(n.auroraStation.lane),
+   shirt:rgb('ffc528'),accent:rgb('bd2434'),pants:rgb('282b30'),shoe:rgb('20232a'),
+   kind:3,bag:false};
+ }
+ if(b.mcd){const manager=n.job==='администратор зала';return {...p,uniform:manager?'mcdManager':'mcd',shirt:rgb(manager?'7a3136':'353c3b'),pants:rgb('292d31'),shoe:rgb('202528'),accent:rgb('ffbc0d'),kind:manager?0:3,bag:false};}return {...p,uniform:'bank',shirt:rgb(n.job==='менеджер отделения'?'263341':'303e48'),pants:rgb('303841'),shoe:rgb('24282c'),accent:rgb('73b844'),kind:0,bag:false};}
+function syncUniform(n){if(!n.workAppearance)return false;const b=n.work.building,h=b.business,inside=buildingAt(n)===b,shift=minutes>=n.shiftStart&&minutes<n.shiftEnd,opening=n.keyholder&&h.phase==='staff'&&minutes<n.shiftStart;const on=inside&&(shift||opening)&&h.phase!=='closed';if(on===n.inUniform)return false;n.inUniform=on;n.appearance=on?n.workAppearance:n.civilianAppearance;uniformAudit[on?'putOn':'takenOff']++;return true;}
+function syncUniforms(){for(const n of uniformStaff)syncUniform(n);}
+
+const shadeColor=(c,k)=>c.map(v=>clamp(v*k,0,1));
+function baseCitizenProfile(n,i){let h=0;for(const ch of n.name)h=(Math.imul(h,31)+ch.charCodeAt(0))>>>0;const r=()=>{h=(Math.imul(h,1664525)+1013904223)>>>0;return h/4294967296};const pickLocal=a=>a[Math.floor(r()*a.length)];return {height:.94+r()*.13,build:.91+r()*.15,hair:rgb(pickLocal(['382b26','5b4030','302c2a','947650','6b5142','211e20','a68c69'])),style:i%5,pants:rgb(pickLocal(['344456','424748','59574c','304456','696b70','3d5053'])),shoe:rgb(pickLocal(['34383b','53504b','b9b9af','26323b'])),eye:rgb(pickLocal(['574633','4d645e','657988','473b32'])),shirt:n.color,skin:n.skin,kind:i%4,glasses:i%7===1||i%7===4,bag:i%6===3,phase:r()*6.28};}
+// 35 authored looks: seven garment constructions, five palettes and face profiles each.
+const citizenLooks=[
+ ['Рубашка и жилет','vest',['596d83','84694e','476c65','685b82','8b5d5a']],
+ ['Спортивная куртка','track',['395e8b','a34f47','4e7962','6a607f','b08548']],
+ ['Свитер с высоким воротом','knit',['ad8a6d','4d6c77','936b86','727e52','b6a183']],
+ ['Джинсовая куртка','denim',['537fa0','5b6c83','46667b','758c9a','40546c']],
+ ['Поло','polo',['e0d8c1','537d70','975b59','637ca0','a88c4d']],
+ ['Куртка с карманами','utility',['827451','5c7365','4c5566','976e54','797986']],
+ ['Кардиган','cardigan',['7c6460','657e89','8d7796','6c8262','b29977']]
+].flatMap(([name,garment,colors],group)=>colors.map((color,j)=>({id:group*5+j+1,name,garment,color,accent:['e0d6c6','405566','d4bda0','b8c8be','eee0c9'][(j+group)%5],style:(j+group)%5,hair:['362923','78553a','29272b','ac8b60','63463d'][(j+2*group)%5],face:j,glasses:(j+group)%3===0,bag:(j+2*group)%5===1,beard:(j===3&&group%2===0),shoe:['343b40','a9a79d','59463b','3c4f62','d1c8b6'][(j+group)%5]})));
+function classicCitizenProfile(n,i){const p=baseCitizenProfile(n,i);const k=i>=201?i-201:i;const idx=Math.floor((k+1)*35/200)-1;if(Math.floor((k+1)*35/200)===Math.floor(k*35/200)||!citizenLooks[idx])return p;const v=citizenLooks[idx];return {...p,lookId:v.id,lookName:v.name,garment:v.garment,accent:rgb(v.accent),shirt:rgb(v.color),hair:rgb(v.hair),style:v.style,face:v.face,glasses:v.glasses,bag:false,beard:v.beard,shoe:rgb(v.shoe),kind:v.garment==='polo'?3:0};}
+// Smooth elliptical cross sections. rings = [height, half-width, half-depth, front offset].
+const hairCuts=[
+ [0,.005,.012,0,.12],[0,.009,.031,.010,.34],[1,.012,.045,.027,.30],[1,.014,.025,-.022,.26],
+ [2,.016,.037,.009,.67],[2,.011,.023,.014,.40],[1,.010,.048,-.034,.16],[3,.013,.029,0,.38],
+ [3,.016,.043,.033,.55],[3,.018,.027,-.025,.68],[4,.011,.016,.008,.29],[4,.017,.031,-.025,.51]
+];
+const outfitCuts=[
+ ['denim',1.07,1.02,0],['hood',1.12,1.13,0],['cardigan',.98,.99,0],['polo',.95,.92,3],
+ ['knit',1.06,1.04,0],['track',1.00,.92,0],['vest',1.08,.98,3],['utility',1.12,1.07,0],
+ ['linen',1.03,1.08,3],['overshirt',1.16,1.09,0],['henley',.94,1.02,0],['tunic',1.09,1.04,0],
+ ['bomber',1.15,1.00,0],['sweater',1.11,1.06,0],['blazer',1.04,.96,0],['jersey',.96,.90,3]
+];
+const outfitColors=['48677c','6a7461','ac805b','7b5252','b67c77','596286','8a7959','556462','446d68','5f4c73','9b9e86','685d50','b28956','384b62','88604c','596344','91727d','5e7789','866267','486065'];
+// Distinct silhouettes share the scalp geometry and use a small number of
+// coarse shapes, so hairstyles stay recognizable at all model detail levels.
+const feminineFirstNames=new Set([
+ 'Марина','София','Ирина','Анна','Лиза','Вера','Мила','Юлия','Нина','Кира','Ева','Оля','Таисия','Лена','Алиса',
+ ...firstNames.slice(firstNames.indexOf('Агата'))
+]);
+const shortHairShapes=['buzz','fade','part','quiff','crop','curls','slick','undercut','waves','tail','shag','bun'];
+const longHairShapes=['bob','lob','layers','pixie','curls','pony','highPony','braid','twinBraids','bun','doubleBun','swept','waves','long'];
+function citizenProfile(n,i){
+ const p=classicCitizenProfile(n,i);
+ const hairId=(i*137+23)%300,outfitId=(i*149+11)%320;
+ const shapes=feminineFirstNames.has(n.name.split(' ')[0])?longHairShapes:shortHairShapes;
+ const hairShape=shapes[(i*29+Math.floor(i/7))%shapes.length];
+ const h=hairCuts[hairId%12],variation=Math.floor(hairId/12);
+ const taper=variation%5,length=Math.floor(variation/5);
+ const [style,thickness,rise,part,wave]=h;
+ const cut=outfitCuts[outfitId%16],tone=Math.floor(outfitId/16);
+ const [garment,shoulders,legFit,kind]=cut;
+ return {...p,hairId,outfitId,style,hairShape,garment,shoulders,legFit,kind,
+  face:p.face??(i%5),hairFit:{thickness:thickness+taper*.0019,rise:rise+length*.0045,
+   part:part+((taper-2)*.0045),wave:wave+length*.066,drop:length*.008+taper*.0024},
+  shirt:rgb(outfitColors[(tone+(outfitId%16)*7)%20]),
+  accent:rgb(outfitColors[(tone*3+(outfitId%16)*3+8)%20]),
+  pants:rgb(['323c48','4c4d4a','576067','454d44','766754','55505e'][(tone+outfitId%16)%6])};
+}
+function humanLoft(out,rings,c,N=12){const p=[],ns=[];for(let i=0;i<rings.length;i++){const [y,rx,rz,cz=0]=rings[i],lo=rings[Math.max(0,i-1)],hi=rings[Math.min(rings.length-1,i+1)],dy=hi[0]-lo[0]||1;for(let j=0;j<N;j++){let a=j*2*Math.PI/N,co=Math.cos(a),si=Math.sin(a),dx=(hi[1]-lo[1])*co/dy,dz=((hi[2]-lo[2])*si+(hi[3]||0)-(lo[3]||0))/dy,nx=co/Math.max(rx,.001),nz=si/Math.max(rz,.001);p.push([rx*co,y,rz*si+cz]);ns.push(norm([nx,-(nx*dx+nz*dz),nz]));}}const emit=(a,b,d)=>{for(const i of [a,b,d])out.push(...p[i],...ns[i],...c,0)};for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){let a=i*N+j,b=i*N+(j+1)%N;emit(a,b,a+N);emit(b,b+N,a+N);}}
+function humanOval(out,x,y,z,rx,ry,rz,c,N=12,M=8){const p=[],ns=[];for(let i=0;i<=M;i++){let a=-Math.PI/2+Math.PI*i/M;for(let j=0;j<N;j++){let b=j*2*Math.PI/N,dx=Math.cos(a)*Math.cos(b),dy=Math.sin(a),dz=Math.cos(a)*Math.sin(b);p.push([x+rx*dx,y+ry*dy,z+rz*dz]);ns.push(norm([dx/rx,dy/ry,dz/rz]));}}const emit=(a,b,d)=>{for(const i of [a,b,d])out.push(...p[i],...ns[i],...c,0)};for(let i=0;i<M;i++)for(let j=0;j<N;j++){let a=i*N+j,b=i*N+(j+1)%N;emit(a,b,a+N);emit(b,b+N,a+N);}}
+// Hair and skin share a single skull profile and angular grid at every LOD.
+const skullRings=[[1.485,.006,.015,.018],[1.50,.040,.045,.013],[1.53,.073,.072,.005],[1.57,.091,.085,.001],[1.62,.096,.088,-.002],[1.67,.089,.083,-.008],[1.71,.062,.061,-.01],[1.733,.014,.018,-.008],[1.736,.001,.001,-.008]];
+function hairline(style,az){const front=Math.sin(az),f=Math.max(0,front),back=Math.max(0,-front);const sides=1-f;const sideY=[1.620,1.615,1.607,1.558,1.613][style],frontY=[1.674,1.675,1.662,1.671,1.678][style];return sideY+(frontY-sideY)*Math.pow(f,.65)-[.038,.045,.04,.045,.046][style]*back+(style===1?.010*Math.cos(az)*f:style===2?.008*Math.cos(az*2)*f:0);}
+function skullSection(y){for(let i=1;i<skullRings.length;i++){const a=skullRings[i-1],b=skullRings[i];if(y<=b[0]){const t=clamp((y-a[0])/(b[0]-a[0]),0,1);return a.slice(1).map((v,j)=>v+(b[j+1]-v)*t);}}return skullRings.at(-1).slice(1);}
+function citizenHairCut(style,fit,N,az){
+ const f=Math.sin(az),cx=Math.cos(az),front=Math.max(0,f),back=Math.max(0,-f);
+ const flow=fit?.wave??.22,sweep=fit?.part||0;
+ const temple=Math.pow(Math.abs(cx),5)*(.32+.68*front);
+ const fringe=Math.pow(front,4)*Math.max(0,Math.sin(az*3.3+sweep*55))*(.005+flow*.012);
+ return clamp(hairline(style,az)+.011+temple*.010-fringe-(fit?.drop||0)*back*.90
+  +sweep*cx*front+(N>12?Math.sin(az*11+sweep*170)*.0035:0),1.495,1.709);
+}
+function humanScalp(out,p,rings,N,col){
+ const base=[];
+ humanLoft(base,rings,col,N);
+ const [style,fit]=hairDimensions(p);
+ const cuts=Array.from({length:N},(_,j)=>citizenHairCut(style,fit,N,j*2*Math.PI/N)+.003);
+ const hair=p.hair.map((c,i)=>clamp(c*.93+(i===0?.012:.007),0,1));
+ const push=(poly,color)=>{
+  for(let i=1;i+1<poly.length;i++)for(const v of [poly[0],poly[i],poly[i+1]])out.push(...v.slice(0,6),...color,0);
+ };
+ function slice(poly,distances,sign){
+  const loop=[];
+  for(let i=0;i<3;i++){
+   const j=(i+1)%3,a=distances[i]*sign,b=distances[j]*sign;
+   if(a>=0)loop.push(poly[i]);
+   if(a*b<0){
+    const t=a/(a-b);
+    loop.push(poly[i].map((v,k)=>v+(poly[j][k]-v)*t));
+   }
+  }
+  return loop;
+ }
+ for(let i=0;i<base.length;i+=30){
+  const cell=Math.floor(i/60)%N,next=(cell+1)%N;
+  const columns=i%60===0?[cell,next,cell]:[next,next,cell];
+  const d=columns.map((column,j)=>base[i+j*10+1]-cuts[column]);
+  if(d.every(v=>v<0)){
+   out.push(...base.slice(i,i+30));
+   continue;
+  }
+  const poly=[base.slice(i,i+10),base.slice(i+10,i+20),base.slice(i+20,i+30)];
+  if(d.every(v=>v>=0))push(poly,hair);
+  else{push(slice(poly,d,-1),col);push(slice(poly,d,1),hair);}
+ }
+}
+const hairShapeFits={
+  buzz:[0,.004,.005,0],fade:[0,.007,.011,0],part:[1,.013,.021,0],quiff:[1,.023,.062,0],
+  crop:[2,.014,.014,0],curls:[2,.025,.035,.010],slick:[1,.012,.012,0],
+  undercut:[0,.012,.048,0],waves:[2,.019,.035,.020],tail:[1,.012,.021,0],
+  shag:[3,.019,.026,.027],bun:[4,.013,.02,0],bob:[3,.016,.024,.028],lob:[3,.018,.028,.033],
+  layers:[3,.021,.028,.033],pixie:[1,.011,.018,0],pony:[1,.013,.021,0],
+  highPony:[1,.014,.028,0],braid:[1,.013,.022,0],twinBraids:[1,.013,.020,0],
+  doubleBun:[1,.013,.022,0],swept:[2,.014,.038,.006],long:[3,.018,.029,.038]
+};
+function hairDimensions(p){
+ const shape=p.hairShape,shapeFit=hairShapeFits[shape];
+ if(p.uniform==='mcd')return [0,null];
+ if(!shapeFit)return [p.style??0,p.hairFit];
+ const [style,thickness,rise,drop]=shapeFit;
+ return [style,{...p.hairFit,thickness,rise,drop,part:shape==='slick'?-.025:p.hairFit?.part}];
+}
+function humanHair(out,p,N,M){
+ const capped=p.uniform==='mcd',[style,fit]=hairDimensions(p);
+ const thickness=fit?.thickness??[.010,.016,.014,.016,.012][style];
+ const rise=fit?.rise??[.010,.026,.020,.016,.013][style];
+ const sweep=fit?.part||0,flow=fit?.wave??.22,backLength=fit?.drop||0;
+ const rows=N<=7?[0,.53,.86]:N<=12?[0,.21,.55,.87]:[0,.08,.30,.56,.77,.92];
+ const verts=[],colors=[],normals=[];
+ const profile=N<=7?skullRings.filter((_,i)=>[0,2,4,6,8].includes(i)):skullRings;
+ function section(y){
+  if(N>7)return skullSection(y);
+  for(let i=1;i<profile.length;i++)if(y<=profile[i][0]){
+   const a=profile[i-1],b=profile[i],t=clamp((y-a[0])/(b[0]-a[0]),0,1);
+   return a.slice(1).map((v,j)=>v+(b[j+1]-v)*t);
+  }
+  return profile.at(-1).slice(1);
+ }
+ function vertex(t,az){
+  const f=Math.sin(az),cx=Math.cos(az),front=Math.max(0,f);
+  const edge=citizenHairCut(style,fit,N,az);
+  const y=edge+(1.736-edge)*t;
+  const [rx,rz,cz]=section(y);
+  const crown=Math.sin(t*Math.PI*.72),lock=Math.sin(az*(style===2?7:5)-t*(2.6+sweep*32)+.75*style);
+  const lift=mixHair(.0018,Math.max(.0048,thickness*(.46+.28*front)*(.83+flow*.26*lock)),clamp(t*3.7,0,1));
+  const top=capped?.006:rise*(.20+.61*front+.23*cx*Math.sign(sweep||1));
+  const offset=clamp(sweep*crown*t*.40,-lift*.44,lift*.44);
+  const pnt=[(rx+lift*(1.-t*.64))*cx+offset,y+top*crown*t,cz+(rz+lift*(1.-t*.64))*f];
+  const colorScale=.84+.17*t+.084*lock*(.34+flow)*Math.sin(t*Math.PI*.91);
+  const color=p.hair.map((v,i)=>clamp(v*colorScale+(i===0?.018:.012)*t,0,1));
+  return [pnt,color,norm([cx*(1.-t*.82),.14+t*t*2.1,f*(1.-t*.82)])];
+ }
+ for(const t of rows)for(let j=0;j<N;j++){
+  const [v,c,n]=vertex(t,j*2*Math.PI/N);
+  verts.push(v);colors.push(c);normals.push(n);
+ }
+ function emit(a,b,c){
+  if(Math.hypot(...cross(verts[b].map((v,i)=>v-verts[a][i]),verts[c].map((v,i)=>v-verts[a][i])))<1e-9)return;
+  for(const i of [a,b,c])out.push(...verts[i],...normals[i],...colors[i],0);
+ }
+ for(let r=0;r<rows.length-1;r++)for(let j=0;j<N;j++){
+  const a=r*N+j,b=r*N+(j+1)%N;
+  emit(a,b,a+N);emit(b,b+N,a+N);
+ }
+ const last=(rows.length-1)*N,top=verts.length;
+ const peak=capped?.006:rise*.57;
+ verts.push([clamp(sweep*.25,-.004,.004),1.736+peak,-.007]);colors.push(p.hair.map(v=>clamp(v*1.03+.014,0,1)));normals.push([0,1,0]);
+ for(let j=0;j<N;j++)emit(last+j,last+(j+1)%N,top);
+ if(!capped)appendHairSilhouette(out,p,N,sweep);
+}
+function appendHairSilhouette(out,p,N,sweep){
+ const shape=p.hairShape;
+ const lock=(x,y,z,rx,ry,rz,tone=1)=>humanOval(out,x,y,z,rx,ry,rz,shadeColor(p.hair,tone),N<=7?5:7,3);
+ if(['bob','lob','layers','waves','long','shag'].includes(shape)){
+  const length={bob:.09,lob:.13,layers:.16,waves:.12,long:.205,shag:.075}[shape];
+  lock(0,1.54-length*.33,-.076,.10,length,.050);
+  for(const side of [-1,1])lock(side*.077,1.54-length*.29,-.056,.043,length*.86,.052,side===1?1.04:.95);
+ }else if(['pony','highPony','tail'].includes(shape)){
+  const height=shape==='highPony'?1.68:shape==='pony'?1.60:1.57;
+  lock(-sweep*.22,height-.085,-.119,.039,shape==='tail'?.095:.142,.048);
+  lock(0,height+.015,-.111,.031,.026,.025,.79);
+ }else if(shape==='braid'||shape==='twinBraids'){
+  const centers=shape==='braid'?[0]:[-.077,.077];
+  for(const x of centers)for(let i=0;i<(N<=7?3:4);i++)lock(x+(i%2?-.009:.009),1.53-i*.063,-.117,.031,.048,.032,i%2?.94:1.07);
+ }else if(shape==='bun'||shape==='doubleBun'){
+  for(const x of shape==='bun'?[0]:[-.068,.068])lock(x,shape==='bun'?1.658:1.726,-.095,.045,.045,.045);
+ }else if(shape==='curls'){
+  const count=N<=7?4:7;
+  for(let i=0;i<count;i++){const a=i*Math.PI*2/count;lock(.062*Math.cos(a),1.711+.011*(i%2),.057*Math.sin(a),.035,.038,.035,i%2?.94:1.06);}
+ }
+}
+function mixHair(a,b,t){return a+(b-a)*t;}
+function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,body=[],head=[],upperArm=[],lowerArm=[],hand=[],upperLeg=[],lowerLeg=[],shoe=[];const cloth=p.shirt,trim=shadeColor(cloth,.70),skin=p.skin,oval=(o,x,y,z,a,b,c,col,n=N,m=M)=>humanOval(o,x,y,z,a,b,c,col,Math.min(n,lod===0?8:lod===1?5:4),Math.min(m,lod===0?5:lod===1?3:2)),loft=(o,r,c)=>humanLoft(o,lod===2&&r.length>4?r.filter((_,i)=>i===0||i===r.length-1||i===Math.floor(r.length/2)):r,c,N);
+ const torso=[[.80,.035,.045],[.83,.133,.090],[.89,.156,.101],[.99,.145,.097],[1.10,.148,.105],[1.25,.181,.111],[1.34,.199,.091],[1.39,.168,.075],[1.43,.073,.054],[1.44,.025,.035]];
+ const shoulders=p.uniform?1:p.shoulders||1;
+ loft(body,torso.map(([y,x,z])=>[y,x*(1+(shoulders-1)*clamp((y-.93)/.39,0,1)),z]),cloth);
+ if(lod===0){
+  // Tint the existing vertices around folds and shoulders, with no extra cloth geometry.
+  for(let i=0;i<body.length;i+=10){
+   const x=body[i],y=body[i+1],z=body[i+2];
+   const waist=1-clamp(Math.abs(y-.99)/.21,0,1);
+   const gather=Math.sin(x*89+y*27+z*13)*waist*.055;
+   const seam=.064*Math.pow(clamp((Math.abs(x)-.095)/.105,0,1),2);
+   const shoulder=.068*clamp((y-1.24)/.17,0,1);
+   const yStripe=.5+.5*Math.cos(y*113);
+   const knit=!p.uniform&&(p.garment==='knit'||p.garment==='sweater');
+   const track=!p.uniform&&(p.garment==='track'||p.garment==='jersey');
+   const stripe=track&&Math.abs(x)>.132?.13:yStripe*(knit?.073:.009);
+   const tone=1+gather+shoulder-seam+stripe;
+   for(let c=6;c<9;c++)body[i+c]=clamp(body[i+c]*tone,0,1);
+  }
+ }
+ const torsoEnd=body.length;
+ // Clip painted details to each existing triangle, so no floating boxes or rods remain at any LOD.
+ function patch(x0,x1,y0,y1,col,depth=.0018,side=1){if(lod===2)return;const clip=(poly,k,v,sign)=>{const res=[];for(let j=0;j<poly.length;j++){const a=poly[j],b=poly[(j+1)%poly.length],da=(a[k]-v)*sign,db=(b[k]-v)*sign;if(da>=0)res.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);res.push(a.map((x,i)=>x+(b[i]-x)*t));}}return res;};for(let i=0;i<torsoEnd;i+=30){let poly=[body.slice(i,i+10),body.slice(i+10,i+20),body.slice(i+20,i+30)];if(side*poly.reduce((a,v)=>a+v[5],0)<.12)continue;for(const [k,v,sign] of [[0,x0,1],[0,x1,-1],[1,y0,1],[1,y1,-1]]){poly=clip(poly,k,v,sign);if(poly.length<3)break;}for(let j=1;j<poly.length-1;j++)for(const v of [poly[0],poly[j],poly[j+1]])body.push(v[0],v[1],v[2]+side*depth,v[3],v[4],v[5],...col,0);}}
+ loft(body,[[.79,.025,.035],[.81,.134,.090],[.87,.157,.105],[.94,.145,.097],[.96,.11,.075]],p.pants);oval(body,0,1.455,0,.052,.09,.052,skin);
+ const accent=p.accent||trim,garment=p.garment||(['denim','hood','cardigan','polo'][p.kind]||'plain');
+ if(p.uniform==='mcd'||p.uniform==='mcdManager'){
+ const gold=p.accent;patch(-.057,.057,1.375,1.425,shadeColor(cloth,.65));patch(-.016,.016,1.28,1.375,shadeColor(cloth,.67));
+ // Small gold twin arches on left chest: paint follows the actual torso surface.
+ for(const cx of [-.111,-.085])for(let k=0;k<5;k++){const xx=cx-.013+k*.0065,yy=1.285+Math.sin(k*Math.PI/4)*.024;patch(xx-.00325,xx+.00325,1.278,yy,gold);}
+ patch(.067,.132,1.257,1.285,rgb('dedfd8'));patch(.079,.122,1.267,1.272,rgb('535c59'),.0032);
+ if(p.uniform==='mcdManager')patch(-.009,.009,1.05,1.27,shadeColor(cloth,.75));
+ }else if(p.uniform==='aurora'){
+  const red=p.accent,cream=rgb('fff5dc'),ink=rgb('392028'),badge=p.cashier?red:ink;
+  // Collar, sleeve trim, name badge and monogram use the same shirt surface at every detail level.
+  patch(-.069,.069,1.385,1.428,red);
+  patch(-.017,.017,1.287,1.388,shadeColor(cloth,.80));
+  patch(-.006,.006,1.321,1.330,cream,.003);
+  patch(.064,.144,1.263,1.307,cream);
+  patch(.068,.140,1.291,1.302,badge,.003);
+  patch(.079,.129,1.274,1.279,ink,.003);
+  for(const side of [-1,1]){
+   for(let row=0;row<5;row++){
+    const spread=.025-row*.004,y=1.252+row*.013;
+    patch(-.098-spread,-.098-spread+.009,y,y+.013,red,.0018,side);
+    patch(-.098+spread-.009,-.098+spread,y,y+.013,red,.0018,side);
+   }
+   patch(-.115,-.081,1.278,1.287,red,.0026,side);
+  }
+  patch(-.123,.123,1.200,1.219,red,.0018,-1);
+ }else if(p.uniform==='bank'){
+ const white=rgb('f0f1ec'),green=p.accent,lapel=shadeColor(cloth,1.23);
+ for(let i=0;i<(lod===0?12:6);i++){const step=lod===0?.02:.04,y=1.16+i*step,half=.012+i*step*.29;patch(-half,half,y,y+step,white);patch(-half-.021,-half-.001,y,y+step,lapel);patch(half+.001,half+.021,y,y+step,lapel);}
+ patch(-.013,.013,1.19,1.355,green,.0034);patch(-.020,.020,1.355,1.377,green,.0034);
+ patch(.077,.141,1.255,1.288,rgb('e5e9e4'));patch(.083,.104,1.261,1.282,green,.0034);patch(.111,.135,1.270,1.275,rgb('384940'),.0034);
+ patch(-.007,.007,.99,1.14,shadeColor(cloth,.68));
+ }else if(['linen','overshirt','tunic','henley','bomber','blazer','jersey','sweater'].includes(garment)){
+  const open=garment==='overshirt'||garment==='bomber'||garment==='blazer';
+  patch(-.061,.061,1.38,1.43,shadeColor(cloth,.77));
+  if(open||garment==='henley')patch(-.010,.010,open?1.01:1.24,1.39,accent);
+  if(garment==='jersey')patch(-.145,.145,1.17,1.20,accent);
+  if(garment==='linen'||garment==='overshirt'||garment==='blazer')patch(.066,.126,1.22,1.268,shadeColor(cloth,.83));
+  if(garment==='bomber'||garment==='sweater'||garment==='tunic')patch(-.18,.18,.97,.998,trim);
+ }else if(garment==='knit'){patch(-.20,.20,1.12,1.137,shadeColor(cloth,1.14));patch(-.20,.20,1.25,1.265,shadeColor(cloth,1.14));}
+ else if(garment==='hood'){patch(-.038,-.027,1.22,1.39,trim);patch(.027,.038,1.22,1.39,trim);}
+ else{patch(-.011,.011,garment==='polo'?1.26:.98,1.38,accent);if(['vest','utility','denim','cardigan'].includes(garment)){for(const side of [-1,1]){const x=side*.09;patch(x-.036,x+.036,garment==='denim'?1.20:1.03,garment==='denim'?1.275:1.105,shadeColor(cloth,.84));}}if(lod===0)for(const y of (garment==='polo'?[1.29,1.34]:[1.04,1.15,1.26,1.34]))patch(-.006,.006,y-.006,y+.006,trim);}
+ if(p.uniform!=='aurora'&&(garment==='track'||garment==='knit'||garment==='cardigan'))patch(-.19,.19,.95,.967,trim);
+ // Jaw, cheeks, forehead and ears have different cross-sections, not a sphere on a cube.
+ const headN=lod===0?20:lod===1?11:7;
+ const headRings=lod===2?skullRings.filter((_,i)=>[0,2,4,6,8].includes(i)):skullRings;
+ humanScalp(head,p,headRings,headN,skin);
+ if(lod<2){
+  // Eyelids, lips and brows follow the polygonal face and share its surface.
+  function facePoint(x,y,lift){
+   const [rx,rz,cz]=skullSection(y),step=2*Math.PI/headN;
+   const az=Math.acos(clamp(x/rx,-.98,.98));
+   const a=Math.floor(az/step)*step,b=a+step;
+   const t=(x-rx*Math.cos(a))/(rx*(Math.cos(b)-Math.cos(a)));
+   return [x,y,cz+rz*(Math.sin(a)+(Math.sin(b)-Math.sin(a))*t)+lift];
+  }
+  function ovalPatch(cx,cy,w,h,col,lift,segments=8,slant=0,morph=0){
+   const center=facePoint(cx,cy,lift),n=norm([cx*4,0,1]);
+   const ring=i=>{const az=i*Math.PI*2/segments,x=Math.cos(az)*w;return facePoint(cx+x,cy+Math.sin(az)*h+slant*x,lift);};
+   for(let i=0;i<segments;i++)tri(center,ring(i),ring(i+1),n,col,morph,head);
+  }
+  const eyeColor=rgb('dedbd0'),pupil=rgb('252a2b');
+  for(const side of [-1,1]){
+   const x=side*.039;
+   ovalPatch(x,1.624,.022,.010,shadeColor(skin,.68),.004,10,side*.11,.20);
+   ovalPatch(x,1.624,.018,.0066,eyeColor,.006,10,side*.11,.20);
+   ovalPatch(x,1.624,.0068,.0068,p.eye,.0075,8,0,.20);
+   if(lod===0){
+    ovalPatch(x,1.624,.0029,.0038,pupil,.009,6,0,.20);
+    ovalPatch(x-.002,1.626,.0016,.0015,rgb('f2eee1'),.010,5,0,.20);
+    ovalPatch(x,1.644,.023,.0036,shadeColor(p.hair,1.14),.005,8,side*.12,.30);
+    oval(head,side*.091,1.59,-.005,.018,.032,.021,skin,7,4);
+    oval(head,side*.103,1.588,.006,.005,.015,.008,shadeColor(skin,.78),5,3);
+    if(p.glasses){
+     const y=1.625;
+     for(let j=0;j<12;j++){
+      const a=j*Math.PI/6,b=(j+1)*Math.PI/6;
+      const rim=(t,r)=>facePoint(x+Math.cos(t)*.025*r,y+Math.sin(t)*.016*r,.014);
+      quad(rim(a,1),rim(b,1),rim(b,.84),rim(a,.84),[0,0,1],rgb('353c40'),0,head);
+     }
+    }
+   }
+  }
+  if(lod===0&&p.glasses)box(0,1.630,.105,.027,.004,.006,rgb('353c40'),0,head);
+  const bridge=facePoint(0,1.620,.006),tip=facePoint(0,1.585,.026),base=facePoint(0,1.575,.005);
+  for(const side of [-1,1]){
+   const flank=facePoint(side*.016,1.586,.005);
+   tri(bridge,flank,tip,norm([side*.57,.18,1]),skin,0,head);
+   tri(tip,flank,base,norm([side*.47,-.47,1]),shadeColor(skin,.91),0,head);
+   if(lod===0)ovalPatch(side*.009,1.579,.0039,.0022,shadeColor(skin,.60),.013,6);
+  }
+  ovalPatch(0,1.553,.025,.0046,shadeColor(skin,.32),.008,10,0,.10);
+  ovalPatch(0,1.548,.021,.0025,shadeColor(skin,.88),.010,8,0,.12);
+  if(lod===0)ovalPatch(0,1.556,.016,.0026,rgb('e7dcc7'),.009,8,0,.14);
+ }
+ humanHair(head,p,headN,M);
+ if(p.garment){if(p.beard){oval(head,0,1.544,.067,.048,.028,.023,shadeColor(p.hair,.93));if(lod===0)for(const side of [-1,1])oval(head,side*.048,1.561,.062,.027,.025,.018,shadeColor(p.hair,.95));}
+ const face=p.face??0;
+ const sx=[.96,1.04,1.00,.97,1.025][face],sy=[1.025,.98,1.04,1,.985][face],sz=[1.00,.97,1.03,1.015,.99][face];for(let i=0;i<head.length;i+=10){head[i]*=sx;head[i+1]=1.61+(head[i+1]-1.61)*sy;head[i+2]*=sz;const nn=norm([head[i+3]/sx,head[i+4]/sy,head[i+5]/sz]);head[i+3]=nn[0];head[i+4]=nn[1];head[i+5]=nn[2];}}
+
+ if(p.uniform==='mcd'){
+ const cap=rgb('303637'),edge=rgb('22282a');
+ humanLoft(head,[[1.678,.102,.095,-.007],[1.693,.101,.095,-.007],[1.738,.085,.079,-.008],[1.771,.043,.044,-.008],[1.778,.001,.001,-.008]],cap,headN);
+ humanLoft(head,[[1.675,.103,.096,-.007],[1.685,.104,.097,-.007],[1.693,.102,.095,-.007]],edge,headN);
+ oval(head,0,1.683,.091,.091,.010,.077,edge,headN,4);
+ // Gold emblem on cap front, flush with front crown.
+ if(lod<2)for(const cx of [-.018,.018])for(let j=0;j<5;j++){const a=j*Math.PI/5,t=(j+1)*Math.PI/5,P=(v,inner)=>{const xx=cx+(inner?.011:.018)*Math.cos(v),yy=1.703+(inner?.018:.027)*Math.sin(v);const zz=-.008+.091*Math.sqrt(Math.max(.1,1-(xx/.103)**2))-(yy-1.70)*.22+.004;return [xx,yy,zz];};quad(P(a,false),P(t,false),P(t,true),P(a,true),[0,0,1],p.accent,0,head);}
+ }
+ // Each limb is a skinned-looking tapered mesh along the local +Y axis.
+ loft(upperArm,[[0,.043,.039],[.13,.047,.040,.004],[.48,.057,.054,.010],[.74,.071,.061,.005],[.90,.063,.052],[1.025,.032,.029]],cloth);
+ const short=p.kind===3;loft(lowerArm,[[-.035,.024,.018],[.16,.030,.022],[.42,.038,.028,.005],[.69,.049,.037,.008],[.91,.044,.033],[1.032,.040,.035]],short?skin:cloth);if(!short)loft(lowerArm,[[0,.031,.033],[.11,.034,.035],[.14,.034,.035]],trim);
+ if(p.uniform==='mcd'||p.uniform==='aurora'){loft(upperArm,[[.11,.050,.051],[.15,.054,.055],[.19,.056,.056]],p.accent);}else if(!p.uniform&&p.garment){if(p.garment==='polo')loft(upperArm,[[.10,.049,.050],[.14,.052,.053],[.20,.054,.054]],p.accent);else if(p.garment==='track'||p.garment==='knit'||p.garment==='cardigan')loft(lowerArm,[[.02,.031,.034],[.10,.037,.038],[.17,.036,.037]],p.accent);}
+ if(lod===0){
+  humanLoft(hand,[[-.054,.031,.016,.006],[-.040,.036,.019,.005],[-.016,.030,.020,.005],[.005,.024,.015],[.024,.020,.015]],skin,8);
+  for(let f=0;f<4;f++){
+   const x=-.024+f*.016,len=[.036,.048,.051,.041][f],r=f===0?.0078:.009;
+   oval(hand,x,-.047-len*.40,.010+(f%2)*.002,r,len*.65,.009,skin,5,3);
+  }
+  oval(hand,.033,-.028,.020,.010,.025,.010,skin,5,3);
+ }else oval(hand,0,-.029,.005,.034,.058,.020,skin,5,3);
+ const legFit=p.uniform?1:p.legFit||1;
+ const leg=(out,rings)=>loft(out,rings.map(([y,x,z,shift=0])=>[y,x*legFit,z*legFit,shift]),p.pants);
+ leg(upperLeg,[[-.022,.058,.052,.006],[.16,.061,.054,.006],[.43,.074,.065],[.74,.084,.072,-.006],[.94,.076,.063,-.009],[1.015,.055,.049]]);
+ leg(lowerLeg,[[-.024,.032,.028],[.19,.035,.034],[.43,.049,.047,-.010],[.66,.059,.052,-.008],[.86,.052,.047],[1.025,.056,.052,.006]]);
+ loft(shoe,[[.012,.062,.126,.045],[.031,.063,.124,.047],[.055,.059,.113,.042],[.075,.048,.087,.022],[.106,.034,.044,.006]],p.shoe);
+ loft(shoe,[[.004,.061,.13,.046],[.017,.065,.135,.046],[.027,.064,.134,.046]],rgb('31363a'));if(lod===0){oval(shoe,0,.057,.131,.059,.033,.040,shadeColor(p.shoe,1.15),N,4);for(let i=0;i<3;i++)box(0,.103-i*.003,.022+i*.025,.063,.004,.009,rgb('bcb9ad'),0,shoe);}
+ return Object.fromEntries(Object.entries({body,head,upperArm,lowerArm,hand,upperLeg,lowerLeg,shoe}).map(([k,v])=>[k,new Float32Array(v)]));}
+for(let i=0;i<npcs.length;i++){const n=npcs[i];n.waste=i%4===0?1:0;n.nextPublic=i%5===4?90+i%35:6+(i*7)%45;n.nextHabit=4+(i*11)%45;n.appearance=citizenProfile(n,i);n.civilianAppearance=n.appearance;n.inUniform=false;if(uniformStaff.includes(n))n.workAppearance=uniformProfile(n);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};citizenModels.set(n,[[],[]]);}syncUniforms();
+function getHuman(n,lod){syncUniform(n);const arr=citizenModels.get(n)[n.inUniform?1:0];if(!arr[lod]){arr[lod]=makeHuman(n.appearance,lod);if(n.workAppearance)uniformAudit.cpuModels++;}return arr[lod];}
+function humanPose(n,dt,ground=actorGround(n)){const p=n.pose,travel=Math.hypot(n.x-p.x,n.z-p.z),speed=dt>0?Math.min(3,travel/dt):0;p.x=n.x;p.z=n.z;if(!paused){let f=1-Math.exp(-dt*11);p.walk+=(clamp(speed/1.25,0,1)-p.walk)*f;const stride=(1.02+.10*p.walk)*n.appearance.build*(.95+(n.id%13)*.008);
+ p.phase=(p.phase+travel*2*Math.PI/stride)%(Math.PI*2);let diff=Math.atan2(Math.sin(n.angle-p.heading),Math.cos(n.angle-p.heading));p.turn=(p.turn||0)+(clamp(diff,-.8,.8)-(p.turn||0))*(1-Math.exp(-dt*8));p.heading+=diff*(1-Math.exp(-dt*(7+5*p.walk)));}p.ground=ground;p.lying=n.lying||null;const goal=n.seated?1:0;if(p.sit===undefined)p.sit=0;if(n.seated)p.seat=n.seated;p.sitTime=clamp((p.sitTime||0)+(goal?1:-1)*dt/.66,0,1);p.sit=p.sitTime*p.sitTime*(3-2*p.sitTime);if(p.sit<.002&&!goal){p.sit=0;p.seat=null;}p.rx=n.x+(p.seat?p.seat.x-n.x:0)*p.sit;p.rz=n.z+(p.seat?p.seat.z-n.z:0)*p.sit;if(p.seat&&p.sit>.02){let d=Math.atan2(Math.sin(p.seat.yaw-p.heading),Math.cos(p.seat.yaw-p.heading));p.heading+=d*(1-Math.exp(-dt*18));}if(p.lying){p.walk=0;p.sit=0;p.heading=p.lying.yaw;p.rx=p.lying.x+p.lying.fx*.86*n.appearance.height;p.rz=p.lying.z+p.lying.fz*.86*n.appearance.height;p.ground+=.76;}if(!paused)gazeAt(n,p,dt);return p;}
+// Immutable meshes: vertex data stays on the GPU. Only 14 bone transforms per actor change.
+const graphicsPresets=modertonGraphicsPresets;
+let qualityMode='balance';
+try{
+ const pref=localStorage.getItem('moderton-quality-v18');
+ if(Object.hasOwn(graphicsPresets,pref))qualityMode=pref;
+ if(pref==='auto')localStorage.setItem('moderton-quality-v18',qualityMode);
+}catch{}
+let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxMode=qualityMode==='megaMax',megaMode=megaMaxMode||qualityMode==='mega',ultraMode=megaMode||qualityMode==='ultra',maxMode=ultraMode||qualityMode==='max',highMode=maxMode||qualityMode==='high',fpsValue=0,frameCount=0,measureStart=0,lastRender=0;
+let npcAccumulator=0, simulationMs=0, simulationTicks=0;
+const simulationRate=()=>fastMode?15:24;
+const qualityLabel=()=>graphics.label;
+function setQualityMode(mode){
+ if(!Object.hasOwn(graphicsPresets,mode))return;
+ qualityMode=mode;
+ graphics=graphicsPresets[mode];
+ fastMode=mode==='fast';
+ megaMaxMode=mode==='megaMax';
+ megaMode=megaMaxMode||mode==='mega';
+ ultraMode=megaMode||mode==='ultra';
+ maxMode=ultraMode||mode==='max';
+ highMode=maxMode||mode==='high';
+ try{localStorage.setItem('moderton-quality-v18',mode);}catch{}
+ resize();
+}
+const gpuCitizens=new Map(),boneData=new Float32Array(168),actorParts=['body','head','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand'];
+let actorStats={visible:0,triangles:0,high:0,medium:0,low:0};
+const citizenShadowLimit=28,citizenShadowActors=[],citizenShadowBones=new Float32Array(168*citizenShadowLimit);
+const residentGpuMeshes=new Set();
+const residentGpuLimit=(mobile?52:132)*1024*1024;
+let residentGpuBytes=0,residentFrame=0;
+function releaseCitizenMesh(mesh){
+ deleteStaticBuffer(mesh.buf);
+ residentGpuMeshes.delete(mesh);
+ residentGpuBytes-=mesh.bytes;
+ mesh.cache[mesh.lod]=null;
+}
+function trimCitizenMeshes(){
+ if(residentGpuBytes<=residentGpuLimit)return;
+ for(const mesh of residentGpuMeshes){
+  if(residentFrame-mesh.lastFrame<2)continue;
+  releaseCitizenMesh(mesh);
+  if(residentGpuBytes<=residentGpuLimit)return;
+ }
+}
+function gpuHuman(n,lod){syncUniform(n);let caches=gpuCitizens.get(n);if(!caches){caches=[[],[]];gpuCitizens.set(n,caches);}const variant=n.inUniform?1:0,cache=caches[variant];
+ if(cache[lod]){
+  const mesh=cache[lod];
+  if(mesh.lastFrame!==residentFrame){mesh.lastFrame=residentFrame;residentGpuMeshes.delete(mesh);residentGpuMeshes.add(mesh);}
+  return mesh;
+ }if(n.workAppearance)uniformAudit.gpuModels++;let mesh=getHuman(n,lod),len=actorParts.reduce((sum,k)=>sum+mesh[k].length,0),data=new Float32Array(len),off=0;for(let bone=0;bone<actorParts.length;bone++){let part=mesh[actorParts[bone]];data.set(part,off);for(let j=off;j<off+part.length;j+=10){
+   data[j+9]=bone+(bone===1?data[j+9]:0);
+   if(bone===13){data[j]=-data[j];data[j+3]=-data[j+3];}
+  }
+  if(bone===13)for(let j=off;j<off+part.length;j+=30)for(let k=0;k<10;k++){
+   const first=data[j+10+k];data[j+10+k]=data[j+20+k];data[j+20+k]=first;
+  }off+=part.length;}
+ const buf=uploadStatic(data),bytes=data.byteLength+(gpuIndexRecords.has(buf)?len*.4:0);
+ const entry={buf,count:len,bytes,cache,lod,lastFrame:residentFrame};
+ citizenModels.get(n)[variant][lod]=null; // The uploaded mesh is enough for subsequent draws.
+ residentGpuBytes+=bytes;residentGpuMeshes.add(entry);
+ return cache[lod]=entry;
+}
+function actorVisible(n,m){const x=n.pose.rx??n.x,y=n.pose.ground+.9,z=n.pose.rz??n.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];const pad=2.8;if(w< -1.1)return false;return Math.abs(cx)<w+pad&&Math.abs(cy)<w+pad;}
+function citizenGait(phase,side,walk){
+ const cycle=((phase/(Math.PI*2)+(side===1?.5:0))%1+1)%1;
+ const support=.60,extent=.306*walk;
+ if(cycle<support){
+  const stance=cycle/support;
+  const heel=-.115*Math.max(0,1-stance*7);
+  const toe=.125*Math.max(0,(stance-.76)/.24)**2;
+  return {z:extent*(1-2*stance),lift:0,pitch:(heel+toe)*walk,bend:(.014+.026*Math.max(0,1-stance*4))*walk};
+ }
+ const t=(cycle-support)/(1-support),ease=t*t*(3-2*t);
+ const swing=Math.sin(Math.PI*t),clearance=Math.sin(Math.PI*t**.8);
+ return {z:extent*(2*ease-1),lift:.077*clearance*walk,
+  pitch:(.125-.24*ease)*walk,bend:(.014+.103*swing)*walk};
+}
+function citizenWalkingLeg(side,step,bob){
+ // Shoe meshes start below the ankle pivot. Rotate around that pivot
+ // and compensate heel/toe roll to keep the stance foot near the ground.
+ const angle=step.pitch,ankleHeight=.103;
+ const lift=step.lift+.149*Math.max(0,Math.sin(angle))+.107*Math.max(0,-Math.sin(angle));
+ const x=side*.077;
+ const hip=[x,.862+bob,0],ankle=[x,ankleHeight+lift,step.z];
+ const dy=hip[1]-ankle[1],dz=hip[2]-ankle[2],length=Math.hypot(dy,dz)||1;
+ const knee=[x,(hip[1]+ankle[1])*.5+dz/length*step.bend,
+               (hip[2]+ankle[2])*.5+dy/length*step.bend];
+ return {hip,knee,ankle,lift};
+}
+function citizenWristAxes(elbow,wrist){
+ // Hands are modeled with the fingers toward local -Y.
+ const Y=norm(elbow.map((v,i)=>v-wrist[i]));
+ if(Math.hypot(...Y)<.5)return [[1,0,0],[0,1,0],[0,0,1]];
+ const reference=Math.abs(Y[0])<.94?[1,0,0]:[0,0,1];
+ const along=dot(reference,Y);
+ const X=norm(reference.map((v,i)=>v-along*Y[i]));
+ const Z=cross(X,Y);
+ return [X,Y,Z];
+}
+function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=.008*walk*(1-Math.cos(phase*2));const kind=cityPoseKind(n,p);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
+ function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
+ function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
+ const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?'spit':n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null,t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.080*Math.sin(phase)+(p.turn||0)*.09)*walk*(1-sit);
+ bone([.006*Math.sin(phase)*walk*(1-sit),by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);const c=Math.cos(nod),ss=Math.sin(nod);const yaw=p.gaze||0,sy=Math.sin(yaw),cy=Math.cos(yaw);bone([-1.47*sy*ss,by+1.47*(1-c),-1.47*cy*ss],[cy,0,-sy],[sy*ss,c,cy*ss],[sy*c,-ss,cy*c]);for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q),step=citizenGait(phase,side,walk);
+ const {hip,knee,ankle,lift}=citizenWalkingLeg(side,step,bob);
+ hip[1]-=drop;hip[2]=mix(hip[2],-.035);
+ for(let i=0;i<3;i++){knee[i]=mix(knee[i],[side*.09,(seatHip-.03)/H,.31/W][i]);ankle[i]=mix(ankle[i],[side*.09,.105/H,.38/W][i]);}
+ segment(knee,hip);segment(ankle,knee);
+ const footPitch=step.pitch*(1-sit),fc=Math.cos(footPitch),fs=Math.sin(footPitch);
+ bone([ankle[0],mix(lift+.103*(1-fc),0),mix(step.z-.025-.103*fs,.36/W)],[1,0,0],[0,fc,fs],[0,-fs,fc]);
+ let swing=-swingPhase*walk*(.70+(n.id%11)*.031),shoulder=[side*.19,1.337+bob,-side*turn*.23],
+ elbow=[side*.218,1.071+bob+Math.max(0,swing)*.035,swing*.135],
+ wrist=[side*.222,.836+bob+Math.max(0,swing)*.071,swing*.207+.044*walk];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.1,1.8);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}cityArms(n,p,side,shoulder,elbow,wrist,kind);if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...citizenWristAxes(elbow,wrist));}return boneData;
+}
+const distantCitizenBones=new WeakMap();
+function renderCitizenBones(n,lod,distance){
+ const p=n.pose;
+ if(lod!==2||distance<28||p.sit>.02||p.lying||n.stairActive||n.streetGesture)return actorBones(n,p,distance<26);
+ const cached=distantCitizenBones.get(n);
+ const stamp=Math.floor(citizenRenderTime/68);
+ const x=p.rx??n.x,z=p.rz??n.z,y=p.ground;
+ if(cached&&cached.stamp===stamp&&Math.hypot(x-cached.x,z-cached.z)<.36){
+  const dx=x-cached.x,dy=y-cached.y,dz=z-cached.z;
+  boneData.set(cached.bones);
+  for(let i=0;i<168;i+=12){boneData[i+3]+=dx;boneData[i+7]+=dy;boneData[i+11]+=dz;}
+  return boneData;
+ }
+ const bones=actorBones(n,p,false);
+ if(cached){cached.bones.set(bones);Object.assign(cached,{x,y,z,stamp});}
+ else distantCitizenBones.set(n,{bones:new Float32Array(bones),x,y,z,stamp});
+ return bones;
+}
+let citizenRenderTime=0;
+const citizenFaceUniform=new Float32Array(4);
+function citizenExpression(n,t,out){
+ const mood=n.life?.mood??n.mood??67;
+ const tired=clamp((34-(n.energy??75))/32,0,1);
+ const line=n.speech,spoken=!!line&&line.until>t&&Number.isFinite(line.since);
+ const age=spoken?Math.max(0,t-line.since):0;
+ const speechFade=spoken?Math.min(1,age*9,(line.until-t)*6):0;
+ const expression=spoken?line.expression:0;
+ const phase=n.appearance.phase||0;
+ const blinkTime=(t+phase*.76)%(3.45+phase*.22);
+ const blink=Math.max(0,1-Math.abs(blinkTime-.17)/.095);
+ const smile=clamp((mood-64)/29+(n.conversation?.23:0)+
+  (line?.expression===1&&spoken?.70*speechFade:0)+
+  (spoken&&expression===0&&mood>70?.20*speechFade:0),0,1);
+ const concern=clamp((55-mood)/33+tired*.21+(expression===-1?.64*speechFade:0),0,1);
+ const phrase=spoken?.72+.28*Math.sin(age*3.4+phase):0;
+ const syllable=.5+.5*Math.sin(age*23.3+Math.sin(age*9.1)*.8+phase);
+ const mouth=spoken?speechFade*phrase*(.13+.87*Math.pow(syllable,1.35)):0;
+ const surprise=expression===2?Math.max(0,1-age*1.75)*.62:0;
+ out[0]=smile;out[1]=concern;out[2]=Math.min(1,mouth+surprise);out[3]=Math.max(blink,tired*.32,n.lying?.96:0);
+}
+function humanDraw(n,lod,distance){
+ const indoor=buildingAt(n);
+ interiorLight(indoor);
+ const mesh=gpuHuman(n,lod),bones=renderCitizenBones(n,lod,distance);
+ if(!fastMode&&citizenShadowActors.length<citizenShadowLimit&&dist(n,player)<(highMode?36:24)){
+  citizenShadowBones.set(bones,citizenShadowActors.length*168);
+  citizenShadowActors.push({n,indoor});
+ }
+ if(lod<2&&distance<16)citizenExpression(n,speechClock,citizenFaceUniform);
+ else citizenFaceUniform.fill(0);
+ gl.uniform4fv(loc.uFace,citizenFaceUniform);gl.uniform4fv(loc['uBones[0]'],bones);draw(mesh.buf,mesh.count);actorStats.visible++;actorStats.triangles+=mesh.count/30;actorStats[['high','medium','low'][lod]]++;}
+function citizenLOD(distance,rank,fast,high=false){
+ if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
+ return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
+}
+function renderHumans(dt,m,planes){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.x=n.x;n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
+// Conservative world-space bounds include limbs and the previous smoothed position.
+const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
+if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){
+ n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;continue;
+}
+humanPose(n,dt,gy);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
+

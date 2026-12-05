@@ -1,0 +1,506 @@
+const keys={},joy={x:0,y:0};let dragging=null;function resize(){const w=Math.max(1,cv.clientWidth||innerWidth),h=Math.max(1,cv.clientHeight||innerHeight),dpr=devicePixelRatio||1;const device=mobile?0:1;let d=Math.min(dpr,graphics.dpr[device])*graphics.scale;// Keep desktop frame cost bounded even in large browser windows.
+const pixelCap=mobile?graphics.pixels[device]:Math.min(graphics.pixels[device],1920*1080);d=Math.min(d,Math.sqrt(pixelCap/(w*h)));const ww=Math.max(1,Math.round(w*d)),hh=Math.max(1,Math.round(h*d));if(cv.width!==ww||cv.height!==hh){cv.width=ww;cv.height=hh;}gl.viewport(0,0,ww,hh);}
+addEventListener('resize',resize);resize();
+const controlMedia=matchMedia('(pointer:coarse)');function syncControls(){const touch=controlMedia.matches||(!matchMedia('(pointer:fine)').matches&&navigator.maxTouchPoints>0);document.body.classList.toggle('desktop-controls',!touch);if(!touch){runToggle=false;$('run').setAttribute('aria-pressed','false');resetTouchMovement();}}controlMedia.addEventListener?.('change',syncControls);document.body.classList.toggle('desktop-controls',!(controlMedia.matches||(!matchMedia('(pointer:fine)').matches&&navigator.maxTouchPoints>0)));
+function toggleCompact(id,button,on,off){$(button).onclick=()=>{const expanded=$(id).classList.toggle('expanded');$(button).textContent=expanded?on:off;$(button).setAttribute('aria-expanded',String(expanded));};}
+toggleCompact('taskDock','maptoggle','Задачи ▴','Задачи ▾');
+addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea,[contenteditable=true]')&&e.code!=='Escape')return;if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.code==='KeyP'&&document.body.classList.contains('phone-mode')&&!e.repeat){e.preventDefault();hidePanel();return;}if(!paused&&['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();keys[e.code]=true;if(e.repeat)return;
+ if(!paused&&!activeTalk){
+  if(e.code==='Space')jumpPlayer();
+  if(e.code==='KeyM'){cityMapPanel();return;}
+  if(e.code==='KeyI'){inventoryPanel();return;}if(e.code==='KeyP'){cityLife?.open();return;}if(e.code==='KeyJ'){cityLife?.open('goals');return;}if(e.code==='KeyK'){cityLife?.open('jobs');return;}if(e.code==='KeyB'){cityLife?.open('money');return;}if(e.code==='KeyF'){if(!$('cityQuick').hidden)$('cityQuick').click();else notify('Подойдите к мусору или урне');return;}
+ }
+ if(e.code==='Escape'&&paused&&$('panel').querySelector('.navigationPanel')){hidePanel();return;}
+ if(e.code==='KeyE'&&!paused)interact();if(activeTalk&&/^Digit[1-7]$/.test(e.code)){$('talkChoices').children[Number(e.code.slice(-1))-1]?.click();return;}if(e.code==='Escape'&&activeTalk){closeCitizenTalk();return;}if(e.code==='Escape'&&started)showMenu();});addEventListener('keyup',e=>keys[e.code]=false);addEventListener('blur',()=>{for(let k in keys)keys[k]=false;dragging=null;resetTouchMovement();});cv.addEventListener('pointerdown',e=>{if(paused||dragging)return;if(e.pointerType==='mouse'&&cv.requestPointerLock){try{const p=cv.requestPointerLock();if(p&&p.catch)p.catch(()=>{});}catch{}}dragging={id:e.pointerId,x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch{}});cv.addEventListener('pointermove',e=>{if(paused)return;if(document.pointerLockElement===cv)return;if(dragging&&e.pointerId===dragging.id){player.yaw-=(e.clientX-dragging.x)*.004;player.pitch=clamp(player.pitch-(e.clientY-dragging.y)*.003,-1.05,1.05);dragging.x=e.clientX;dragging.y=e.clientY}});cv.addEventListener('pointerup',e=>{if(dragging?.id===e.pointerId)dragging=null;});cv.addEventListener('pointercancel',e=>{if(dragging?.id===e.pointerId)dragging=null;});document.addEventListener('mousemove',e=>{if(!paused&&document.pointerLockElement===cv){player.yaw-=e.movementX*.0024;player.pitch=clamp(player.pitch-e.movementY*.0024,-1.05,1.05)}});let jid=null;function resetTouchMovement(){jid=null;joy.x=joy.y=0;$('stick').style.transform='none';$('joystick').classList.remove('engaged');}
+function jmove(e){let r=$('joystick').getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.hypot(x,y),max=r.width*.30,travel=Math.min(l/max,1),power=travel<.12?0:(travel-.12)/.88;joy.x=l?x/l*power:0;joy.y=l?y/l*power:0;$('stick').style.transform=`translate(${joy.x*max}px,${joy.y*max}px)`}$('joystick').onpointerdown=e=>{if(paused||jid!==null)return;jid=e.pointerId;$('joystick').classList.add('engaged');$('joystick').setPointerCapture(jid);jmove(e)};$('joystick').onpointermove=e=>{if(e.pointerId===jid)jmove(e)};$('joystick').onpointerup=$('joystick').onpointercancel=e=>{if(e.pointerId!==jid)return;resetTouchMovement()};$('joystick').addEventListener('lostpointercapture',e=>{if(e.pointerId===jid)resetTouchMovement();});cv.addEventListener('lostpointercapture',e=>{if(dragging?.id===e.pointerId)dragging=null;});// Secondary fingers do not reliably generate click during joystick capture.
+function bindActionControl(id,activate){
+ const button=$(id);
+ let touchTime=-Infinity;
+ button.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='touch'){touchTime=-Infinity;return;}
+  touchTime=performance.now();
+  if(e.cancelable)e.preventDefault();
+  if(!paused)activate();
+ },{passive:false});
+ button.addEventListener('click',e=>{
+  if(e.pointerType==='touch'||(!e.pointerType&&e.detail>0&&performance.now()-touchTime<750))return;
+  if(!paused)activate();
+ });
+}
+bindActionControl('run',()=>{
+ runToggle=!runToggle;
+ $('run').setAttribute('aria-pressed',String(runToggle));
+});
+bindActionControl('interact',interact);
+bindActionControl('jump',jumpPlayer);
+$('menu').onclick=showMenu;
+$('mapOpen').onclick=cityMapPanel;
+$('inventoryBtn').onclick=()=>inventoryPanel();
+const editionGroups=[
+ ['Обновление 134 · церковь',['Современная европейская церковь на востоке города','Высокий зал, деревянные скамьи, алтарь и трубный орган','Игровой орган с тремя регистрами и интерактивными клавишами']],
+ ['Обновление 133 · подход к мебели',['Жители выбирают доступную сторону мебели вместо случайных углов','Для бытовых действий исключены произвольные точки без предмета','Неудачные точки временно блокируются, направление движения соответствует фактическому шагу']],
+ ['Обновление 132 · движение жителей',['Единый приоритет прохода и обход встречных жителей справа','Временные точки уступки с сохранением исходного маршрута','Контроль отсутствия прогресса и восстановление движением без обычных телепортов']],
+ ['Обновление 131 · устранение ореолов',['Отключено грубое экранное затенение SSAO в помещениях','Уменьшено свечение вокруг мебели, сохранены контактные тени','Уличная постобработка осталась без изменений']],
+ ['Обновление 130 · тени помещений',['Контактные тени жителей внутри зданий больше не зависят от солнца','Мягкие тени ограничены границами комнаты и этажом','Устранено смешивание внешней карты солнечных теней с внутренним освещением']],
+ ['Обновление 129 · отделка без швов',['Плинтусы построены по фактическому контуру стен, а не по границам комнат','Стыки и углы соединены, дверные проёмы и лифты не перекрываются','Отделка коридоров, прихожих и специализированных зданий']],
+ ['Обновление 128 · ремонт',['Исправлены соединения стоек и поручней беговых дорожек','Новые материалы обоев, паркета, плитки и спортивного пола','Плинтусы и карнизы по стенам без перекрытия дверей']],
+ ['Обновление 127 · детали интерьеров',['Исправлены пересекающиеся поверхности тумбочек и краны','Новые плафоны, настольные лампы, дверные полотна и порталы лифтов','Обновлены мониторы и элементы офисной техники']],
+ ['Обновление 126 · интерьеры',['Ровные полы и стыки всех квартирных проёмов','Новые тренажёры, рабочие места, стойки и мебель мэрии','Детали общественных зданий и исправления геометрии']],
+ ['Обновление 125 · объёмная мебель',['Новые модели кроватей, диванов, шкафов, столов и техники','Объёмная сантехника с углублениями, обновлённые фонари и светофоры','Планировка, коллизии и маршруты сохранены']],
+ ['Обновление 124 · квартиры',['Новые детали мебели в спальнях, кухнях и ванных','Обновлённая отделка потолков и жилых фасадов','Планировка и проходы жителей сохранены']],
+ ['Детали улиц',['Таблички с номерами кварталов','Ограничительные столбики со светлыми полосами','Металлические велостойки','Припаркованные городские велосипеды','Газетные автоматы у тротуаров','Нарисованные мелом классики','Часы на остановках показывают игровое время']],
+ ['Решения жителей и водителей',['В дождь свободные пешеходы ищут место под навесом','Жители откладывают отдых на мокрых скамейках','Под дождём пешеходы ускоряют шаг','Покупатели сравнивают очереди в магазинах','Время выхода на смену зависит от расстояния и этажа','При выборе собеседника жители узнают знакомых','Водители снижают скорость во время дождя','Пешеходы оценивают скорость приближающейся машины и видимость на переходе']],
+ ['Жесты и занятия',['Читатели перелистывают раскрытую книгу','Пальцы двигаются над экраном телефона','Чашка поднимается к губам во время чаепития','Во время разминки жители тянутся вверх','Говорящий сопровождает реплику жестом','После покупки житель несёт домой бумажный пакет','Сотрудники печатают за рабочими столами']],
+ ['Погода и движение',['Постепенная смена ясной, ветреной, пасмурной и дождливой погоды','Косые капли дождя на улицах','Лужи на асфальте постепенно высыхают','Ветер подхватывает листья вдоль бордюров','Днём над городом пролетают стаи птиц','Флаг у городской рады реагирует на силу ветра']],
+ ['Для игрока',['Почасовой прогноз с возможностью дождаться выбранного часа','Местная газета с городской сводкой и учётом прочитанных выпусков']]
+];
+function neighborNotes(){
+ panel('<div class="journalTag">MODERTON LIFE / 83</div><h2 class="journalTitle">Живой город</h2><p>Планы дня, оценка потребностей, расстояния и времени работы. Жители учатся на успехах и ошибках, назначают встречи знакомым, посещают Аврору и выполняют учебные и самостоятельные задания. В меню — реальные показатели симуляции.</p><p>400 самостоятельных жителей: 199 новых NPC, распределённых по жилым квартирам. Прежние сотрудники и знакомые сохранены.</p><ul class="notesList"><li>Знакомые узнают вас на улице, машут рукой и помнят тему беседы. Общительные жители могут представиться первыми.</li><li>Соседи ищут место рядом с домочадцем или знакомым. Во время разговора они поворачивают голову к собеседнику.</li><li>Перед сменой или при сильном голоде и усталости жители могут прервать прогулку и вернуться к ней, когда освободятся.</li><li>У перехода ожидающий пешеход смотрит по сторонам. Спросите, куда он идёт, чтобы услышать о его деле.</li><li>Если в сумке есть хлеб, яблоки или сыр, в разговоре можно предложить перекус.</li></ul><button id="oldNotes">Обновление 76</button><button id="back">В меню</button>');
+ $('oldNotes').onclick=editionNotes;$('back').onclick=showMenu;
+}
+function editionNotes(){
+ let offset=0;
+ panel('<div class="journalTag">MODERTON LIFE / 76</div><h2 class="journalTitle">Что изменилось</h2>'+
+ editionGroups.map(([group,items])=>{const start=offset+1;offset+=items.length;return '<h3 class="sectionTitle">'+group+'</h3><ol class="notesList" start="'+start+'">'+items.map(item=>'<li>'+item+'</li>').join('')+'</ol>';}).join('')+
+ '<button id="back">В меню</button>');
+ $('back').onclick=showMenu;
+}
+function forecastPanel(fromMenu=false){
+ const nextHour=Math.floor(minutes/60)*60;
+ panel('<div class="journalTag">МЕТЕОСЛУЖБА МОДЕРТОНА</div><h2 class="journalTitle">Погода в городе</h2><p>День '+day+' · '+fmtNpcTime(Math.floor(minutes))+' · '+weather.name+'</p><div class="forecastRows" id="forecastRows"></div><button id="back">'+(fromMenu?'В меню':'Вернуться на улицу')+'</button>');
+ for(let k=1;k<=5;k++){
+  const at=nextHour+k*60,d=day+Math.floor(at/1440),clock=at%1440,w=weatherAt(d,clock+10),btn=document.createElement('button');
+  btn.innerHTML='<span>'+fmtNpcTime(clock)+'</span><strong>'+w.icon+' '+w.name+'</strong><small>Подождать</small>';
+  btn.title='Подождать до '+fmtNpcTime(clock);btn.onclick=()=>{timeAdd(at-minutes);save();hidePanel();notify('На часах '+fmtNpcTime(clock));};
+  $('forecastRows').appendChild(btn);
+ }
+ $('back').onclick=fromMenu?showMenu:hidePanel;
+}
+let papersRead=0,lastPaperDay=0;
+function restoreEditions(v){
+ papersRead=Math.floor(safeCitizenNumber(v?.papersRead,0,0,1e6));
+ lastPaperDay=Math.floor(safeCitizenNumber(v?.lastPaperDay,0,0,day));
+}
+function newspaperPanel(){
+ if(lastPaperDay!==day){lastPaperDay=day;papersRead++;save();}
+ const busy=npcs.filter(n=>n.arrived&&n.task?.mode==='work').length;
+ const open=businessBuildings.filter(b=>publicHours(b)),next=weatherAt(day,Math.floor(minutes/60)*60+70);
+ const report=[
+ ['Где взять велосипед?','Велостойки появились у тротуаров жилых кварталов. Возле некоторых уже припаркованы велосипеды с янтарными рамами.'],
+ ['Встречаемся под часами','На автобусных остановках появились часы. Если начнётся дождь, под тем же навесом можно встретить соседей.'],
+ ['Город в мелочах','Номер на зелёном указателе поможет узнать квартал. Присмотритесь к асфальту во дворах — там встречаются классики.']
+ ][(day-1)%3];
+ panel('<article class="paper"><div class="paperRule">МЕСТНАЯ ПРЕССА <span>ВЫПУСК № '+String(day).padStart(3,'0')+'</span></div><h2>Модертонский вестник</h2><div class="paperRule">Городская газета <span>День '+day+'</span></div><h3>'+report[0]+'</h3><p>'+report[1]+'</p><h4>Город сейчас · '+fmtNpcTime(Math.floor(minutes))+'</h4><p>На рабочих местах '+busy+' жителей. Открыто заведений — '+open.length+' из '+businessBuildings.length+'.</p><h4>Бюро погоды</h4><p>Сейчас '+weather.name.toLowerCase()+'. Прогноз на следующий час — '+next.name.toLowerCase()+'.</p><div class="paperRule">Прочитано выпусков <span>'+papersRead+'</span></div></article><button id="back">Свернуть газету</button>');
+ $('back').onclick=hidePanel;
+}
+
+// Shared map layers. The static street plan is rendered once, then reused by both views.
+const cityMapTypes={
+ church:{label:'Церкви',color:'#e4d6a4',glyph:'M12 2v6m-3-3h6M4 13l8-6 8 6v8H4zM10 21v-5h4v5'},
+ home:{label:'Дома',color:'#9ce4b0',glyph:'M3 10 12 3l9 7M5 9v11h14V9M10 20v-6h4v6'},
+ shop:{label:'Магазины',color:'#ffd378',glyph:'M4 8h16l1 13H3L4 8Zm4 1V7a4 4 0 0 1 8 0v2'},
+ food:{label:'Кафе и рестораны',color:'#ff9c77',glyph:'M4 3v6c0 3 6 3 6 0V3M7 3v18M16 3c-3 4-3 8 2 9m0-9v18'},
+ work:{label:'Офисы',color:'#8ecbff',glyph:'M5 21V4h14v17M3 21h18M8 8h2m4 0h2m-8 4h2m4 0h2m-5 9v-5h2v5'},
+ park:{label:'Парки',color:'#9ad28a',glyph:'M12 2 6 9h3l-5 7h16l-5-7h3L12 2Zm0 14v5'},
+ gym:{label:'Спорт',color:'#f8a8d3',glyph:'M3 9v6m3-8v10m0-5h12m0-5v10m3-8v6'},
+ library:{label:'Библиотеки',color:'#baaaff',glyph:'M12 6v14m0-14C9 3 6 3 3 4v14c3-1 6-1 9 2 3-3 6-3 9-2V4c-3-1-6-1-9 2Z'},
+ bank:{label:'Банк',color:'#7be0c8',glyph:'M3 8 12 3l9 5H3Zm2 3v6m5-6v6m4-6v6m5-6v6M3 21h18m-16-2h14'},
+ civic:{label:'Администрация',color:'#f6e48e',glyph:'M3 21h18M5 21V11h14v10M3 11l9-6 9 6M12 5V2h5M9 21v-5h6v5'},
+ bus:{label:'Остановки',color:'#a4c3e2',glyph:'M5 4h14v14H5zM5 11h14M8 18v3m8-3v3M8 15h1m6 0h1'}
+};
+const mapBounds={left:-106,top:-106,width:280,height:211};
+const navigationIcons=new Map();
+let cityMapLayer=null,cityMapPlaces=null,mapPin=null;
+// Player navigation uses the same walkable grid as the city simulation.
+const guidance={points:[],cursor:0,remaining:0,version:0,mode:'',status:'',target:null,nextPlan:0};
+function clearGuidance(){
+ Object.assign(guidance,{points:[],cursor:0,remaining:0,mode:'',status:'',target:null,nextPlan:0,outdoor:null});
+}
+function selectMapPin(pin){
+ mapPin=pin;clearGuidance();updateGuidance(true);updateGuidanceHUD();if(pin)cityAudio?.event("route",null,"ui",.75);
+}
+function streetSegmentClear(a,b,leavingRoad=false){
+ const length=dist(a,b),steps=Math.max(1,Math.ceil(length/.36));
+ let offRoad=!leavingRoad;
+ for(let i=1;i<=steps;i++){
+  const x=a.x+(b.x-a.x)*i/steps,z=a.z+(b.z-a.z)*i/steps;
+  if(!cityBounds(x,z)||blocked(x,z,{...a,floor:0},true))return false;
+  if(!onRoad(x,z))offRoad=true;
+  else if(offRoad&&!crosswalkAt(x,z,.58))return false;
+ }
+ return true;
+}
+function walkingAnchor(point){
+ const baseX=Math.round(point.x),baseZ=Math.round(point.z),candidates=[];
+ const road=onRoad(point.x,point.z)&&!crosswalkAt(point.x,point.z,.58);
+ for(let dx=-7;dx<=7;dx++)for(let dz=-7;dz<=7;dz++){
+  const x=baseX+dx,z=baseZ+dz,ix=x-navMin,iz=z-navMin;
+  if(ix<0||ix>=navN||iz<0||iz>=navN||navGrid[iz*navN+ix])continue;
+  if(road&&onRoad(x,z))continue;
+  const p={x,z};candidates.push({p,score:dist(p,point)});
+ }
+ candidates.sort((a,b)=>a.score-b.score);
+ return candidates.find(({p})=>streetSegmentClear(point,p,road))?.p;
+}
+function guideStreet(a,b){
+ const start=walkingAnchor(a),end=walkingAnchor(b);
+ if(!start||!end)return null;
+ const grid=computeRoute(start,end);
+ if(!grid.length)return null;
+ const path=[a,...grid,b],clean=[a];
+ for(let i=1;i<path.length;){
+  let next=i;
+  for(let j=Math.min(path.length-1,i+5);j>i;j--){
+   if(dist(clean.at(-1),path[j])<=22&&streetSegmentClear(clean.at(-1),path[j])){next=j;break;}
+  }
+  if(dist(clean.at(-1),path[next])>.035)clean.push(path[next]);
+  i=next+1;
+ }
+ return clean;
+}
+function pathMeters(points){
+ let sum=0;
+ for(let i=1;i<points.length;i++)sum+=dist(points[i-1],points[i]);
+ return sum;
+}
+function projection(point,a,b){
+ const dx=b.x-a.x,dz=b.z-a.z,len2=dx*dx+dz*dz;
+ const t=len2?clamp(((point.x-a.x)*dx+(point.z-a.z)*dz)/len2,0,1):0;
+ const x=a.x+t*dx,z=a.z+t*dz;
+ return {x,z,t,away:Math.hypot(point.x-x,point.z-z)};
+}
+function buildGuidance(){
+ const here=buildingAt(player),floor=player.floor||0,from={x:player.x,z:player.z};
+ if(here&&here===mapPin.building)return {mode:'arrived',points:[from],extra:0};
+ if(player.stairActive)return {mode:'stairs',points:[],extra:guidance.remaining||0,outdoor:guidance.outdoor};
+ if(!here){
+  const path=guideStreet(from,mapPin.destination);
+  return path?{mode:'street',points:path,extra:0}:null;
+ }
+ const exit=gateClearOut(here),insideExit=gateClearIn(here),outside=guideStreet(exit,mapPin.destination);
+ if(!outside)return null;
+ const portalMeters=dist(insideExit,exit);
+ if(floor===0){
+  const indoor=indoorRoute(here,0,player,insideExit);
+  return indoor?{mode:'exit',points:[from,...indoor,exit],extra:pathMeters(outside),outdoor:outside}:null;
+ }
+ const transport=here.mcd?stairLanding(here,floor,false):liftPoint(here,floor);
+ const landing=here.mcd?stairLanding(here,0,true):liftPoint(here,0);
+ const toTransport=indoorRoute(here,floor,player,transport),ground=indoorRoute(here,0,landing,insideExit);
+ if(!toTransport||!ground)return null;
+ const vertical=here.mcd?Math.hypot(dist(transport,landing),floorH):floorH*floor;
+ return {mode:here.mcd?'stairs':'lift',points:[from,...toTransport],extra:pathMeters(outside)+pathMeters([landing,...ground])+vertical+portalMeters,outdoor:outside};
+}
+function updateGuidance(force=false){
+ if(!mapPin)return;
+ const g=guidance,here=buildingAt(player)??null,floor=player.floor||0,time=performance.now();
+ const terminal=mapPin.building&&here===mapPin.building||!here&&dist(player,mapPin.destination)<1.45;
+ if(terminal){
+  Object.assign(g,{mode:'arrived',status:'Ты на месте',remaining:0,points:[],target:null,b:here,floor,outdoor:null});return;
+ }
+ const different=g.b!==here||g.floor!==floor||g.mode==='arrived'||g.stair!==Boolean(player.stairActive);
+ let p;
+ if(!different&&g.points.length>1){
+  for(let i=g.cursor;i<Math.min(g.points.length-1,g.cursor+4);i++){
+   const near=projection(player,g.points[i],g.points[i+1]);
+   if(!p||near.away<p.away-.035)p={...near,i};
+  }
+ }
+ if(force||different||time>=g.nextPlan&&(!p||p.away>4.2)){
+  const leg=buildGuidance();
+  Object.assign(g,{b:here,floor,stair:Boolean(player.stairActive),nextPlan:time+850,version:g.version+1,cursor:0,points:leg?.points||[],
+   remaining:leg?pathMeters(leg.points)+leg.extra:null,extra:leg?.extra||0,outdoor:leg?.outdoor||null,mode:leg?.mode||'missing',target:null});
+  if(g.points.length>1)p={...projection(player,g.points[0],g.points[1]),i:0};else p=null;
+ }
+ if(p&&g.points.length>1){
+  g.cursor=p.i;
+  if(p.t>.96&&g.cursor<g.points.length-2&&dist(player,g.points[g.cursor+1])<1.45)g.cursor++;
+  g.remaining=p.away+pathMeters([p,...g.points.slice(p.i+1)])+g.extra;
+  g.target=g.points[g.cursor+1];
+  if(g.target&&dist(player,g.target)<1.05&&g.cursor<g.points.length-2)g.target=g.points[g.cursor+2];
+ }
+ if(g.mode==='missing'){g.status='Маршрут пока недоступен';return;}
+ if(g.mode==='lift'){g.status='К лифту · спустись на первый этаж';return;}
+ if(g.mode==='stairs'){g.status='По лестнице на первый этаж';return;}
+ if(g.mode==='exit'){g.status='Иди к выходу на улицу';return;}
+ if(!g.target){g.status='Продолжай движение';return;}
+ if(onRoad(g.target.x,g.target.z)&&crosswalkAt(g.target.x,g.target.z)){g.status='Переходи по зебре';return;}
+ const a=g.points[g.cursor],b=g.points[g.cursor+1],c=g.points[g.cursor+2];
+ if(a&&b&&c&&dist(player,b)<18){
+  const dx=b.x-a.x,dz=b.z-a.z,ex=c.x-b.x,ez=c.z-b.z;
+  const angle=Math.atan2(dx*ez-dz*ex,dx*ex+dz*ez);
+  if(Math.abs(angle)>.55){g.status='Через '+Math.max(1,Math.round(dist(player,b)))+' м · '+(angle>0?'направо':'налево');return;}
+ }
+ g.status='Иди по маршруту';
+}
+function guidanceDistance(){
+ return Number.isFinite(guidance.remaining)?Math.max(guidance.mode==='arrived'?0:1,Math.ceil(guidance.remaining))+' м':'—';
+}
+function drawGuidanceLine(c,toX,toY,indoor=false){
+ const g=guidance;
+ if(indoor&&g.mode==='street')return;
+ const preview=!indoor&&g.mode!=='street';
+ const points=preview?g.outdoor:g.points;
+ if(!points||points.length<2)return;
+ const start=preview?points[0]:player;
+ c.save();c.beginPath();c.moveTo(toX(start.x),toY(start.z));
+ for(let i=preview?1:g.cursor+1;i<points.length;i++)c.lineTo(toX(points[i].x),toY(points[i].z));
+ c.lineJoin='round';c.lineCap='round';c.strokeStyle='#10252e';c.lineWidth=7;c.stroke();
+ c.strokeStyle='#71f3c0';c.lineWidth=3.7;c.stroke();c.restore();
+}
+function drawMapPin(c,toX,toY,w,h){
+ if(!mapPin)return;
+ const p=mapPin.destination,px=toX(p.x),py=toY(p.z);
+ const x=clamp(px,13,w-13),y=clamp(py,13,h-13);
+ c.save();c.translate(x,y);
+ c.beginPath();
+ if(x!==px||y!==py){
+  c.rotate(Math.atan2(py-y,px-x));c.moveTo(7,0);c.lineTo(-6,-4);c.lineTo(-6,4);
+ }else{c.moveTo(0,-9);c.lineTo(7,0);c.lineTo(0,9);c.lineTo(-7,0);}
+ c.closePath();c.fillStyle='#a1f6ca';c.strokeStyle='#132833';c.lineWidth=2;c.stroke();c.fill();c.restore();
+}
+function updateGuidanceHUD(){
+ updateGuidance();
+ const box=$('guidance');
+ box.hidden=!mapPin;
+ if(!mapPin){$('mapBadge').textContent='Карта';return;}
+ $('guidanceName').textContent=mapPin.name;
+ $('guidanceDistance').textContent=guidanceDistance();
+ $('guidanceTurn').textContent=guidance.status;
+ const target=guidance.target;
+ $('guidanceArrow').hidden=!target;
+ if(target){
+  const angle=player.yaw-Math.atan2(target.x-player.x,target.z-player.z);
+  $('guidanceArrow').style.transform='rotate('+angle+'rad)';
+ }
+ $('mapBadge').textContent=guidance.mode==='arrived'?'На месте':Number.isFinite(guidance.remaining)?guidanceDistance():'Карта';
+}
+
+function cityMapData(){
+ if(cityMapPlaces)return cityMapPlaces;
+ cityMapPlaces=places.map(p=>{
+  const b=p.building;
+  const type=b?.civic?'civic':b?.bank?'bank':p.type==='cafe'||b?.mcd?'food':p.type==='residence'?'home':p.type;
+  const destination=b?gateClearOut(b):{x:p.x,z:p.z};
+  return {name:p.name,type:cityMapTypes[type]?type:'work',x:b?.x??p.x,z:b?.z??p.z,building:b,destination};
+ });
+ for(const p of decorAudit.placements)if(p.kind==='busStops'){
+  const destination={x:p.originX-.95*Math.sin(p.rot),z:p.originZ+.95*Math.cos(p.rot)};
+  cityMapPlaces.push({name:'Автобусная остановка',type:'bus',x:p.x,z:p.z,destination});
+ }
+ for(const [i,o] of roomObjects.filter(o=>o.outdoorATM).entries())cityMapPlaces.push({name:'Банкомат · '+(i+1),type:'bank',x:o.atmX,z:o.atmZ,destination:{x:o.x,z:o.z},outdoorATM:true});
+ return cityMapPlaces;
+}
+function streetMapLayer(){
+ if(cityMapLayer)return cityMapLayer;
+ const canvas=document.createElement('canvas'),r=mapBounds,scale=4;
+ canvas.width=r.width*scale;canvas.height=r.height*scale;
+ const c=canvas.getContext('2d');
+ c.scale(scale,scale);c.translate(-r.left,-r.top);
+ const rect=(x,z,w,d,color)=>{c.fillStyle=color;c.fillRect(x-w/2,z-d/2,w,d);};
+ rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#111e27');
+ rect(0,0,198,198,'#293c46');
+ c.strokeStyle='#ffffff13';c.lineWidth=.24;
+ for(let x=-99;x<=170;x+=10){c.beginPath();c.moveTo(x,-99);c.lineTo(x,99);c.stroke();}
+ for(let z=-99;z<=99;z+=10){c.beginPath();c.moveTo(-99,z);c.lineTo(170,z);c.stroke();}
+ for(const p of [...civicPaveRects,bankPave,officePave,mcdPave,mcdNorthWalk,auroraPave,auroraNorthWalk])rect(p.x,p.z,p.w,p.d,'#344549');
+ for(const p of parks){
+  rect(p.x,p.z,29,29,'#345547');
+  for(const path of p.paths)rect(path.x,path.z,path.w,path.d,'#607569');
+ }
+ for(const p of roadSegments)rect(p.x,p.z,p.w+.7,p.d+.7,'#9cadb074');
+ for(const p of roadSegments)rect(p.x,p.z,p.w,p.d,'#586e79');
+ for(const p of crossingRecords)rect(p.x,p.z,p.w,p.d,'#a6b5b7');
+ for(const b of buildings){
+  rect(b.x,b.z,b.w,b.d,b.type==='residence'||b.type==='home'?'#20313b':'#203b45');
+  c.strokeStyle='#829499';c.lineWidth=.31;
+  c.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+ }
+ cityMapLayer=canvas;return canvas;
+}
+function drawMapIcon(c,p,x,y,r){
+ const meta=cityMapTypes[p.type];
+ if(!navigationIcons.has(p.type))navigationIcons.set(p.type,new Path2D(meta.glyph));
+ c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle='#101a22';c.fill();
+ c.strokeStyle=meta.color;c.lineWidth=1.15;c.stroke();
+ c.save();c.translate(x-.64*r,y-.64*r);c.scale(r*1.28/24,r*1.28/24);
+ c.strokeStyle=meta.color;c.lineWidth=2.2;c.lineJoin='round';c.lineCap='round';c.stroke(navigationIcons.get(p.type));c.restore();
+}
+function drawMapPlayer(c,x,y,r){
+ c.save();c.translate(x,y);c.rotate(Math.PI-player.yaw);
+ c.beginPath();c.moveTo(0,-r);c.lineTo(r*.64,r*.75);c.lineTo(0,r*.42);c.lineTo(-r*.64,r*.75);c.closePath();
+ c.fillStyle='#fff';c.strokeStyle='#13232c';c.lineWidth=2.5;c.stroke();c.fill();c.restore();
+}
+function paintCityMap(c,w,h,zoom,center,filter='all',matches=null){
+ const toX=x=>w/2+(x-center.x)*zoom,toY=z=>h/2+(z-center.z)*zoom;
+ c.fillStyle='#172329';c.fillRect(0,0,w,h);
+ const r=mapBounds;
+ c.drawImage(streetMapLayer(),toX(r.left),toY(r.top),r.width*zoom,r.height*zoom);
+ drawGuidanceLine(c,toX,toY);
+ const iconSize=w<=240?9.2:14;
+ for(const p of matches||cityMapData()){
+  if(filter!=='all'&&p.type!==filter)continue;
+  const x=toX(p.x),y=toY(p.z);
+  if(x>iconSize&&x<w-iconSize&&y>iconSize&&y<h-iconSize)drawMapIcon(c,p,x,y,iconSize);
+ }
+ drawMapPin(c,toX,toY,w,h);
+ drawMapPlayer(c,toX(player.x),toY(player.z),w<=240?10:12);
+ c.fillStyle='#f1f6f5';c.strokeStyle='#14222b';c.lineWidth=3;c.font='800 12px system-ui';c.textAlign='center';c.strokeText('N',13,19);c.fillText('N',13,19);
+ return {toX,toY};
+}
+let minimapFloorLayer=null,minimapFloor=null;
+function drawMiniNavigation(b,level){
+ if(!level){paintCityMap(map,220,220,2.12,player);return;}
+ const sc=Math.min(190/b.w,190/b.d),xx=x=>110+(x-b.x)*sc,zz=z=>110+(z-b.z)*sc;
+ if(minimapFloor!==level){
+  if(!minimapFloorLayer){
+   minimapFloorLayer=document.createElement('canvas');
+   minimapFloorLayer.width=minimapFloorLayer.height=220;
+  }
+  const layer=minimapFloorLayer.getContext('2d');
+  layer.fillStyle='#17232b';layer.fillRect(0,0,220,220);
+  layer.fillStyle='#667c7d';layer.fillRect(xx(b.x-b.w/2),zz(b.z-b.d/2),b.w*sc,b.d*sc);
+  for(const o of level.shapes){
+   layer.fillStyle=o.color;layer.fillRect(xx(o.x-o.w),zz(o.z-o.d),o.w*2*sc,o.d*2*sc);
+  }
+  minimapFloor=level;
+ }
+ map.drawImage(minimapFloorLayer,0,0);
+ for(const d of level.doors){
+  map.fillStyle=d.target?'#7bd6ad':'#d29b67';
+  for(const o of doorLeaves(d))map.fillRect(xx(o.x-o.w),zz(o.z-o.d),Math.max(2,o.w*2*sc),Math.max(2,o.d*2*sc));
+ }
+ map.fillStyle='#acebc1';
+ for(const o of level.objects){map.beginPath();map.arc(xx(o.x),zz(o.z),2.5,0,Math.PI*2);map.fill();}
+ map.fillStyle='#ffd49d';
+ for(const n of npcs)if(!n.liftRide&&n.floor===player.floor&&buildingAt(n)===b){map.beginPath();map.arc(xx(n.x),zz(n.z),2.3,0,Math.PI*2);map.fill();}
+ drawGuidanceLine(map,xx,zz,true);
+ drawMapPlayer(map,xx(player.x),zz(player.z),9);
+ map.fillStyle='#e8f7ec';map.font='bold 10px system-ui';map.textAlign='left';map.fillText('ЭТАЖ '+(player.floor+1),7,13);
+}
+function cityMapPanel(){
+ panel(`<section class="navigationPanel"><div class="navHeader"><div><h2>Карта города</h2><span class="navCaption">Выбери место или коснись карты</span></div><button id="navClose">В игру</button></div>
+ <div class="cityMapFrame"><canvas id="cityMap" width="750" height="566" aria-label="Карта Модертона"></canvas>
+ <div class="navZoom"><button id="navPlus" aria-label="Приблизить">+</button><button id="navMinus" aria-label="Отдалить">−</button><button id="navLocate" aria-label="Показать моё положение">◎</button></div></div>
+ <div class="navTools"><label>Поиск<input id="navSearch" type="search" placeholder="Например, Аврора" autocomplete="off"></label><label>Категория<select id="navFilter"><option value="all">Все места</option></select></label><label>Место<select id="navPlace"></select></label></div>
+ <div class="navSummary"><p id="navStatus" class="navStatus" role="status"></p><button id="removePin">Убрать метку</button></div></section>`);
+ const canvas=$('cityMap'),c=canvas.getContext('2d'),filter=$('navFilter'),search=$('navSearch'),select=$('navPlace'),rows=cityMapData();
+ const midpoint={x:mapBounds.left+mapBounds.width/2,z:mapBounds.top+mapBounds.height/2};
+ const center={...midpoint},minZoom=750/mapBounds.width,maxZoom=minZoom*3.5;
+ let zoom=minZoom,matched=rows,gesture=null;
+ for(const [type,meta] of Object.entries(cityMapTypes))if(rows.some(p=>p.type===type))filter.add(new Option(meta.label,type));
+ function refresh(){
+  paintCityMap(c,750,566,zoom,center,filter.value,matched);
+  $('navStatus').textContent=mapPin?mapPin.name+' · '+(guidance.mode==='arrived'?'На месте':Number.isFinite(guidance.remaining)?'Пешком '+guidanceDistance():guidance.status):'Выбери точку назначения';
+  $('removePin').disabled=!mapPin;
+  $('navPlus').disabled=zoom>=maxZoom;
+  $('navMinus').disabled=zoom<=minZoom;
+ }
+ function choices(){
+  const query=search.value.trim().toLocaleLowerCase('ru');
+  matched=rows.filter(p=>(filter.value==='all'||p.type===filter.value)&&p.name.toLocaleLowerCase('ru').includes(query));
+  select.replaceChildren(new Option(matched.length?'Выбрать место':'Ничего не найдено',''));
+  for(const p of matched)select.add(new Option(p.name,String(rows.indexOf(p))));
+  if(matched.includes(mapPin))select.value=String(rows.indexOf(mapPin));
+  refresh();
+ }
+ function canvasPosition(e){
+  const box=canvas.getBoundingClientRect(),scale=Math.min(box.width/750,box.height/566);
+  return {px:(e.clientX-box.left-(box.width-750*scale)/2)/scale,py:(e.clientY-box.top-(box.height-566*scale)/2)/scale,scale};
+ }
+ function pinAt(e){
+  const {px,py,scale}=canvasPosition(e);
+  if(px<0||px>750||py<0||py>566)return;
+  const point={x:center.x+(px-375)/zoom,z:center.z+(py-283)/zoom};
+  const closest=matched.reduce((best,p)=>!best||dist(point,p)<dist(point,best)?p:best,null);
+  if(closest&&dist(closest,point)<=16/(zoom*scale)){
+   selectMapPin(closest);select.value=String(rows.indexOf(closest));refresh();return;
+  }
+  const target=cityBounds(point.x,point.z)&&walkingAnchor(point);
+  if(target){selectMapPin({...target,destination:target,name:'Метка на карте'});select.value='';refresh();}
+ }
+ function clampCenter(){
+  const xRoom=mapBounds.width/2-375/zoom,zRoom=Math.max(0,mapBounds.height/2-283/zoom);
+  center.x=clamp(center.x,midpoint.x-xRoom,midpoint.x+xRoom);
+  center.z=clamp(center.z,midpoint.z-zRoom,midpoint.z+zRoom);
+ }
+ function scaleMap(factor,x=375,y=283){
+  const next=clamp(zoom*factor,minZoom,maxZoom);
+  center.x+=(x-375)*(1/zoom-1/next);center.z+=(y-283)*(1/zoom-1/next);
+  zoom=next;clampCenter();refresh();
+ }
+ canvas.onpointerdown=e=>{
+  if(gesture)return;
+  const p=canvasPosition(e);gesture={id:e.pointerId,x:p.px,y:p.py,initialX:p.px,initialY:p.py,dragging:false};
+  canvas.setPointerCapture(e.pointerId);
+ };
+ canvas.onpointermove=e=>{
+  if(gesture?.id!==e.pointerId)return;
+  const p=canvasPosition(e),g=gesture;
+  if(!g.dragging&&Math.hypot(p.px-g.initialX,p.py-g.initialY)*p.scale>6)g.dragging=true;
+  if(g.dragging){center.x-=(p.px-g.x)/zoom;center.z-=(p.py-g.y)/zoom;clampCenter();refresh();}
+  g.x=p.px;g.y=p.py;
+ };
+ canvas.onpointerup=e=>{if(gesture?.id===e.pointerId){const tap=!gesture.dragging;gesture=null;if(tap)pinAt(e);}};
+ canvas.onpointercancel=()=>{gesture=null;};
+ canvas.onlostpointercapture=()=>{gesture=null;};
+ canvas.addEventListener('wheel',e=>{e.preventDefault();const p=canvasPosition(e);scaleMap(e.deltaY<0?1.22:1/1.22,p.px,p.py);},{passive:false});
+ $('navPlus').onclick=()=>scaleMap(1.4);
+ $('navMinus').onclick=()=>scaleMap(1/1.4);
+ $('navLocate').onclick=()=>{center.x=player.x;center.z=player.z;zoom=Math.max(zoom,minZoom*1.8);clampCenter();refresh();};
+ filter.onchange=choices;search.oninput=choices;
+ select.onchange=()=>{if(select.value!==''){selectMapPin(rows[Number(select.value)]);refresh();}};
+ $('removePin').onclick=()=>{selectMapPin(null);select.value='';refresh();};
+ $('navClose').onclick=hidePanel;choices();
+}
+function inventoryPanel(fromMenu=false){
+ let filter='all';
+ panel(`<section class="navigationPanel"><div class="navHeader"><div><h2>Инвентарь</h2><span id="inventoryTotal" class="navCaption"></span></div><button id="inventoryClose">${fromMenu?'В меню':'В игру'}</button></div>
+ <div id="inventoryTabs" class="inventoryTabs"><button data-filter="all">Всё</button><button data-filter="food">Продукты</button><button data-filter="aurora">Аврора</button></div>
+ <div id="inventoryRows" class="inventoryRows"></div><p id="inventoryStatus" class="navStatus" role="status"></p></section>`);
+ const rows=$('inventoryRows'),tabs=$('inventoryTabs');
+ function render(){
+  const goods=[
+   ...groceryCatalog.map(g=>({id:g.id,name:g.name,food:g.food,count:inventory[g.id]||0,group:'food'})),
+   ...auroraGoods.map(g=>({...g,name:g.label,count:marketBag[g.id]||0,group:'aurora'}))
+  ].filter(g=>g.count>0);
+  $('inventoryTotal').textContent='Предметов в сумке · '+goods.reduce((s,g)=>s+g.count,0);
+  for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
+  rows.replaceChildren();
+  for(const g of goods.filter(g=>filter==='all'||g.group===filter)){
+   const row=document.createElement('div');row.className='inventoryRow';
+   const title=document.createElement('span');title.textContent=g.name;
+   const effects=[['food','Сытость'],['hygiene','Гигиена'],['mood','Настроение']].filter(([k])=>g[k]).map(([k,l])=>l+' +'+g[k]);
+   if(effects.length){const small=document.createElement('small');small.textContent=effects.join(' · ');title.append(small);}
+   const count=document.createElement('b');count.className='inventoryCount';count.textContent='×'+g.count;row.append(title,count);
+   if(effects.length){
+    const b=document.createElement('button');b.textContent=g.food?'Съесть / выпить':'Использовать';b.onclick=()=>{
+     if(g.group==='food')eatProduct(g.id);else useMarketItem(auroraGoodsById.get(g.id));
+     $('inventoryStatus').textContent='Использовано · '+g.name;render();
+    };row.append(b);
+   }
+   rows.append(row);
+  }
+  if(!rows.children.length){const empty=document.createElement('p');empty.textContent='В этой категории пока пусто.';rows.append(empty);}
+ }
+ tabs.onclick=e=>{const b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;$('inventoryStatus').textContent='';render();}};
+ $('inventoryClose').onclick=fromMenu?showMenu:hidePanel;render();
+}
+
+// First-person hop with a grounded cooldown and solid horizontal collision.
+let jumpHeight=0,jumpVelocity=0,jumpOrigin=null;
+function resetJump(){jumpHeight=0;jumpVelocity=0;jumpOrigin=null;}
+function jumpPlayer(){
+ if(paused||activeTalk||player.stairActive||jumpOrigin)return;
+ jumpOrigin={floor:player.floor,ground:actorGround(player)};jumpVelocity=3.45;cityAudio?.event("jump",null,"people",.75);
+}
+function updateJump(dt){
+ if(!jumpOrigin)return;
+ if(player.stairActive||player.floor!==jumpOrigin.floor){resetJump();return;}
+ const ground=actorGround(player);
+ jumpVelocity-=9.8*dt;
+ jumpHeight+=jumpVelocity*dt+jumpOrigin.ground-ground;
+ jumpOrigin.ground=ground;
+ if(jumpHeight<=0){resetJump();cityAudio?.event("land",null,"people",.9);}
+}
+
