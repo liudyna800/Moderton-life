@@ -505,7 +505,23 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
  function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
  const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?'spit':n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null,t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.72,1.10,1.85):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit);
- bone([(p.pelvisX||0)*(1-sit),by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);const socialNod=n.socialGesture?.until>speechClock&&n.socialGesture.kind==='agree'?.095*Math.sin((speechClock-n.socialGesture.since)*9):0;const c=Math.cos(nod+socialNod),ss=Math.sin(nod+socialNod);const yaw=p.gaze||0,sy=Math.sin(yaw),cy=Math.cos(yaw);bone([-1.47*sy*ss,by+1.47*(1-c),-1.47*cy*ss],[cy,0,-sy],[sy*ss,c,cy*ss],[sy*c,-ss,cy*c]);for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q-.22),step=citizenGait(phase,side,walk,p.stride||.95);
+ const bodyX=(p.pelvisX||0)*(1-sit);
+ bone([bodyX,by,0],[Math.cos(turn),0,-Math.sin(turn)],[0,1,0],[Math.sin(turn),0,Math.cos(turn)]);
+ const agree=n.socialGesture?.kind==='agree'&&n.socialGesture.until>speechClock;
+ const nodTime=agree?clamp((speechClock-n.socialGesture.since)/.50,0,1):0;
+ const walkHead=walk*(1-sit)*(p.lying?0:1);
+ const pitch=nod+.09*Math.sin(Math.PI*nodTime)**2*(1-walkHead)+.019*Math.sin(2*phase+.25)*walkHead;
+ const roll=-.017*Math.sin(phase-.3)*walkHead;
+ const yaw=(p.gaze||0)+turn*.30;
+ const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+ const sr=Math.sin(roll),cr=Math.cos(roll);
+ const across=[cy,0,-sy],up=[sy*sp,cp,cy*sp];
+ const headX=across.map((v,i)=>v*cr+up[i]*sr);
+ const headY=up.map((v,i)=>v*cr-across[i]*sr);
+ // Anchor the head to the torso at the neck joint through every rotation.
+ const neck=1.47;
+ bone([bodyX-neck*headY[0],by+neck*(1-headY[1]),-neck*headY[2]],headX,headY,[sy*cp,-sp,cy*cp]);
+ for(const side of [-1,1]){const q=phase+(side===1?Math.PI:0),swingPhase=Math.cos(q-.22),step=citizenGait(phase,side,walk,p.stride||.95);
  const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob,p.pelvisX||0,(p.slope||0)*W/H);
  hip[1]-=drop;hip[2]=mix(hip[2],-.035);
  for(let i=0;i<3;i++){knee[i]=mix(knee[i],[side*.09,(seatHip-.03)/H,.31/W][i]);ankle[i]=mix(ankle[i],[side*.09,.105/H,.38/W][i]);}

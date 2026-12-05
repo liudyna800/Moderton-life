@@ -139,13 +139,27 @@ function noticePlayer(){
  inGreetingRange.add(n);nextHello=speechClock+(n.encounter?10:32);
 }
 function gazeAt(n,p,dt){
+ if(p.lying){p.gaze=0;return;}
  let target=activeTalk?.n===n||n.waveUntil>speechClock?player:null;
  if(!target&&n.conversation)target=n.conversation.a===n?n.conversation.b:n.conversation.a;
  let angle=0;
- if(target)angle=Math.atan2(target.x-n.x,target.z-n.z)-p.heading;
- else if(n.trafficWait>0)angle=.65*Math.sin(speechClock*2.3+n.id);else if(p.walk>.25)angle=.13*Math.sin(speechClock*.85+n.id*1.7);
- angle=p.lying?0:clamp(Math.atan2(Math.sin(angle),Math.cos(angle)),-.78,.78);
- p.gaze=(p.gaze||0)+(angle-(p.gaze||0))*(1-Math.exp(-dt*6));
+ if(target){
+  const dx=target.x-(p.rx??n.x),dz=target.z-(p.rz??n.z);
+  if(dx*dx+dz*dz>.16){
+   const turn=Math.atan2(dx,dz)-p.heading;
+   angle=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-.78,.78);
+  }
+ }else if(n.trafficWait>0){
+  const scan=n.trafficWait%4;
+  angle=scan<1.35?-.47:scan<2?0:scan<3.35?.47:0;
+ }else if(p.walk>.22){
+  const [corner,next]=n.path;
+  if(corner&&!corner.kind&&next&&!next.kind&&dist(n,corner)<1.8&&dist(corner,next)>.45){
+   const turn=Math.atan2(next.x-corner.x,next.z-corner.z)-p.heading;
+   angle=clamp(Math.atan2(Math.sin(turn),Math.cos(turn))*.25,-.16,.16);
+  }
+ }
+ p.gaze=(p.gaze||0)+(angle-(p.gaze||0))*(1-Math.exp(-dt*(target?6:4.2)));
 }
 function taskExplanation(n){
  const task=n.task;
