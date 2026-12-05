@@ -172,12 +172,7 @@ function modertonPublicFurniture(label,p,w,d,h,C,options={}){
  }
  if(label==='Тренажёр'){
   if(options.variant%2===0){
-   // treadmill: separated running belt, rollers, motor shell, rail frame and console
-   r(0,.135,0,w-.025,.19,d-.025,dark,.035);r(0,.235,.105,w*.72,.042,d*.76,rubber,.010);
-   for(const a of [-1,1]){r(a*w*.42,.23,0,w*.13,.065,d-.055,alloy,.014);r(a*w*.40,.67,-d*.37,.073,.92,.082,steel,.015);r(a*w*.40,1.13,-d*.18,.08,.085,.43,dark,.016);}
-   r(0,.275,-d*.40,w*.90,.19,d*.17,dark,.032);r(0,1.28,-d*.36,w*.84,.22,.22,black,.025);
-   p(0,1.30,-d*.36+.115,w*.64,.12,.008,rgb('7eacaa'));for(let i=0;i<3;i++)p((i-1)*.11,1.24,-d*.36+.118,.05,.023,.012,i===1?rgb('b45848'):alloy);
-   for(const a of [-1,1])r(a*w*.39,.043,d*.37,.12,.08,.12,rubber,.014);
+   modertonTreadmill(p,w,d,{dark,alloy,rubber,steel,black});
   }else{
    // exercise bench: stable base, separate padded seat/back, frame and end grips
    for(const z of [-d*.35,d*.35])r(0,.065,z,w-.035,.095,.14,steel,.017);
@@ -198,4 +193,25 @@ function modertonLathe(point,emit,x,y,z,rings,color,N=12){
  const normal=(a,b,c)=>point(a,b,c).map((v,i)=>v-origin[i]);
  for(let k=0;k<rings.length-1;k++){const A=rings[k],B=rings[k+1];if(B[0]<=A[0])throw Error("Lathe rings must increase");const slope=(A[1]-B[1])/(B[0]-A[0]);for(let j=0;j<N;j++){let a=(j+.5)*Math.PI*2/N;const n=norm([Math.cos(a),slope,Math.sin(a)]);emit(vertex(A,j),vertex(A,j+1),vertex(B,j+1),vertex(B,j),normal(...n),color);}}
  for(const [k,sign] of [[0,-1],[rings.length-1,1]]){const R=rings[k],center=point(x,y+R[0],z);for(let j=0;j<N;j++)emit(center,vertex(R,j),vertex(R,j+1),null,normal(0,sign,0),color);}
+}
+
+function modertonTreadmill(p,w,d,C){
+ const {dark,alloy,rubber,steel,black}=C;
+ const r=(x,y,z,W,H,D,c,k=.025)=>Math.min(W,H,D)<.065?p(x,y,z,W,H,D,c):p.r(x,y,z,W,H,D,c,k);
+ const railX=w*.38,postZ=-d*.35;
+ r(0,.118,0,w-.025,.19,d-.025,dark,.035);
+ r(0,.226,.075,w*.72,.032,d*.76,rubber,.008);
+ for(const a of [-1,1]){
+  r(a*w*.435,.227,0,w*.12,.056,d-.055,alloy,.012);
+  r(a*railX,.64,postZ,.085,.89,.09,steel,.016);
+  r(a*railX,1.09,postZ+.16,.09,.09,.42,dark,.018);
+  r(a*railX,.045,d*.37,.12,.09,.13,rubber,.014);
+  r(a*railX,.045,-d*.37,.12,.09,.13,rubber,.014);
+ }
+ r(0,.257,-d*.40,w*.88,.19,d*.17,dark,.025);
+ r(0,1.09,postZ,w*.83,.09,.10,steel,.012);
+ r(0,1.20,postZ,w*.83,.19,.22,black,.025);
+ p(0,1.22,postZ+.113,w*.63,.106,.006,[.45,.65,.66]);
+ for(let i=0;i<3;i++)p((i-1)*.105,1.147,postZ+.114,.049,.022,.008,i===1?[.72,.25,.20]:alloy);
+ p(0,.245,.075,w*.69,.004,.015,alloy);
 }

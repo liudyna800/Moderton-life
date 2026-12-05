@@ -277,8 +277,8 @@ function building(x,z,w,d,h,typ,name,front=1){
  for(let f=0;f<b.levels;f++){
   const mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[],y=base+f*floorH;const level={f,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[],doors:[],windows:[],opaqueBoxes:[],workstations:[]};b.floors.push(level);
   function q(lx,ly,lz,ww,hh,dd,c,solid=false,g=0,kind='furniture',round=0){const xx=x+lx,zz=z+lz;if(round>0)modertonFurnitureShape((a,b,c)=>[xx+a,y+ly+b,zz+c],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,g,mesh):tri(a,b,c,n,col,g,mesh),0,0,0,ww,hh,dd,c,round);else box(xx,y+ly,zz,ww,hh,dd,c,g,mesh);level.opaqueBoxes.push({x:xx,y:y+ly,z:zz,w:ww/2,h:hh/2,d:dd/2,kind});if(solid&&ly-hh/2<1.82&&ly+hh/2>.10){const o={x:xx,z:zz,w:ww/2,d:dd/2};solids.push(o);shapes.push({...o,color:`rgb(${c.map(v=>Math.round(v*255)).join(',')})`,kind})}}
-  function wallX(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,len,2.8,.16,c,true,0,'wall')}
-  function wallZ(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,.16,2.8,len,c,true,0,'wall')}
+  function wallX(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,len,2.8,.16,c,true,.18,'wall')}
+  function wallZ(lx,lz,len,c=wall){if(len>.03)q(lx,1.4,lz,.16,2.8,len,c,true,.18,'wall')}
   function obj(label,lx,lz,actions,description){const o={name:label,x:x+lx,z:z+lz,building:b,f,actions,description};objects.push(o);roomObjects.push(o)}
   function lampIn(lx,lz){if(panoramic||civic){const W=panoramic?1.32:.74,D=.38;q(lx,2.768,lz,W,.060,D,metal,false,0,'detail',.012);for(const s of [-1,1])q(lx,2.73,lz+s*(D/2-.04),W-.04,.026,.065,dark);q(lx,2.729,lz,W-.10,.024,D-.15,white,false,1.2);}else{const pt=(a,b,c)=>[x+lx+a,y+b,z+lz+c],emit=(glow)=>(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,mesh):tri(a,b,c,n,col,glow,mesh);modertonLathe(pt,emit(0),0,2.72,0,[[0,.255],[.022,.29],[.065,.30],[.08,.27]],metal,16);modertonLathe(pt,emit(1.2),0,2.675,0,[[0,.205],[.018,.247],[.045,.25]],rgb('fff4de'),16);}}
   function plant(lx,lz){q(lx,.22,lz,.32,.44,.32,wood,true);q(lx,.62,lz,.5,.46,.5,green);q(lx,.86,lz,.32,.25,.32,rgb('79a375'))}
@@ -296,7 +296,7 @@ function building(x,z,w,d,h,typ,name,front=1){
    const centers=axis==='x'?[-(roomEdge+roomW*.52),roomEdge+roomW*.52]:Array.from({length:rows},(_,i)=>-d/2+(i+.5)*roomD);
    for(const c of centers){const width=panoramic?(axis==='x'?roomW-.75:roomD-.65):(axis==='x'?Math.min(2.0,roomW*.42):Math.min(1.9,roomD-.85));openings.push({a:c-width/2,b:c+width/2});}
    openings.sort((a,b)=>a.a-b.a);
-   function piece(a,b,lo,hi,c=wall,solid=true,depth=.16,offset=0){if(b-a<.002||hi-lo<.002)return;const m=(a+b)/2,cy=(lo+hi)/2,finish=c===wall?facadeMaterial:0;if(axis==='x')q(m,cy,fixed+offset,b-a,hi-lo,depth,c,solid,finish,'wall');else q(fixed+offset,cy,m,depth,hi-lo,b-a,c,solid,finish,'wall');}
+   function piece(a,b,lo,hi,c=wall,solid=true,depth=.16,offset=0){if(b-a<.002||hi-lo<.002)return;const m=(a+b)/2,cy=(lo+hi)/2,finish=c===wall?facadeMaterial:0;if(axis==='x')q(m,cy,fixed+offset,b-a,hi-lo,depth,c,solid,finish,'wall');else q(fixed+offset,cy,m,depth,hi-lo,b-a,c,solid,finish,'wall');if(c===wall){const t=fixed+offset-side*(depth/2+.0015),P=(u,h)=>axis==='x'?[x+u,y+h,z+t]:[x+t,y+h,z+u],n=axis==='x'?[0,0,-side]:[-side,0,0],paint=rgb(panoramic?'e5eaeb':civic?'e6e0d5':typ==='gym'?'d6e1df':'eee2d1');quad(P(a,lo),P(b,lo),P(b,hi),P(a,hi),n,paint,.18,mesh);}}
    let cursor=-length/2;
    for(const o of openings){piece(cursor,o.a,0,wallTop);const m=(o.a+o.b)/2;
     if(o.door){registerDoor(b,level,axis,x,z+fixed,o.b-o.a-.18,"Входная дверь",true);piece(o.a,o.b,2.22,wallTop,wall,false);piece(o.a,o.a+.09,0,2.22,dark);piece(o.b-.09,o.b,0,2.22,dark);piece(o.a+.09,o.b-.09,2.15,2.22,civic?dark:white,false,civic?.18:.24);}
@@ -304,7 +304,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     cursor=o.b;
    }piece(cursor,length/2,0,wallTop);
   }
-  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('b5b7b2'),false,0,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
+  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
   for(const side of [-1,1]){facade('x',side,f===0&&side===front);facade('z',side);}
   // Continuous narrow cornices above all window and door openings.
   if(residential)for(const side of [-1,1]){
@@ -316,15 +316,14 @@ function building(x,z,w,d,h,typ,name,front=1){
 
   for(let si=0;si<2;si++){
    const side=si===0?-1:1;const aptNo=f*2+si+1;const plan=residential?(rows===4?(si===0?['Гостиная','Кухня','Спальня','Ванная']:['Кухня','Гостиная','Ванная','Спальня']):['Кухня-гостиная','Ванная','Спальня']):panoramic?([['Офис','Зал заседаний','Ресепшен','Открытый офис','Офис','Зона отдыха'],['Открытый офис','Офис','Зал заседаний','Офис','Архив','Открытый офис'],['Кабинет','Зал заседаний','Открытый офис','Кабинет','Офис','Зона отдыха']][f]):civic?([['Ресепшен','Зал приёма громадян','Отдел справок','Открытый офис','Кабинет','Секретариат'],['Кабинет мера','Приёмная','Зал заседаний','Юридический отдел','Архив','Финансовый отдел'],['Открытый офис','Кадровый отдел','Переговорная','Архив','Открытый офис','Кабинет']][f]):(nonResLayouts[typ]||nonResLayouts.work);
-   if(residential){const wc=rgb('d9d3c6'),door=1.22,mid=0,seg=(d-door)/2;wallZ(side*half,-door/2-seg/2,seg,wc);wallZ(side*half,door/2+seg/2,seg,wc);q(side*half,2.51,mid,.16,.58,door,wc);for(const a of [-1,1])q(side*half,1.1,a*door/2,.22,2.2,.065,wood);q(side*half,2.23,0,.23,.08,door+.1,wood);q(side*(half+privateWidth/2),.022,0,privateWidth,.044,d,rgb('bba58a'),false,0,'finish');q(side*half,.0435,0,.19,.003,door-.065,rgb('ad987e'),false,0,'threshold');for(let l=-d/2+1;l<d/2;l+=3)lampIn(side*(half+privateWidth/2),l);level.apartments.push({number:aptNo,side});registerDoor(b,level,"z",x+side*half,z,door-.065,"Квартира №"+aptNo);}
+   if(residential){const wc=rgb('d9d3c6'),door=1.22,mid=0,seg=(d-door)/2;wallZ(side*half,-door/2-seg/2,seg,wc);wallZ(side*half,door/2+seg/2,seg,wc);q(side*half,2.51,mid,.16,.58,door,wc);for(const a of [-1,1])q(side*half,1.1,a*door/2,.22,2.2,.065,wood);q(side*half,2.23,0,.23,.08,door+.1,wood);q(side*(half+privateWidth/2),.022,0,privateWidth,.044,d,rgb('c5a37e'),false,.19,'finish');q(side*half,.0435,0,.19,.003,door-.065,rgb('ad987e'),false,0,'threshold');for(let l=-d/2+1;l<d/2;l+=3)lampIn(side*(half+privateWidth/2),l);level.apartments.push({number:aptNo,side});registerDoor(b,level,"z",x+side*half,z,door-.065,"Квартира №"+aptNo);}
    for(let r=0;r<rows;r++){
     const z0=-d/2+r*roomD,z1=z0+roomD,rz=(z0+z1)/2,rx=side*(roomEdge+roomW/2),door=1.18,seg=(roomD-door)/2,idx=si*rows+r;
     let kind=plan[Math.min(residential?r:idx,plan.length-1)]||'Комната';
     const room={name:kind,apartment:residential?aptNo:null,x:x+rx,z:z+rz,w:roomW/2,d:roomD/2,f}; rooms.push(room);
-    const tile=['Ванная','Санузел','Душевая','Кухня','Кухня-гостиная','Кухня кафе','Прачечная'].includes(kind), floor=panoramic?rgb(f===0?'d8dedf':'c8d2d5'):civic?rgb(f===0?'d5d6d1':'b9a78e'):tile?rgb('c9ceca'):pick([rgb('c6b195'),rgb('b89978'),rgb('cbb69a'),rgb('d1c2a7')]);
-    if(!civic&&!panoramic)q(rx,.022,rz,roomW,.044,roomD,floor,false,0,'finish'); shapes.push({x:x+rx,z:z+rz,w:roomW/2-.1,d:roomD/2-.1,color:`rgb(${floor.map(v=>Math.round(v*255)).join(',')})`,kind:'floor'});
-    if(civic||panoramic){/* single continuous finished surface */}else if(tile){for(let a=-roomW/2+.4;a<roomW/2-.2;a+=.6)q(rx+a,.047,rz,.013,.008,roomD-.22,rgb('a6aeaa'));for(let a=-roomD/2+.4;a<roomD/2-.2;a+=.6)q(rx,.048,rz+a,roomW-.22,.008,.013,rgb('a6aeaa'));} else for(let a=-roomW/2+.25;a<roomW/2-.15;a+=.34)q(rx+a,.048,rz,.012,.007,roomD-.2,rgb('957b61'));
-    const wc=panoramic?rgb('e1e7e8'):civic?rgb('e3e1d9'):pick([rgb('ddd7cc'),rgb('d7ddd7'),rgb('e3d7ca'),rgb('d6e0e3')]);
+    const tile=['Ванная','Санузел','Душевая','Кухня','Кухня-гостиная','Кухня кафе','Прачечная'].includes(kind), oldFloor=panoramic?rgb(f===0?'d8dedf':'c8d2d5'):civic?rgb(f===0?'d5d6d1':'b9a78e'):tile?rgb('c9ceca'):pick([rgb('c6b195'),rgb('b89978'),rgb('cbb69a'),rgb('d1c2a7')]), gym=kind==='Спортзал', floor=gym?rgb('59676a'):tile?rgb('d7d9d3'):oldFloor.map((v,i)=>Math.min(1,v*[1.04,.94,.85][i]));
+    if(!civic&&!panoramic)q(rx,.022,rz,roomW,.044,roomD,floor,false,gym?.21:tile?.20:.19,'finish'); shapes.push({x:x+rx,z:z+rz,w:roomW/2-.1,d:roomD/2-.1,color:`rgb(${floor.map(v=>Math.round(v*255)).join(',')})`,kind:'floor'});
+    const oldWC=panoramic?rgb('e1e7e8'):civic?rgb('e3e1d9'):pick([rgb('ddd7cc'),rgb('d7ddd7'),rgb('e3d7ca'),rgb('d6e0e3')]), wc=tile?rgb('d9e3e2'):gym?rgb('c7d7d3'):oldWC.map(v=>Math.min(1,v*1.06));
     wallZ(side*roomEdge,rz-door/2-seg/2,seg,wc); wallZ(side*roomEdge,rz+door/2+seg/2,seg,wc); q(side*roomEdge,2.49,rz,.16,.62,door,wc); for(const a of[-1,1])q(side*roomEdge,1.1,rz+a*door/2,.21,2.2,.075,wood); q(side*roomEdge,2.23,rz,.21,.08,door+.1,wood);
     registerDoor(b,level,"z",x+side*roomEdge,z+rz,door-.075,kind);if(r>0)wallX(rx,z0,roomW,wc);
     lampIn(rx,rz);
@@ -511,11 +510,22 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
-    // A slim ceiling cornice follows the two solid side walls, above openings.
-    if(residential)for(const v of [-V/2+.11,V/2-.11])
-      q(rx,2.69,rz+v,roomW-.24,.07,.06,rgb('eee9df'),false,0,'interior-trim');
-    // Floor edge trim and little floor-contact patches, not collision obstacles.
-    if(!civic&&!panoramic){for(const v of [-V/2+.105,V/2-.105])q(rx,.07,rz+v,roomW-.22,.12,.05,rgb('a58b70'));q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');} 
+    // Architectural finish attaches only to solid wall segments. No geometry crosses openings.
+    const trim=rgb('f4f0e7'),skirt=rgb(gym?'34474c':tile?'aebbb9':civic?'b6a38a':'a18465'),accent=rgb(gym?'527f79':tile?'a4bab8':civic?'c0ad93':'c6ad8c');
+    const wallTrim=(axis,fixed,a,b,sign,band=true)=>{
+      if(b-a<.04)return;const put=(Y,H,T,col,offset=0)=>{const mid=(a+b)/2,at=fixed+sign*(.08+T/2+offset);if(axis==='x')q(mid,Y,at,b-a,H,T,col,false,0,'interior-trim');else q(at,Y,mid,T,H,b-a,col,false,0,'interior-trim');};
+      put(.105,.122,.028,skirt);put(.174,.016,.034,trim);put(2.735,.092,.032,trim);put(2.679,.021,.043,trim);if(band)put(gym?.98:tile?1.04:1.12,.030,.009,accent);
+    };
+    for(const [a,b] of [[z0+.09,rz-door/2-.065],[rz+door/2+.065,z1-.09]])wallTrim('z',side*roomEdge,a,b,side);
+    // Adjacent corridor side of these same wall sections; apartment doors are kept clear.
+    for(const [a,b] of [[z0+.09,rz-door/2-.065],[rz+door/2+.065,z1-.09]])wallTrim('z',side*roomEdge,a,b,-side,false);
+    const ax=rx-roomW/2+.10,bx=rx+roomW/2-.10;
+    wallTrim('x',z0,ax,bx,1,r>0);
+    wallTrim('x',z1,ax,bx,-1,r<rows-1);
+    // Facade windows can be panoramic; keep their middle and lower frames unobstructed.
+    if(!panoramic)wallTrim('z',side*w/2,z0+.10,z1-.10,-side,false);
+    if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
+
    }
   }
   const liftZ=-front*(d/2-1.03),portal=-front*(d/2-.15),face=portal+front*.072;
@@ -3783,6 +3793,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 128 · ремонт',['Исправлены соединения стоек и поручней беговых дорожек','Новые материалы обоев, паркета, плитки и спортивного пола','Плинтусы и карнизы по стенам без перекрытия дверей']],
  ['Обновление 127 · детали интерьеров',['Исправлены пересекающиеся поверхности тумбочек и краны','Новые плафоны, настольные лампы, дверные полотна и порталы лифтов','Обновлены мониторы и элементы офисной техники']],
  ['Обновление 126 · интерьеры',['Ровные полы и стыки всех квартирных проёмов','Новые тренажёры, рабочие места, стойки и мебель мэрии','Детали общественных зданий и исправления геометрии']],
  ['Обновление 125 · объёмная мебель',['Новые модели кроватей, диванов, шкафов, столов и техники','Объёмная сантехника с углублениями, обновлённые фонари и светофоры','Планировка, коллизии и маршруты сохранены']],

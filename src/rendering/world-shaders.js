@@ -171,6 +171,37 @@ if(uLite<.5){
  if(textureFootprint<75.)broad=mix(.5,noise3(vPos*3.6),1.-smoothstep(22.,75.,textureFootprint));
 }
 float material=.96+.055*grain+.035*broad;
+// Interior finish material IDs: wallpaper, staggered parquet, ceramic, rubber.
+if(vGlow>.175&&vGlow<.215){
+ float fade=1.-smoothstep(6.,26.,textureFootprint);
+ if(vGlow<.185){
+  if(abs(n.y)<.2){
+   float u=abs(n.x)>.5?vPos.z:vPos.x;
+   float stripe=.5+.5*cos(u*6.283185*2.5);
+   float weave=sin(u*251.3)*sin(vPos.y*237.1);
+   material*=1.+fade*(.045*(stripe-.5)+.010*weave*(1.-smoothstep(2.,7.,textureFootprint)));
+  }
+ }else if(n.y>.9){
+  if(vGlow<.195){
+   float row=floor(vPos.x/.23);
+   vec2 uv=vec2(vPos.x/.23,vPos.z/1.18+mod(row,3.)*.3333);
+   vec2 cell=floor(uv),j=fract(uv);
+   float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
+   float tone=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+   float grainWood=.5+.5*sin(vPos.x*141.+sin(vPos.z*7.+row)*1.7);
+   material*=1.+fade*(.17*(tone-.5)+.065*(grainWood-.5)-.20*(1.-smoothstep(.004,.019,edge)));
+  }else if(vGlow<.205){
+   vec2 uv=vPos.xz/.58,cell=floor(uv),j=fract(uv);
+   float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
+   float tone=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+   material*=1.+fade*(.09*(tone-.5)-.17*(1.-smoothstep(.006,.023,edge)));
+  }else{
+   vec2 j=fract(vPos.xz/.72);
+   float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
+   material*=1.+fade*(.07*(grain-.5)-.12*(1.-smoothstep(.005,.019,edge)));
+  }
+ }
+}
 if(uHigh>.5 && vGlow>=0. && vGlow<.1){
  float surface=broad;
  float asphalt=step(abs(vPos.y-.005),.002)*step(.98,n.y);
@@ -345,7 +376,7 @@ else if(isStreetLens){
  c=mix(c*.72,vec3(1.50,1.35,1.10),lampOn);
 }else if(vGlow>3.){c=baseColor*(.58+.35*uDay)+vec3(1.,.92,.72)*night*2.05*uBuildingPower;}
 else if(vGlow>2.){vec3 view=normalize(uEye-vPos);float spec=pow(max(dot(n,normalize(sun+view)),0.),24.);c+=uSunTint*spec*uDirect*.24*solar;}
-else c+=baseColor*(abs(vGlow-.125)<.004?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
+else c+=baseColor*((abs(vGlow-.125)<.004||(vGlow>.175&&vGlow<.215))?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
 // Local pools of warm light beneath the nearest street luminaires.
 if(night>.005 && indoor<.5 && !isStreetLens){
  vec4 illumination=texture2D(uCityLights,clamp((vPos.xz+110.)/280.,0.,1.))*2.;
