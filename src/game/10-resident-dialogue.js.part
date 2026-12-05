@@ -20,7 +20,7 @@ function citizenIdentity(n){
   finances:{currency:'UAH (игровые гривны)',cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0),bank:'ПриватБанк',paymentSystem:n.id%2?'MasterCard':'Visa',cardType:'виртуальная игровая дебетовая карта'},
   groceries:Object.entries(n.groceries||{}).filter(([k,v])=>v>0).map(([k,v])=>({name:groceryCatalog.find(g=>g.id===k)?.name||k,count:v})),
   recentEvents:(n.life?.memory||[]).slice(-24).map(e=>({day:Math.floor(e.at/1440),time:fmtNpcTime(Math.floor(e.at%1440)),event:e.text.slice(0,110)})),
-  doneToday:brain?.day===day?Object.keys(brain.done).filter(k=>brain.done[k]).slice(0,18):[],
+  doneToday:brain?.day===day?Object.keys(brain.done||{}).filter(k=>brain.done[k]).slice(0,18):[],
   lastTalk:n.encounter??null};
 }
 function dialogueCityFacts(n){
@@ -32,12 +32,15 @@ function dialogueCityFacts(n){
   shops:{groceryPrices:groceryCatalog.map(g=>({name:g.name,price:g.price})),multimarket:auroraMarket?.name||'Аврора'},
   facts:'Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
 }
-function dialogueFacts(n,question,baseline,other=null){
+function fullDialogueFacts(n,question,baseline,other=null){
  const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
  const contacts=npcs.filter(m=>m!==n&&(m.household===n.household||acquaintance.has(pairKey(n,m)))).map(m=>({name:m.name,gender:citizenGender(m),job:m.job,relation:m.household===n.household?'сосед по квартире':'знакомый',meetings:acquaintance.get(pairKey(n,m))||0})).sort((a,b)=>b.meetings-a.meetings).slice(0,20);
  return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),mode:n.task?.mode||n.state,place:here,stamp:n.life?.memory?.at(-1)?.at??0,question,baseline,
   person:citizenIdentity(n),city:dialogueCityFacts(n),contacts,other:other?{id:other.id,name:other.name,gender:citizenGender(other),job:other.job,activity:other.task?.state||other.state,meetings:acquaintance.get(pairKey(n,other))||0}:{name:'Игрок'},
   conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};
+}
+function dialogueFacts(n,question,baseline,other=null){
+ try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,person:{name:n.name,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
 }
 // Generate each conversational turn in sequence, using the actual previous utterance.
 function prepareAmbientLine(c){
@@ -49,7 +52,7 @@ function prepareAmbientLine(c){
  const result=npcDialogueAI.reply(dialogueFacts(n,previous,baseline,other),true);
  if(result.cached)c.lines[index]=[n,result.cached];
  if(!result.pending)return;
- const pending=c.aiPending={index,deadline:performance.now()+7100,done:false};
+ const pending=c.aiPending={index,deadline:performance.now()+25000,done:false};
  c.aiTurns++;result.pending.then(line=>{if(conversations.has(c)&&c.index===index&&c.aiPending===pending&&line)c.lines[index]=[n,line];pending.done=true;});
 }
 function speak(n,text,seconds=4){if(!text)return;

@@ -9,18 +9,19 @@ function modertonDialogueAI(request=fetch){
  const limit=180, playerMemoryLimit=4000, ambientMemoryLimit=1800;
  let playerHistory=[],ambientHistory=[],memoryRevision=0,activeBackground=false;
  let choice='off',key='',ambient=false,cache=new Map(),controller=null,generation=0;
- let backoff=0,lastAmbient=-Infinity,count=0,ambientCount=0,status='';
+ let backoff=0,ambientBackoff=0,lastAmbient=-Infinity,count=0,ambientCount=0,status='',lastError='';
  const neat=value=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim():'';
  function validLine(value){
-  const line=neat(value).replace(/^[«"“]|[»"”]$/g,'').trim();
-  return line.length>=4&&line.length<=260&&!/[<>{}\x60]/.test(line)&&!/(?:https?:\/\/|www\.)/i.test(line)?line:null;
+  let line=neat(value).replace(/^[«"“]|[»"”]$/g,'').replace(/\*\*/g,'').trim();
+  if(line.length>260){const short=line.slice(0,260),end=short.lastIndexOf(' ');line=(end>150?short.slice(0,end):short).replace(/[,;:\s]+$/,'')+'…';}
+  return line.length>=1&&!/[<>{}\x60]/.test(line)&&!/(?:https?:\/\/|www\.)/i.test(line)?line:null;
  }
  function configure(provider,secret,background){
   generation++;controller?.abort();controller=null;
   choice=Object.hasOwn(providers,provider)?provider:'off';
   key=typeof secret==='string'?secret.trim().slice(0,600):'';
   ambient=background===true;
-  backoff=0;status='';lastAmbient=-Infinity;
+  backoff=ambientBackoff=0;status=lastError='';lastAmbient=-Infinity;
  }
  const storageKey='moderton-dialogue-credential-v1';
  function readCredential(){try{const v=JSON.parse(localStorage.getItem(storageKey)||'null');return v&&Object.hasOwn(providers,v.provider)&&typeof v.key==='string'?v:null;}catch{return null;}}
@@ -76,20 +77,23 @@ function modertonDialogueAI(request=fetch){
  }
  function send(context,id,background=false,checking=false){
   const p=providers[choice],now=Date.now();
-  if(!p||!key||(!checking&&now<backoff)||(!checking&&count>=600)||background&&(ambientCount>=120||now-lastAmbient<2200))return null;
+  if(!p||!key){status='Выберите провайдера и введите API-ключ.';return null;}
+  if(!checking&&count>=600){status='Достигнут лимит запросов игры за сеанс.';return null;}
+  if(!checking&&(now<backoff||background&&now<ambientBackoff))return null;
+  if(background&&(ambientCount>=120||now-lastAmbient<2200))return null;
   if(controller){if(background||!activeBackground)return null;controller.abort();controller=null;}
   activeBackground=background;
   if(!checking)count++;
   if(background){lastAmbient=now;ambientCount++;}
   const active=new AbortController(),revision=generation,provider=choice,secret=key;
   controller=active;
-  const timer=setTimeout(()=>active.abort(),6800);
+  const timer=setTimeout(()=>active.abort(),provider==='gemini'?24000:16000);
   const data=JSON.stringify(context);
   const headers={'Content-Type':'application/json'};
   let body;
   if(provider==='gemini'){
    headers['x-goog-api-key']=secret;
-   body={systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:data}]}],generationConfig:{temperature:.8,maxOutputTokens:260}};
+   body={systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:data}]}],generationConfig:{maxOutputTokens:1024,thinkingConfig:{thinkingLevel:'MINIMAL'}}};
   }else{
    headers.Authorization='Bearer '+secret;
    body={model:p.model,thinking:{type:'disabled'},temperature:.8,max_tokens:160,messages:[{role:'system',content:system},{role:'user',content:data}]};
@@ -98,28 +102,29 @@ function modertonDialogueAI(request=fetch){
    try{
     const response=await request(p.url,{method:'POST',headers,credentials:'omit',cache:'no-store',signal:active.signal,body:JSON.stringify(body)});
     if(!response.ok){
-     if(revision===generation&&controller===active)status=response.status===401||response.status===403?'Провайдер отклонил ключ или доступ к модели.':response.status===429?'Провайдер ограничил запросы.':response.status===404?'Модель недоступна для этого ключа.':'Провайдер ответил ошибкой '+response.status+'.';
+     let detail='';try{const error=await response.json();detail=neat(error?.error?.status||error?.error?.code?.toString()||'').slice(0,70);}catch{}
+     if(revision===generation&&controller===active){const code=response.status;status=lastError='HTTP '+code+(detail?' · '+detail:'')+' — '+(code===401||code===403?'Нет доступа к модели или ключ отклонён.':code===429?'Лимит запросов провайдера.':code===404?'Модель недоступна.':code===400?'Некорректный запрос API.':code>=500?'Временная ошибка сервиса.':'Ошибка провайдера.');if(code===429)backoff=Date.now()+30000;else if(background)ambientBackoff=Date.now()+12000;}
      return null;
     }
     const json=await response.json();
     const raw=provider==='gemini'?json.candidates?.[0]?.content?.parts?.filter(part=>!part.thought).map(part=>part.text||'').join(' '):json.choices?.[0]?.message?.content;
     const line=validLine(raw);
     if(revision!==generation||active.signal.aborted)return null;
-    if(!line){status='Провайдер не вернул короткую реплику.';return null;}
-    status='Провайдер ответил.';
+    if(!line){const reason=json.promptFeedback?.blockReason||json.candidates?.[0]?.finishReason||json.choices?.[0]?.finish_reason||'EMPTY_RESPONSE';status=lastError='Нет текстового ответа: '+neat(reason).slice(0,60);if(background)ambientBackoff=Date.now()+8000;return null;}
+    status='Провайдер ответил.';lastError='';
     if(id){cache.set(id,line);while(cache.size>limit)cache.delete(cache.keys().next().value);}
     return line;
    }catch{
-    if(revision===generation&&controller===active)status=active.signal.aborted?'Провайдер не успел ответить.':'Запрос не прошёл. Возможно, провайдер ограничивает запросы из браузера.';
+    if(revision===generation&&controller===active){status=lastError=active.signal.aborted?'Истекло время ожидания ответа.':'Сетевая ошибка или ограничение CORS браузера.';if(background)ambientBackoff=Date.now()+8000;}
     return null;
    }finally{
     clearTimeout(timer);
-    if(controller===active){controller=null;activeBackground=false;if(status!=='Провайдер ответил.')backoff=Date.now()+25000;}
+    if(controller===active){controller=null;activeBackground=false;}
    }
   })();
  }
  function test(){
   return send({question:'Поприветствуй собеседника',name:'Тестовый житель',place:'Модертон'},null,false,true);
  }
- return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,reply,test,remember,historyFor,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,memoryCount:playerHistory.length+ambientHistory.length,playerMemoryCount:playerHistory.length,ambientMemoryCount:ambientHistory.length,requests:count,ambientRequests:ambientCount,status,busy:!!controller})};
+ return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,reply,test,remember,historyFor,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,memoryCount:playerHistory.length+ambientHistory.length,playerMemoryCount:playerHistory.length,ambientMemoryCount:ambientHistory.length,requests:count,ambientRequests:ambientCount,status,lastError,busy:!!controller})};
 }
