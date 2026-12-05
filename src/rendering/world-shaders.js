@@ -339,9 +339,10 @@ if(vGlow>7.0){
 }
 else if(vGlow>4.5){float on=night;vec3 glow=vGlow>5.5?vec3(1.,.075,.025):vec3(.90,.96,1.);c=baseColor*(.58+.4*uDay)+glow*(.20+2.35*on);}
 else if(isStreetLens){
- // Unlit LED diffuser by day, softly exposed fixture once it gets dark.
+ // Keep the diffuser visible in daylight, and make the powered lens bright
+ // enough to remain visible through night fog and contribute to bloom.
  float lampOn=1.-smoothstep(.22,.53,uDay);
- c=c*.72+vec3(.40,.32,.23)*lampOn;
+ c=mix(c*.72,vec3(1.50,1.35,1.10),lampOn);
 }else if(vGlow>3.){c=baseColor*(.58+.35*uDay)+vec3(1.,.92,.72)*night*2.05*uBuildingPower;}
 else if(vGlow>2.){vec3 view=normalize(uEye-vPos);float spec=pow(max(dot(n,normalize(sun+view)),0.),24.);c+=uSunTint*spec*uDirect*.24*solar;}
 else c+=baseColor*(abs(vGlow-.125)<.004?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
@@ -458,6 +459,6 @@ if(uHigh>.5){
   c*=.92+.16*smoothstep(.045,.52,luminance);
  }
 }
-c=pow(clamp(c,0.,1.3),vec3(.83));gl_FragColor=vec4(mix(clamp(c,0.,1.),mix(uFog,scatteringColor,fogColorMix),min(fog,.95)),1.);}`;
+c=pow(clamp(c,0.,1.3),vec3(.83));float visibleFog=isStreetLens?fog*(1.-.68*night):fog;gl_FragColor=vec4(mix(clamp(c,0.,1.),mix(uFog,scatteringColor,fogColorMix),min(visibleFog,.95)),1.);}`;
 return {VS, FS};
 })();
