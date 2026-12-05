@@ -967,7 +967,7 @@ function buildBank(){
  const b={id:buildings.length,x,z,w,d,front,type:'work',name:'ПриватБанк',bank:true,levels:1,floors:[level],entryZ:z-d/2};buildings.push(b);colliders.push({x,z,w:w/2,d:d/2,building:b});const place={x,z:b.entryZ-.85,type:'work',name:b.name,front,building:b};places.push(place);b.place=place;
  const white=rgb('f2f3ed'),wall=rgb('e3e7df'),green=rgb('73b92e'),dark=rgb('39443f'),grey=rgb('a6afa9'),floor=rgb('d8ddd7'),wood=rgb('f0f1eb'),black=rgb('263138');
  const room={name:'Зал обслуживания клиентов',x,z,w:w/2-.08,d:d/2-.08,f:0,furniture:[]};rooms.push(room);
- function q(a,h,c,ww,hh,dd,col,solid=false,glow=0,kind='detail'){box(x+a,y+h,z+c,ww,hh,dd,col,glow,mesh);const o={x:x+a,y:y+h,z:z+c,w:ww/2,h:hh/2,d:dd/2,kind};level.opaqueBoxes.push(o);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({x:o.x,z:o.z,w:o.w,d:o.d,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')',kind});}return o;}
+ function q(a,h,c,ww,hh,dd,col,solid=false,glow=0,kind='detail',round=0){if(round>0)modertonFurnitureShape((u,v,k)=>[x+a+u,y+h+v,z+c+k],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,mesh):tri(a,b,c,n,col,glow,mesh),0,0,0,ww,hh,dd,col,round);else box(x+a,y+h,z+c,ww,hh,dd,col,glow,mesh);const o={x:x+a,y:y+h,z:z+c,w:ww/2,h:hh/2,d:dd/2,kind};level.opaqueBoxes.push(o);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({x:o.x,z:o.z,w:o.w,d:o.d,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')',kind});}return o;}
  function object(name,a,c,bankService=false){const o={name,x:x+a,z:z+c,building:b,f:0,bankService,actions:[['Получить консультацию',0,5,{mood:3}]],description:'Обслуживание клиентов в игровом банке.'};objects.push(o);roomObjects.push(o);return o;}
  const half=w/2,fz=-d/2,th=.16;
  q(0,-.12,0,w,.24,d,floor);q(0,.022,0,w-.15,.044,d-.15,floor);q(0,2.925,0,w,.25,d,white);q(0,3.11,0,w+.18,.12,d+.18,dark);
@@ -998,14 +998,14 @@ function buildBank(){
  // The public aisle runs down the centre, with four independent teller workstations.
  for(const a of [-5.4,-2.7,2.7,5.4]){
   const c=2.4,chairZ=c+.84;
-  const desk=q(a,.76,c,1.72,.09,.78,wood,true,0,'furniture');
+  const desk=q(a,.76,c,1.72,.09,.78,wood,true,0,'furniture',.018);q(a,.688,c,1.48,.055,.64,grey);
   for(const u of [-.76,.76])for(const v of [-.28,.28])q(a+u,.38,c+v,.07,.76,.07,grey);
   q(a,.38,c-.365,1.56,.65,.055,green);q(a,.70,c-.402,1.56,.085,.022,dark);q(a,.84,c-.24,1.66,.075,.12,white);q(a,.50,c-.399,.42,.14,.012,white);q(a,.50,c-.408,.30,.055,.009,green);
   // Paper tray, customer card terminal and privacy wing, all on the existing desk footprint.
   q(a-.58,.825,c-.04,.27,.04,.22,grey);q(a-.58,.85,c-.04,.23,.013,.18,white);q(a+.58,.86,c-.29,.16,.11,.17,black);q(a+.58,.925,c-.29,.13,.018,.12,rgb('91b7a2'),false,.14);q(a-.83,.99,c,.035,.34,.70,rgb('b9cbbd'));
   q(a,.82,c-.12,.28,.04,.23,black);q(a,.95,c-.13,.065,.23,.06,grey);q(a,1.105,c-.16,.61,.36,.065,black);q(a,1.105,c-.118,.56,.31,.015,rgb('74999b'));for(let k=0;k<4;k++)q(a-.08,1.20-k*.05,c-.107,.29,.014,.008,white);
   q(a-.12,.815,c+.20,.40,.026,.15,black);q(a+.25,.83,c+.20,.08,.045,.12,black);q(a+.62,.35,c-.16,.20,.57,.37,black);
-  const seat=q(a,.46,chairZ,.46,.10,.46,dark,true,0,'furniture');q(a,.78,chairZ+.205,.46,.54,.08,dark);q(a,.72,chairZ+.159,.38,.29,.025,rgb('4c5a51'));q(a,.26,chairZ,.08,.40,.08,grey);for(let k=0;k<5;k++){const t=k*Math.PI*2/5;box(x+a+Math.sin(t)*.15,y+.085,z+chairZ+Math.cos(t)*.15,.065,.055,.30,dark,0,mesh,-t);q(a+Math.sin(t)*.20,.042,chairZ+Math.cos(t)*.20,.075,.084,.075,black);}
+  const seat=q(a,.46,chairZ,.46,.10,.46,dark,true,0,'furniture',.023);q(a,.78,chairZ+.205,.46,.54,.08,dark,false,0,'detail',.019);q(a,.72,chairZ+.159,.38,.29,.025,rgb('4c5a51'));q(a,.506,chairZ,.39,.018,.39,rgb('4c5a51'));q(a,.26,chairZ,.08,.40,.08,grey);for(let k=0;k<5;k++){const t=k*Math.PI*2/5;box(x+a+Math.sin(t)*.15,y+.085,z+chairZ+Math.cos(t)*.15,.065,.055,.30,dark,0,mesh,-t);q(a+Math.sin(t)*.20,.042,chairZ+Math.cos(t)*.20,.075,.084,.075,black);}
   level.workstations.push({id:`${b.id}:0:${level.workstations.length}`,x:x+a,z:z+chairZ,fx:0,fz:-1,yaw:Math.PI,deskX:x+a,deskZ:z+c,room,chair:seat,approaches:[]});object('Стойка обслуживания',a,c-.84,true);
  }
  // 0.96: detailed inward-facing self-service terminals. Separate steel, plastic, glass and illuminated elements.
