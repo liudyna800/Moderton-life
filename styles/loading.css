@@ -47,3 +47,22 @@
 #modertonBoot #mlBootSound:disabled{opacity:.55;cursor:default}
 @media(max-width:640px){#modertonBoot .ml-boot-controls{gap:5px;flex-wrap:wrap;justify-content:flex-end}#modertonBoot #mlBootSound{font-size:9px;padding:5px 8px}}
 
+
+/* Three-second studio ident. Only composited transforms and opacity animate. */
+#modertonBoot .ml-intro{position:fixed;inset:0;z-index:5;display:grid;place-items:center;isolation:isolate;overflow:hidden;background:#080f15;color:#c4f2e4;opacity:1;pointer-events:auto}
+#modertonBoot .ml-intro[hidden]{display:none!important}
+#modertonBoot .ml-intro-aura{position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 43%,#24454a 0%,#101f28 32%,#080f15 67%);opacity:.85}
+#modertonBoot .ml-intro-lockup{display:flex;flex-direction:column;align-items:center;justify-content:center;width:min(90vw,600px);text-align:center;padding:24px}
+#modertonBoot .ml-intro-symbol{width:clamp(66px,15vmin,140px);height:auto;filter:drop-shadow(0 0 22px #9ae0cb35);margin-bottom:clamp(16px,4vmin,34px)}
+#modertonBoot .ml-intro-name{font-size:clamp(29px,7.2vmin,68px);font-weight:800;letter-spacing:.115em;line-height:1.06;color:#f1f7f5}
+#modertonBoot .ml-intro-studios{font-size:clamp(10px,2.5vmin,19px);font-weight:350;letter-spacing:.23em;margin-top:12px;color:#9bc4bd}
+#modertonBoot .ml-intro-line{height:1px;width:clamp(72px,18vmin,144px);background:linear-gradient(90deg,transparent,#f5d4a4,transparent);margin:24px 0 16px}
+#modertonBoot .ml-intro-tag{font-size:clamp(8px,1.6vmin,12px);letter-spacing:.26em;color:#9bb8bb;font-weight:600}
+#modertonBoot .ml-intro.ml-intro-active{animation:mlIntroExit 3s ease both}
+#modertonBoot .ml-intro-active .ml-intro-lockup{animation:mlIntroReveal .85s cubic-bezier(.18,.75,.22,1) both}
+#modertonBoot .ml-intro-active .ml-intro-line{animation:mlIntroLine 1s .45s ease both}
+@keyframes mlIntroReveal{from{opacity:0;transform:translateY(9px) scale(.95)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes mlIntroExit{0%,81%{opacity:1}100%{opacity:0}}
+@keyframes mlIntroLine{from{opacity:0;transform:scaleX(0)}to{opacity:1;transform:scaleX(1)}}
+@media(max-height:420px){#modertonBoot .ml-intro-symbol{width:64px;margin-bottom:12px}#modertonBoot .ml-intro-line{margin:12px 0 8px}}
+@media(prefers-reduced-motion:reduce){#modertonBoot .ml-intro.ml-intro-active,#modertonBoot .ml-intro-active .ml-intro-lockup,#modertonBoot .ml-intro-active .ml-intro-line{animation:none}}

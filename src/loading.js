@@ -7,19 +7,19 @@ let phase=0,finished=false,failed=false;
 function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
  let stopped=false,muted=false,pending=null,fadeTimer=0,serial=0,unavailable=false;
  const targetVolume=1,fadeMs=2200;
- media.preload='auto';media.loop=true;media.volume=targetVolume;
+ media.preload='auto';media.loop=true;media.autoplay=false;media.volume=targetVolume;
  function label(text,pressed){button.textContent=text;button.setAttribute('aria-pressed',String(pressed));}
  function stop(){serial++;pending=null;media.pause();media.volume=0;try{media.currentTime=0;}catch{}}
  function play(){
   if(stopped||muted||unavailable)return Promise.resolve('silent');
   if(pending)return pending;
-  if(!media.paused)return Promise.resolve('playing');
+  if(!media.paused){label('Звук: включён',true);return Promise.resolve('playing');}
   const token=++serial;media.volume=targetVolume;
   let run;try{run=media.play();}catch(e){run=Promise.reject(e);}
   pending=Promise.resolve(run).then(()=>{if(stopped||muted||token!==serial)return 'silent';label('Звук: включён',true);return 'playing';},error=>{if(stopped||muted||token!==serial)return 'silent';label('Включить звук',false);return error?.name==='NotAllowedError'?'blocked':'unavailable';}).finally(()=>{if(token===serial)pending=null;});
   return pending;
  }
- function retry(e){if(e?.target===button||button.contains?.(e?.target))return;if(!stopped&&!muted&&media.paused)void play();}
+ function retry(e){if(e?.target&&(e.target===button||button.contains?.(e.target)))return;if(!stopped&&!muted&&media.paused)void play();}
  function visibility(){if(!document.hidden)retry();}
  function silence(){muted=true;stop();label('Звук: выключен',false);}
  function toggle(event){event.stopPropagation();if(stopped)return;if(!media.paused||pending&&!muted){silence();}else{muted=false;void play();}}
@@ -37,10 +37,11 @@ function createBootSound(button,media=new Audio('./assets/audio/loading.mp3')){
  label('Включить звук',false);
  return {play,fade};
 }
-const bootSound=createBootSound(document.getElementById('mlBootSound'));
+const bootSound=createBootSound(document.getElementById('mlBootSound'),document.getElementById('mlBootAudio'));
+const intro=document.getElementById('mlBootIntro');
 
 function stage(n,label,description){if(finished||failed)return;phase=Math.max(phase,n);const p=Math.round(phase/14*100);status.textContent=label;percent.firstChild.nodeValue=String(p).padStart(2,'0');fill.style.width=p+'%';track.setAttribute('aria-valuenow',String(p));step.textContent=String(phase).padStart(2,'0')+' / 14';detail.textContent=description||'Подготовка компонентов';}
-function fail(message){if(finished||failed)return;failed=true;bootSound.fade();screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;}
+function fail(message){if(finished||failed)return;failed=true;intro.hidden=true;bootSound.fade();screen.setAttribute('aria-busy','false');status.textContent='Не удалось запустить город';detail.textContent='Ошибка запуска';document.getElementById('mlBootErrorText').textContent=message;errorBox.hidden=false;}
 document.getElementById('mlBootRetry').addEventListener('click',()=>location.reload());
 window.modertonBoot={stage,fail,ready(){if(finished||failed)return;stage(14,'Город готов','Первый кадр отрисован');finished=true;bootSound.fade();screen.setAttribute('aria-busy','false');screen.classList.add('ml-boot-out');setTimeout(()=>{screen.hidden=true;},450);}};
 window.addEventListener('error',e=>{if(finished||failed)return;if(e.target instanceof HTMLScriptElement||e instanceof ErrorEvent)fail('Не удалось загрузить или выполнить компонент игры. Попробуйте перезапуск.');},true);
@@ -50,7 +51,13 @@ async function boot(){try{for(let i=0;i<modules.length;i++){if(failed)return;sta
 stage(0,'Запуск симуляции','Подключение компонентов');
 // Give the browser one opportunity to paint the loading screen before synchronous world construction.
 // A background tab does not depend on requestAnimationFrame to start.
-// Sound permission never gates the world: attempt autoplay and boot independently.
+// Audio begins immediately, independent of permission and world initialization.
 void bootSound.play();
-if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
+const INTRO_MS=3000;
+intro.classList.add('ml-intro-active');
+setTimeout(()=>{
+ intro.hidden=true;
+ if(failed)return;
+ if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
+},INTRO_MS);
 })();
