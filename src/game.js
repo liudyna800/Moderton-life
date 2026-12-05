@@ -173,7 +173,7 @@ function inSurface(x,z,r){return Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2;
 function civicRoadAt(x,z){return civicRoadRects.some(r=>inSurface(x,z,r));}
 const bankPave={x:112.5,z:19,w:35,d:22},officePave={x:112.5,z:-66,w:35,d:26},mcdPave={x:112.5,z:67.5,w:35,d:35},mcdNorthWalk={x:112.5,z:38.5,w:35,d:3},auroraPave={x:147.5,z:67.5,w:35,d:35},auroraNorthWalk={x:147.5,z:38.5,w:35,d:3};
 function civicPaveAt(x,z){return civicPaveRects.some(r=>inSurface(x,z,r))||inSurface(x,z,bankPave)||inSurface(x,z,officePave)||inSurface(x,z,mcdPave)||inSurface(x,z,mcdNorthWalk)||inSurface(x,z,auroraPave)||inSurface(x,z,auroraNorthWalk);}
-function cityBounds(x,z){return (Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85);}
+function cityBounds(x,z){return (Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
 function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z))return roadY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
 function actorGround(a){const b=buildingAt(a);if(b?.mcd&&a.stairActive){const st=b.stair,t=clamp((a.z-st.z0)/(st.z1-st.z0),0,1);return base+.044+floorH*(a===player?t:(t<=0?0:Math.min(st.steps,Math.floor(t*st.steps)+1)/st.steps));}return b?base+(a.floor||0)*floorH+.044:groundHeight(a.x,a.z);}
 const groundAudit=[];
@@ -1461,6 +1461,8 @@ for(let i=-3;i<=3;i++){const q={x:auroraCross.x,z:auroraCross.z+i*1.2,w:2.3,d:.5
 for(const x of [136.5,158.5]){tree(x,79.5);bench(x,54.3);lamp(x,51.2,0,-1,45,'x');}
 for(const z of [61,74])lamp(131.5,z,-1,0,90,'z');
 seed=auroraSeed;
+const churchPlot={x:147.5,z:22.4,w:35,d:29.2};civicPaveRects.push(churchPlot);
+{const keepSeed=seed;const church=buildModertonChurch();const p=(a,b,c,d)=>box((a+b)/2,paveY-.12,(c+d)/2,b-a,.24,d-c,col.walk);p(130,137,7.8,37);p(158,165,7.8,37);p(137,158,7.8,10.5);p(137,158,34.5,37);for(const a of [133.2,161.8]){tree(a,12);tree(a,30);bench(a,34.8);lamp(a,36.0,0,-1,45,'x');}seed=keepSeed;}
 
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
@@ -1468,7 +1470,7 @@ const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/fil
 const graffitiRecords=[];
 function chooseGraffitiWalls(){
  const candidates=[];
- for(const b of buildings){if(b.kiosk||b.civic||b.bank||b.panoramic||b.mcd)continue;let best=null;const f=b.floors[0];
+ for(const b of buildings){if(b.kiosk||b.civic||b.bank||b.panoramic||b.mcd||b.church)continue;let best=null;const f=b.floors[0];
   for(const wall of f.opaqueBoxes){if(wall.kind!=='wall'||wall.h<1.3||Math.abs(wall.y-f.y-floorH/2)>.12)continue;
    for(const axis of ['x','z'])for(const side of [-1,1]){
     const normalCoord=axis==='x'?wall.z:wall.x, center=axis==='x'?b.z:b.x, extent=axis==='x'?b.d/2:b.w/2, thick=axis==='x'?wall.d:wall.w;
@@ -1664,7 +1666,7 @@ function appendShellGlass(out,glass){
   for(const k of corners)out.push(glass[k],glass[k+1],glass[k+2],glass[k+3],glass[k+4],glass[k+5],.32,.40,.46,glass[k+9]);
  }
 }
-for(const b of buildings)for(const f of b.floors){modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 function inFrustum(bounds,planes){const {a,b}=bounds;return planes.every(p=>p[0]*(p[0]>0?b[0]:a[0])+p[1]*(p[1]>0?b[1]:a[1])+p[2]*(p[2]>0?b[2]:a[2])+p[3]>=0);}
 let renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};
@@ -3899,6 +3901,7 @@ $('menu').onclick=showMenu;
 $('mapOpen').onclick=cityMapPanel;
 $('inventoryBtn').onclick=()=>inventoryPanel();
 const editionGroups=[
+ ['Обновление 134 · церковь',['Современная европейская церковь на востоке города','Высокий зал, деревянные скамьи, алтарь и трубный орган','Игровой орган с тремя регистрами и интерактивными клавишами']],
  ['Обновление 133 · подход к мебели',['Жители выбирают доступную сторону мебели вместо случайных углов','Для бытовых действий исключены произвольные точки без предмета','Неудачные точки временно блокируются, направление движения соответствует фактическому шагу']],
  ['Обновление 132 · движение жителей',['Единый приоритет прохода и обход встречных жителей справа','Временные точки уступки с сохранением исходного маршрута','Контроль отсутствия прогресса и восстановление движением без обычных телепортов']],
  ['Обновление 131 · устранение ореолов',['Отключено грубое экранное затенение SSAO в помещениях','Уменьшено свечение вокруг мебели, сохранены контактные тени','Уличная постобработка осталась без изменений']],
@@ -3957,6 +3960,7 @@ function newspaperPanel(){
 
 // Shared map layers. The static street plan is rendered once, then reused by both views.
 const cityMapTypes={
+ church:{label:'Церкви',color:'#e4d6a4',glyph:'M12 2v6m-3-3h6M4 13l8-6 8 6v8H4zM10 21v-5h4v5'},
  home:{label:'Дома',color:'#9ce4b0',glyph:'M3 10 12 3l9 7M5 9v11h14V9M10 20v-6h4v6'},
  shop:{label:'Магазины',color:'#ffd378',glyph:'M4 8h16l1 13H3L4 8Zm4 1V7a4 4 0 0 1 8 0v2'},
  food:{label:'Кафе и рестораны',color:'#ff9c77',glyph:'M4 3v6c0 3 6 3 6 0V3M7 3v18M16 3c-3 4-3 8 2 9m0-9v18'},
@@ -4520,7 +4524,7 @@ function marketPanel(point){
  render();
 }
 
-function objectPanel(o){if(!o.outdoorATM&&o.building.business&&!publicHours(o.building)){notify('Закрыто · '+businessHours(o.building));return;}if(o.building.aurora&&['browse','checkout'].includes(o.shopRole)){marketPanel(o);return;}if(o.bankService){bankPanel(o);return;}if(o.building.kiosk){shopPanel(o.building);return;}panel(`<div class="brand">${o.building.name} · ЭТАЖ ${o.f+1}</div><h2>${o.name}</h2><p>${o.description}</p><div id="options"></div><button id="back">Назад</button>`);for(let a of o.actions){let btn=document.createElement('button');btn.textContent=a[0]+(a[1]>0?` · ₴ ${a[1]}`:'');btn.onclick=()=>doAction(a,{type:a[1]<0?'work':'object',building:o.building});$('options').appendChild(btn)}$('back').onclick=hidePanel}
+function objectPanel(o){if(o.organ){modertonOrganPanel(o);return;}if(!o.outdoorATM&&o.building.business&&!publicHours(o.building)){notify('Закрыто · '+businessHours(o.building));return;}if(o.building.aurora&&['browse','checkout'].includes(o.shopRole)){marketPanel(o);return;}if(o.bankService){bankPanel(o);return;}if(o.building.kiosk){shopPanel(o.building);return;}panel(`<div class="brand">${o.building.name} · ЭТАЖ ${o.f+1}</div><h2>${o.name}</h2><p>${o.description}</p><div id="options"></div><button id="back">Назад</button>`);for(let a of o.actions){let btn=document.createElement('button');btn.textContent=a[0]+(a[1]>0?` · ₴ ${a[1]}`:'');btn.onclick=()=>doAction(a,{type:a[1]<0?'work':'object',building:o.building});$('options').appendChild(btn)}$('back').onclick=hidePanel}
 function interact(){if(paused)return;if(activeTalk){closeCitizenTalk();return;}let t=target();if(!t){notify('Подойдите ближе к двери, предмету или жителю');return;}if(t.kind==='door'){toggleDoor(t.obj);return;}if(t.kind==='object')objectPanel(t.obj);else if(t.kind==='stairs')notify('Идите по лестнице — этаж сменится автоматически');else if(t.kind==='lift')liftPanel(t.obj);else if(t.kind==='place')locationPanel(t.obj);else openCitizenChat(t.obj)}
 const statNames={food:'Сытость',energy:'Энергия',mood:'Настроение',hygiene:'Гигиена'};
 const needIcons={
