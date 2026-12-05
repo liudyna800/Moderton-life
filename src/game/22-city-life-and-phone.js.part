@@ -156,8 +156,8 @@ cityLife=(()=>{
  }
  const activeHousing=()=>s.housing&&(s.housing.mode==='own'||day<s.housing.until)?findHousing(s.housing.id):null;
  function housingAccess(unit,actor){
-  if(activeHousing()!==unit)return false;
-  return actor===player||Boolean(housingGuest?.unit===unit&&housingGuest.n===actor&&actor.task?.mode==='playerGuest'&&s.housing.guests.includes(actor.id));
+  const owned=activeHousing();if(!unit||!owned||owned.id!==unit.id)return false;
+  return actor===player||Boolean(housingGuest?.unit?.id===unit.id&&housingGuest.n===actor&&actor.task?.mode==='playerGuest'&&s.housing.guests.includes(actor.id));
  }
  function guestExit(unit,n){
   if(!unit||buildingAt(n)!==unit.b||n.floor!==unit.f||!housingInside(unit,n.x,n.z))return;
@@ -189,7 +189,7 @@ cityLife=(()=>{
     if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,z:n.z,rz:n.z,walk:0,sit:0,sitTime:0,seat:null,lying:null});}updateCrowdCell(n);
    }
    if(player.floor===unit.f&&inside(player)&&!housingAccess(unit,player)){const p={x:unit.door.x-unit.side*.72,z:unit.door.z};if(!blocked(p.x,p.z,{...p,floor:unit.f},true)){player.x=p.x;player.z=p.z;}}
-   if(activeHousing()!==unit){unit.door.target=0;unit.door.hold=0;}
+   if(!housingAccess(unit,player)){unit.door.target=0;unit.door.hold=0;unit.door.playerOpen=false;}
   }
  }
  function checkHousingGuest(){
