@@ -631,6 +631,72 @@ function pedestrianRecoveryTick(n,dt){
  n.state='Обходит затор';return true;
 }
 
+
+// Build 207: explicitly reach the sidewalk approach before stepping onto the zebra.
+// Unlike on the road, a planned approach may briefly step back to get around a pole.
+const crossingApproachAudit={searches:0,detours:0,aligned:0,waits:0,alternativeLanes:0};
+let crossingApproachFrame=-1,crossingApproachBudget=0;
+function crossingApproachAligned(n,f){
+ const u=f.sign*(n[f.axis]-f.c[f.axis]);
+ return u>=-5.43&&u<=-4.95&&Math.abs(n[f.along]-f.c[f.along]-f.lane)<=.14;
+}
+function crossingApproachClear(n,a,b,people){
+ const len=dist(a,b),steps=Math.max(1,Math.ceil(len/.075));
+ for(let i=1;i<=steps;i++){
+  const t=i/steps,p={x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t};
+  if(onRoad(p.x,p.z)||buildingAt(p)||blocked(p.x,p.z,n)||trafficWalkBlocked(p.x,p.z,n))return false;
+  for(const o of people){const q=crowdBody(o);if(!modertonCrowdGap(dist(a,q),dist(p,q),o===player?.58:BODY_SPACE))return false;}
+ }
+ return true;
+}
+function crossingApproachSearch(n,f,goal,people){
+ const step=.24,N=45,R=22,start=R*N+R,origin={x:n.x,z:n.z},prev=new Int16Array(N*N).fill(-1),queue=[start];
+ prev[start]=start;
+ const pt=k=>({x:origin.x+(k%N-R)*step,z:origin.z+(Math.floor(k/N)-R)*step});
+ let end=-1;
+ for(let i=0;i<queue.length&&i<1250;i++){
+  const k=queue[i],p=pt(k);
+  if(dist(p,goal)<=.48&&crossingApproachClear(n,p,goal,people)){end=k;break;}
+  for(const off of [1,-1,N,-N,N+1,N-1,-N+1,-N-1]){
+   const j=k+off;if(j<0||j>=prev.length||prev[j]>=0||Math.abs(j%N-k%N)>1)continue;
+   const q=pt(j);if(!crossingApproachClear(n,p,q,people))continue;prev[j]=k;queue.push(j);
+  }
+ }
+ if(end<0)return null;
+ const path=[];for(let k=end;k!==start;k=prev[k])path.push(pt(k));path.reverse();path.push(goal);
+ const result=[];let a=n,i=0;
+ while(i<path.length){let best=i;for(let j=Math.min(path.length-1,i+8);j>i;j--)if(crossingApproachClear(n,a,path[j],people)){best=j;break;}result.push(path[best]);a=path[best];i=best+1;}
+ return result;
+}
+function crossingApproachWalk(n,f,target,dt){
+ const near=crowdPeers(n,n.x,n.z,0,7);
+ if(dist(n,target)<.045){f.approachPath=null;n.walkVelocity=0;return 0;}
+ if(f.approachGoal&&dist(f.approachGoal,target)>.48){f.approachPath=null;f.approachGoal=null;}
+ while(f.approachPath?.length&&dist(n,f.approachPath[0])<.06)f.approachPath.shift();
+ if(!f.approachPath?.length){
+  if(crossingApproachClear(n,n,target,near))f.approachPath=[target];
+  else if(!(f.approachRetry>speechClock)){
+   if(crossingApproachFrame!==speechClock){crossingApproachFrame=speechClock;crossingApproachBudget=2;}
+   if(crossingApproachBudget>0){
+    crossingApproachBudget--;f.approachRetry=speechClock+.65+(n.id%5)*.13;crossingApproachAudit.searches++;
+    f.approachPath=crossingApproachSearch(n,f,target,near);
+    if(f.approachPath?.length)crossingApproachAudit.detours++;
+   }
+  }
+  f.approachGoal={...target};
+ }
+ const p=f.approachPath?.[0];
+ if(!p){crossingApproachAudit.waits++;return 0;}
+ const len=dist(n,p),m=Math.min(len,Math.max(1.15,n.speed||1.45)*dt);
+ if(m<.001)return 0;
+ const angle=Math.atan2(p.x-n.x,p.z-n.z),q={x:n.x+Math.sin(angle)*m,z:n.z+Math.cos(angle)*m};
+ if(!crossingApproachClear(n,n,q,near)){
+  f.approachPath=null;crossingApproachAudit.waits++;return 0;
+ }
+ n.x=q.x;n.z=q.z;n.angle=n.crowdHeading=angle;updateCrowdCell(n);
+ return m;
+}
+
 function crossingFlowTick(n,dt){
  let f=n.crossingFlow;
  if(crossingExitYieldTick(n,dt))return true;
@@ -647,22 +713,28 @@ function crossingFlowTick(n,dt){
  if(f.entered)n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};
  const signal=node?trafficCrossingSignal(node,c):null,blockedEntry=trafficPedestrianBlock(n,edge);
  const green=(!signal||signal.axis==='ped'&&signal.left>=1.2)&&!blockedEntry;
- let target;
+ let target,approaching=false;
  if(f.entered){target=exit;clearCrossingWait(n);n.state='Переходит по зебре';f.admit=true;}
  else{
   const peers=crowdPeers(n,n.x,n.z,0,12).filter(o=>o.crossingFlow?.c===c&&o.crossingFlow.sign===sign&&!o.crossingFlow.entered&&Math.abs(o.crossingFlow.lane-lane)<.12);
   const ahead=peers.filter(o=>sign*(o[axis]-n[axis])>.15||Math.abs(o[axis]-n[axis])<=.15&&o.id<n.id).length;
   const p=stableCrossingQueueTarget(n,f,ahead);
-  f.admit=green&&ahead===0;
-  if(f.admit){target=exit;if(n.trafficWait)crossingFlowAudit.greenReleased++;clearCrossingWait(n);n.state='Переходит по зебре';}
-  else{target=p;if(blocked(p.x,p.z,n,true)||onRoad(p.x,p.z)){target={x:n.x,z:n.z};crossingStabilityAudit.stableWaits++;}n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};n.state=green?'Продвигается в очереди':blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
+  const aligned=crossingApproachAligned(n,f);f.admit=green&&ahead===0&&aligned;
+  if(f.admit){target=exit;f.approachPath=null;if(n.trafficWait)crossingFlowAudit.greenReleased++;clearCrossingWait(n);n.state='Выходит на зебру';crossingApproachAudit.aligned++;}
+  else{approaching=true;target=p;
+   if(ahead===0){const u=Math.min(-5.08,Math.max(-5.28,sign*(n[axis]-c[axis])));target=crossingFlowPoint(c,axis,sign*u,lane);}
+   if(blocked(target.x,target.z,n,true)||onRoad(target.x,target.z)){target={x:n.x,z:n.z};crossingStabilityAudit.stableWaits++;}
+   n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};
+   n.state=green?(ahead?'Продвигается в очереди':'Подходит к зебре'):blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
  }
- const moved=crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
+ const moved=approaching?crossingApproachWalk(n,f,target,dt):crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
+ if(!f.entered&&moved<.001&&green&&f.admit){n.state='Ищет проход к зебре';}
+ if(!f.entered&&moved>.001&&approaching)f.lastProgress=speechClock;
  if(moved<.008)pedestrianWaitFacing(n,c,edge,sign);else n.waitFacing=null;
  const forward=sign*(n[axis]-c[axis]);if(forward>(f.forwardBest??-Infinity)+.08){f.forwardBest=forward;f.lastProgress=speechClock;}if(moved>.002){if(!f.entered)crossingFlowAudit.queueMoves++;}else crossingFlowAudit.physicalWait++;
  if(!f.entered&&onRoad(n.x,n.z)){f.entered=true;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};clearCrossingWait(n);crossingFlowAudit.entered++;citizenAudit.crossings++;}
  if(f.entered&&speechClock-f.lastProgress>7&&onRoad(n.x,n.z)){n.crossingFlow=null;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,recovering:true,sign,resumeFlow:f};n.crossingStall=2;crossingStabilityAudit.keptDirection++;return trafficFinishCrossing(n,dt);}
- if(!f.entered&&green&&speechClock-f.lastProgress>10&&!(f.nextLaneCheck>speechClock)){f.nextLaneCheck=speechClock+8;const alternate=(Math.abs(lane)<.5?.76:.25)*Math.sign(lane);const q=crossingFlowPoint(c,axis,sign*Math.max(-5.28,sign*(n[axis]-c[axis])),alternate);if(crossingFlowLaneValid(n,f,alternate)&&freeOfActors(n,q.x,q.z,0,.64)&&dist(n,q)<1.5){f.lane=alternate;f.lastProgress=speechClock;}}
+ if(!f.entered&&green&&speechClock-f.lastProgress>10&&!(f.nextLaneCheck>speechClock)){f.nextLaneCheck=speechClock+8;const alternate=(Math.abs(lane)<.5?.76:.25)*Math.sign(lane);const q=crossingFlowPoint(c,axis,sign*Math.max(-5.28,sign*(n[axis]-c[axis])),alternate);if(crossingFlowLaneValid(n,f,alternate)&&freeOfActors(n,q.x,q.z,0,.64)&&dist(n,q)<1.5){f.lane=alternate;f.approachPath=null;f.approachGoal=null;f.lastProgress=speechClock;crossingApproachAudit.alternativeLanes++;}}
  if(!f.entered&&speechClock-f.startedAt>160&&green&&speechClock-f.lastProgress>20){n.crossingFlow=null;clearCrossingWait(n);n.crossingRetryAt=speechClock+8;crossingFlowAudit.abandoned++;return false;}
  return true;
 }
