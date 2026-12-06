@@ -100,9 +100,10 @@ function signalPole(x,z,g,height){const p={x,z,g,height};signalPoles.push(p);con
  for(const a of [-1,1])for(const b of [-1,1]){box(x+a*.125,g+.105,z+b*.125,.035,.027,.035,steel);}
  streetSolids.push({x,z,w:.18,d:.18});return p;}
 const signalGeometryStart=S.length;
-for(const x of roads)for(const z of roads){const arms=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>dx===1?(x<90||x===90&&eastConnections.includes(z)):dx===-1?x>-90:dz===1?z<90:z>-90);if(arms.length<3)continue;
+const signalSites=new Map();for(const x of roads)for(const z of roads)signalSites.set(suburbKey(x,z),{x,z});for(const n of suburbJunctions)signalSites.set(suburbKey(n.x,n.z),n);
+for(const {x,z} of signalSites.values()){const baseArms=roads.includes(x)&&roads.includes(z)?[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz])=>dx===1?(x<90||x===90&&eastConnections.includes(z)):dx===-1?x>-90:dz===1?z<90:z>-90):[];const arms=suburbSignalArms(x,z,baseArms);if(arms.length<3)continue;
  for(const [dx,dz] of arms){const arm=dx+','+dz,rx=-dz,rz=dx,heads=[],poles=[];
-  for(const side of [1,-1]){let pos=null;for(const along of [8.7,9.5,10.5,11.5]){for(const lateral of [6.15,6.7,7.25]){const px=x+dx*along+rx*lateral*side,pz=z+dz*along+rz*lateral*side;if(!cityBounds(px,pz)||mainRoadAt(px,pz)||civicRoadAt(px,pz)||streetSolids.some(o=>hitRect(px,pz,o,.39))||buildings.some(b=>Math.abs(px-b.x)<b.w/2+.65&&Math.abs(pz-b.z)<b.d/2+.65))continue;pos={x:px,z:pz,g:groundHeight(px,pz)};break;}if(pos)break;}
+  for(const side of [1,-1]){let pos=null;for(const along of [8.7,9.5,10.5,11.5]){for(const lateral of [6.15,6.7,7.25]){const px=x+dx*along+rx*lateral*side,pz=z+dz*along+rz*lateral*side;if(!cityBounds(px,pz)||mainRoadAt(px,pz)||civicRoadAt(px,pz)||suburbRoadAt(px,pz)||streetSolids.some(o=>hitRect(px,pz,o,.39))||buildings.some(b=>Math.abs(px-b.x)<b.w/2+.65&&Math.abs(pz-b.z)<b.d/2+.65))continue;pos={x:px,z:pz,g:groundHeight(px,pz)};break;}if(pos)break;}
    if(!pos){signalAudit.missing.push({x,z,arm,side});continue;}
    const {x:px,z:pz,g}=pos;const pole=signalPole(px,pz,g,side===1?4.12:2.64);pole.side=side;pole.arm=arm;poles.push(pole);
    if(side===1){const fx=dx,fz=dz;const hx=px+fx*.19,hz=pz+fz*.19;heads.push(signalHead(hx,g+3.51,hz,fx,fz,dx?'x':'z',x,z,arm,side));}

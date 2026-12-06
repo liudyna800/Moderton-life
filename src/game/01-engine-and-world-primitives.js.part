@@ -185,11 +185,34 @@ function civicPaveAt(x,z){return civicPaveRects.some(r=>inSurface(x,z,r))||inSur
 
 // Four residential outskirts, at the same height as the existing sidewalks.
 // Shared residential lanes are pedestrian surfaces; existing motor traffic graph is unchanged.
-const suburbAreas=[{x:-119,z:0,w:48,d:190},{x:0,z:-119,w:190,d:48},{x:0,z:119,w:190,d:48},{x:185.5,z:0,w:41,d:190},{x:130,z:-87.5,w:70,d:15},{x:130,z:90,w:70,d:10},{x:153.5,z:-59,w:23,d:42},{x:154,z:-22.5,w:22,d:35}];
-const suburbAt=(x,z)=>suburbAreas.some(p=>inSurface(x,z,p));
+
+// Two complete suburban block rings, preserving the established commercial district.
+const suburbBlocks=[],suburbEdges=[],suburbJunctions=[],suburbCrossings=[],suburbRoadRects=[];
+const suburbNodeMap=new Map(),suburbEdgeKeys=new Set(),suburbKey=(x,z)=>x+','+z;
+function suburbNode(x,z){const k=suburbKey(x,z);if(!suburbNodeMap.has(k)){const n={x,z,arms:[]};suburbNodeMap.set(k,n);suburbJunctions.push(n);}return suburbNodeMap.get(k);}
+function suburbEdge(x,z,X,Z){
+ const key=[suburbKey(x,z),suburbKey(X,Z)].sort().join('|');if(suburbEdgeKeys.has(key))return;suburbEdgeKeys.add(key);
+ const a=suburbNode(x,z),b=suburbNode(X,Z),dx=Math.sign(X-x),dz=Math.sign(Z-z);
+ a.arms.push([dx,dz]);b.arms.push([-dx,-dz]);
+ if([x,X,z,Z].every(v=>v>=-90&&v<=90))return;
+ suburbEdges.push({x,z,X,Z});suburbRoadRects.push({x:(x+X)/2,z:(z+Z)/2,w:dx?Math.abs(X-x)-10:10,d:dz?Math.abs(Z-z)-10:10});
+}
+for(let z=-180;z<180;z+=45)for(let x=-180;x<270;x+=45){
+ if(x>=-90&&x<180&&z>=-90&&z<90)continue;
+ suburbBlocks.push({x:x+22.5,z:z+22.5,w:35,d:35,ring:x===-180||x===225||z===-180||z===135?2:1});
+ suburbEdge(x,z,x+45,z);suburbEdge(x,z+45,x+45,z+45);suburbEdge(x,z,x,z+45);suburbEdge(x+45,z,x+45,z+45);
+}
+for(const n of suburbJunctions){
+ if(!(Math.abs(n.x)<=90&&Math.abs(n.z)<=90))suburbRoadRects.push({x:n.x,z:n.z,w:10,d:10});
+ for(const [dx,dz] of n.arms){const x=n.x+dx*6.25,z=n.z+dz*6.25;if(!mainRoadAt(x,z)&&!civicRoadAt(x,z))suburbCrossings.push({x,z,axis:dx?'x':'z'});}
+}
+const suburbAreas=[...suburbBlocks,{x:45,z:-186.5,w:460,d:3},{x:45,z:186.5,w:460,d:3},{x:-186.5,z:0,w:3,d:376},{x:276.5,z:0,w:3,d:376},{x:135,z:-83,w:80,d:4},{x:172.5,z:0,w:5,d:170},{x:167.5,z:82.5,w:5,d:5}];
+const suburbRoadAt=(x,z)=>suburbRoadRects.some(p=>inSurface(x,z,p));
+const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreas.some(p=>inSurface(x,z,p));
+function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
 function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
-function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z))return roadY;if(suburbAt(x,z))return paveY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
+function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z)||suburbRoadAt(x,z))return roadY;if(suburbAt(x,z))return paveY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
 let pharmacyGround=null;
 function actorGround(a){const b=buildingAt(a);if(b?.mcd&&a.stairActive){const st=b.stair,t=clamp((a.z-st.z0)/(st.z1-st.z0),0,1);return base+.044+floorH*(a===player?t:(t<=0?0:Math.min(st.steps,Math.floor(t*st.steps)+1)/st.steps));}if(b?.pharmacy)return b.floors[0].y+.044;const p=pharmacyGround;if(!b&&p&&Math.abs(a.x-p.x)<p.half&&a.z>=p.z&&a.z<=p.edge){const j=clamp(Math.floor((a.z-p.z-p.landing)/p.run),0,p.steps-1);return base+p.rise-j*p.rise/p.steps+.044;}return b?base+(a.floor||0)*floorH+.044:groundHeight(a.x,a.z);}
 const groundAudit=[];

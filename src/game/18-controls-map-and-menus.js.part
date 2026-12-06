@@ -152,7 +152,7 @@ const cityMapTypes={
  civic:{label:'Администрация',color:'#f6e48e',glyph:'M3 21h18M5 21V11h14v10M3 11l9-6 9 6M12 5V2h5M9 21v-5h6v5'},
  bus:{label:'Остановки',color:'#a4c3e2',glyph:'M5 4h14v14H5zM5 11h14M8 18v3m8-3v3M8 15h1m6 0h1'}
 };
-const mapBounds={left:-150,top:-150,width:365,height:300};
+const mapBounds={left:-193,top:-193,width:476,height:386};
 const navigationIcons=new Map();
 let cityMapLayer=null,cityMapPlaces=null,mapPin=null;
 // Player navigation uses the same walkable grid as the city simulation.

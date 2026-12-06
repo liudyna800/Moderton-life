@@ -5,6 +5,7 @@ function trafficLink(a,b){for(const [u,v] of [[a,b],[b,a]]){const len=dist(u,v),
 for(const x of roads)for(const z of roads)trafficNode(x,z);
 for(const x of roads)for(const z of roads){const a=trafficNode(x,z);if(x<90)trafficLink(a,trafficNode(x+45,z));if(z<90)trafficLink(a,trafficNode(x,z+45));}
 trafficLink(trafficNode(90,-45),trafficNode(135,-45));trafficLink(trafficNode(135,-45),trafficNode(135,0));trafficLink(trafficNode(135,0),trafficNode(90,0));trafficLink(trafficNode(90,45),trafficNode(160,45));
+for(const e of suburbEdges){const a=trafficNode(e.x,e.z),b=trafficNode(e.X,e.Z);if(!trafficEdgeMap.has(a.id+':'+b.id))trafficLink(a,b);}
 const parkingEdge=trafficEdgeMap.get(trafficNode(160,45).id+':'+trafficNode(90,45).id);
 function trafficRandom(c){c.rng=(Math.imul(c.rng,1664525)+1013904223)>>>0;return c.rng/4294967296;}
 function trafficCurve(a,b,c,d){const pts=[],N=48;let length=0,prev=null;for(let i=0;i<=N;i++){const t=i/N,u=1-t,p={x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,z:u*u*u*a.z+3*u*u*t*b.z+3*u*t*t*c.z+t*t*t*d.z};const dx=3*u*u*(b.x-a.x)+6*u*t*(c.x-b.x)+3*t*t*(d.x-c.x),dz=3*u*u*(b.z-a.z)+6*u*t*(c.z-b.z)+3*t*t*(d.z-c.z);if(prev)length+=dist(prev,p);p.s=length;p.yaw=Math.atan2(dx,dz);pts.push(p);prev=p;}return {pts,len:length};}
@@ -264,7 +265,7 @@ for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,
  const cx=x+dx*6.25,cz=z+dz*6.25;
  if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});
 }
-trafficCrossingList.push(...civicCrossings);
+trafficCrossingList.push(...civicCrossings,...suburbCrossings);
 const trafficCrossingNodes=new Map(),trafficCrossingsByNode=new Map();
 for(const crossing of trafficCrossingList){
  const node=trafficNearNode(crossing);

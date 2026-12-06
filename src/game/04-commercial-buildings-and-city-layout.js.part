@@ -574,21 +574,21 @@ for(let i=0;i<3;i++){const site=findShawarmaSite(shawarmaZones[i])||findShawarma
 
 // Build 208 — 32 individual one-storey homes, four distinct districts.
 const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:0,windows:0,doors:0,fixtures:0};
+
 function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
 for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,rgb('a9aba4'));
-function sharedLane(x,z,w,d){
- suburbLanes.push({x,z,w,d});
- streetDecalQuad(x,z,w,d,rgb('626b6b'),paveY+.006);
- const along=w>d,span=along?w:d;
- for(const s of [-1,1])streetDecalQuad(x+(along?0:s*(w/2-.13)),z+(along?s*(d/2-.13):0),along?w:.09,along?.09:d,rgb('b8b9ae'),paveY+.008);
- for(let k=-span/2+3;k<span/2-2;k+=6)streetDecalQuad(x+(along?k:0),z+(along?0:k),along?2.1:.09,along?.09:2.1,rgb('a6a59b'),paveY+.009);
+for(const p of suburbRoadRects){roadRect(p.x,p.z,p.w,p.d);suburbLanes.push(p);}
+for(const e of suburbEdges){
+ const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),len=Math.hypot(e.X-e.x,e.Z-e.z);
+ for(let k=11;k<len-10;k+=5)streetDecalQuad(e.x+dx*k,e.z+dz*k,dx?2.5:.11,dx?.11:2.5,col.yellow,roadY+.013);
+ for(const side of [-1,1]){const x=(e.x+e.X)/2-dz*side*6.5,z=(e.z+e.Z)/2+dx*side*6.5;
+ if(suburbAt(x,z)&&!suburbRoadAt(x,z)&&!mainRoadAt(x,z)&&!civicRoadAt(x,z)&&!buildings.some(b=>Math.abs(x-b.x)<b.w/2+1&&Math.abs(z-b.z)<b.d/2+1))lamp(x,z,dz*side,-dx*side,dx?e.z:e.x,dx?'x':'z');}
 }
-for(const z of [-103,-135,103,135])sharedLane(0,z,188,5.5);
-for(const x of [-103,-135,171,200])sharedLane(x,0,5.5,188);
+for(const c of suburbCrossings)for(let i=-3;i<=3;i++){const p={x:c.x+(c.axis==='z'?i*1.2:0),z:c.z+(c.axis==='x'?i*1.2:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7};streetDecalQuad(p.x,p.z,p.w,p.d,col.white,roadY+.017);crossingRecords.push(p);}
 function buildPrivateHouse(x,z,index,region){
  const w=9.8,d=9,hw=w/2,hd=d/2,y=base,front=1,mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[];
  const level={f:0,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[{number:1,side:1}],doors:[],windows:[],opaqueBoxes:[],workstations:[]};
- const b={id:buildings.length,x,z,w,d,front,type:'home',privateHouse:true,name:'Частный дом · '+region+' '+(index%8+1),levels:1,floors:[level],entryZ:z+hd};
+ const b={id:buildings.length,x,z,w,d,front,type:'home',privateHouse:true,name:'Частный дом · '+region+' '+(index+1),levels:1,floors:[level],entryZ:z+hd};
  buildings.push(b);privateHouses.push(b);colliders.push({x,z,w:hw,d:hd,building:b});
  b.place={x,z:b.entryZ+.85,type:'home',name:b.name,front,building:b};places.push(b.place);
  const palette=[['d7c7b1','7b4138','eae0ce'],['a8b7ae','3c5052','f2eee2'],['c39b80','454c54','ebddd1'],['c8c9bf','785846','e9e5dc'],['d3bda2','4f5554','f4e9d7'],['b4a59c','8a4e43','e7d9d2']];
@@ -719,11 +719,11 @@ function buildPrivateHouse(x,z,index,region){
  suburbAudit.houses++;suburbAudit.rooms+=rooms.length;suburbAudit.doors+=level.doors.length;
  return b;
 }
-for(const [region,axis,fixed] of [['Северный','z',-119],['Южный','z',119],['Западный','x',-119],['Восточный','x',185.5]]){
- for(let i=0;i<8;i++){const t=-66.5+i*19;buildPrivateHouse(axis==='x'?fixed:t,axis==='z'?fixed:t,privateHouses.length,region);}
+
+for(const slot of [-1,1])for(const block of suburbBlocks){
+ const region=block.z<-90?'Север':block.z>90?'Юг':block.x<-90?'Запад':'Восток';
+ buildPrivateHouse(block.x+slot*9.2,block.z,privateHouses.length,region+' · '+block.ring+' кольцо');
 }
-for(const z of [-103,-135,103,135])for(const x of [-76,-38,0,38,76])lamp(x,z+3.7,0,-1,z,'x');
-for(const x of [-103,-135,171,200])for(const z of [-76,-38,0,38,76])lamp(x+3.7,z,-1,0,x,'z');
 
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
