@@ -920,6 +920,112 @@ for(const b of suburbShops){
  for(const dx of [5,-5,12,-12])if(placeStreetATM(block.x+dx,block.z+12.5,0,1)){suburbATMCount++;break;}
 }
 Object.assign(suburbAudit,{shops:suburbShops.length,atms:suburbATMCount,walkNodes:suburbWalkNodes.length});
+
+// Build 227 — new central shops, preserve previous building IDs.
+const centralRetailShops=[],centralRetailAudit={sites:[],skipped:0};
+function findCentralRetailSite(){
+ const w=4.8,d=4.2,overlap=(a,b,p=0)=>Math.abs(a.x-b.x)<a.w+b.w+p&&Math.abs(a.z-b.z)<a.d+b.d+p,choices=[];
+ for(const [i,j] of [[1,1],[2,1],[1,2],[2,2],[1,0],[2,0],[1,3],[2,3],[0,1],[3,2]]){
+  const cx=roads[i]+22.5,cz=roads[j]+22.5;
+  for(let ax=-14.75;ax<=14.75;ax+=.5)for(let az=-14.5;az<=12;az+=.5){
+   const x=cx+ax,z=cz+az,body={x,z,w:w/2+.15,d:d/2+.15},porch={x,z:z+d/2+1.05,w:1.15,d:1.05};
+   if(Math.abs(x)>64||Math.abs(z)>64||centralRetailShops.some(b=>dist(b,{x,z})<10))continue;
+   if(![body,porch].every(a=>[-1,0,1].every(u=>[-1,0,1].every(v=>groundHeight(a.x+u*(a.w+.2),a.z+v*(a.d+.2))===paveY))))continue;
+   if([body,porch].some(a=>buildings.some(b=>overlap(a,{x:b.x,z:b.z,w:b.w/2,d:b.d/2},.55))||streetSolids.some(b=>overlap(a,b,.38))||decorAudit.placements.some(b=>!b.road&&overlap(a,b,.25))))continue;
+   if(buildings.some(b=>overlap(body,{x:b.x,z:b.entryZ+b.front*1.2,w:1.5,d:1.5},.45)))continue;
+   if(treeRecords.some(t=>overlap(body,{x:t.x,z:t.z,w:t.R,d:t.R},.08))||centralRetailShops.some(b=>overlap(body,b.retailPorch,.4)))continue;
+   const core=(i===1||i===2)&&(j===1||j===2),score=(core?120:0)-Math.hypot(x,z)*.5+Math.min(24,...centralRetailShops.map(b=>dist(b,{x,z})))*.55;
+   choices.push({x,z,w,d,porch,score});
+  }
+ }
+ return choices.sort((a,b)=>b.score-a.score||a.x-b.x||a.z-b.z)[0]||null;
+}
+function buildCentralRetail(site,index){
+ const specs=[
+ ['bakery','Пекарня · Теплий хліб','ТЕПЛИЙ ХЛІБ','ПЕКАРНЯ  •  КАВА','9a5632','e5d3b9','b9a78d',[['Круасан',42,15],['Свіжий хліб',36,12],['Кава',49,5]]],
+ ['health','Аптека · Зелена лінія','ЗЕЛЕНА ЛІНІЯ','АПТЕКА','287965','e3ebe5','cbd7d1',[['Пластирі',25,0],['Бинт',32,0],['Засоби гігієни',65,0]]],
+ ['flowers','Квіти · Flora','FLORA','КВІТИ  •  БУКЕТИ','79516c','e7dcd9','c2b3a3',[['Букет тюльпанів',120,0],['Кімнатна рослина',160,0],['Листівка',24,0]]],
+ ['tech','Електроніка · Pixel','PIXEL','ТЕХНІКА  •  АКСЕСУАРИ','365a82','d4dce2','a8b4bb',[['Кабель USB',95,0],['Чохол',145,0],['Навушники',240,0]]],
+ ['clothing','Одяг · Forma','FORMA','ОДЯГ  •  СТИЛЬ','645a4b','e5ded1','b5a89a',[['Футболка',180,0],['Кепка',110,0],['Шарф',135,0]]]
+ ];
+ const [kind,name,brand,subtitle,aColor,wColor,fColor,items]=specs[index],{x,z,w,d}=site,hw=w/2,hd=d/2,y=base,th=.16,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
+ const b={id:buildings.length,x,z,w,d,front:1,type:'shop',name,levels:1,floors:[level],entryZ:z+hd,centralRetail:true,retailKind:kind,retailPorch:site.porch,retailItems:items,revenue:0};
+ const accent=rgb(aColor),wallColor=rgb(wColor),floorColor=rgb(fColor),dark=rgb('303b40'),white=rgb('f5f1e7'),wood=rgb('b48f65'),metal=rgb('8b999b'),glass=rgb('b3d3dc'),palette=['c66d49','e1c172','6f9c8b','8799bb','b86f86'].map(rgb);
+ function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){
+  if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid retail geometry');
+  box(x+a,y+h,z+c,W,H,D,col,g,mesh);const o={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};
+  if(solid||kind==='wall')level.opaqueBoxes.push(o);if(kind==='wall')registerOccludingWall(b,level,o.x,o.y,o.z,W,H,D);
+  if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}
+ }
+ const wall=(a,h,c,W,H,D,solid=true)=>q(a,h,c,W,H,D,wallColor,solid,facadeMaterial,'wall');
+ function tube(a,c,lo,hi,r0,r1,color,N=8){
+  const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
+ }
+ const cv=document.createElement('canvas');cv.width=300;cv.height=48;const ctx=cv.getContext('2d',{willReadFrequently:true});
+ function sign(str,h,W,H){
+  ctx.clearRect(0,0,300,48);ctx.font='bold 37px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,150,24,288);
+  const data=ctx.getImageData(0,0,300,48).data,alpha=(a,j)=>data[(j*300+a)*4+3];let L=300,R=-1,T=48,B=-1;
+  for(let j=0;j<48;j++)for(let i=0;i<300;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
+  if(R<=L||B<=T)return;const P=(a,j)=>[x+((a-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+hd+.204];
+  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,1],white,.6,mesh);i=k;}
+ }
+ q(0,-.1,0,w,.2,d,dark);q(0,.022,0,w-.16,.044,d-.16,floorColor);wall(0,1.5,-hd,w+th,3,th);
+ for(const a of [-hw,hw])wall(a,1.5,0,th,3,d-th);
+ const openings=[[-2.16,-.84],[-.72,.72],[.84,2.16]];
+ function facade(a,k,lo,hi,solid=true){if(k>a&&hi>lo)wall((a+k)/2,(lo+hi)/2,hd,k-a,hi-lo,th,solid);}
+ let last=-hw-th/2;
+ for(let i=0;i<3;i++){const [a,k]=openings[i];facade(last,a,0,3);facade(a,k,2.26,3,false);
+  if(i===1){const dr=registerDoor(b,level,'x',x,z+hd,1.34,'Вход · '+brand,true);dr.panelTop=2.22;dr.panelBottom=.044;for(const u of [a+.035,k-.035])q(u,1.13,hd,.07,2.26,.20,dark,true);}
+  else{facade(a,k,0,.35);emitBuildingWindow(level,'x',1,x,z+hd,y,a,k,.35,2.26,th,.055,dark,accent,glass,true);solids.push({x:x+(a+k)/2,z:z+hd,w:(k-a)/2,d:th/2});}last=k;
+ }
+ facade(last,hw+th/2,0,3);
+ q(0,3.06,0,w+.16,.16,d+.16,dark);q(0,2.68,hd+.12,w+.08,.58,.16,accent);q(0,2.36,hd+.24,w+.12,.09,.58,dark);
+ sign(brand,2.79,Math.min(3.8,brand.length*.23),.23);sign(subtitle,2.52,Math.min(3.45,subtitle.length*.15),.115);
+ for(const a of [-1.58,1.58])q(a,2.30,hd+.25,.60,.035,.15,white,false,1.5);
+ for(const a of [-hw,hw])q(a,2.68,0,.025,.27,d-.08,accent);q(0,2.955,0,w-.12,.06,d-.12,white);
+ level.shellEnd=mesh.length;
+ rooms.push({name:'Торговый зал',x,z,w:hw-.10,d:hd-.10,f:0,furniture:[]});
+ for(const a of [-1.25,1.25])q(a,2.895,0,.98,.065,.25,white,false,1.6);
+ for(let i=-2;i<=2;i++)q(i,.045,0,.009,.002,d-.18,metal);
+ for(let i=-1;i<=1;i++)q(0,.045,i,w-.18,.002,.009,metal);
+ // Clear passage from entrance past counter into staff area.
+ q(-1.15,.48,-.05,1.75,.87,.58,accent,true);q(-1.15,.94,-.05,1.83,.07,.66,wood);
+ q(-.69,1.04,-.10,.23,.12,.19,dark);q(-.69,1.19,-.10,.29,.19,.045,dark);q(-.69,1.19,-.075,.24,.15,.008,glass);q(-1.40,1.01,.09,.20,.055,.14,dark);
+ // Open shelf geometry, thin backboard and upright supports.
+ const backZ=-1.73,heights=[.25,.76,1.27,1.78];
+ q(.15,1.04,backZ-.15,4,2,.08,dark);for(const a of [-1.82,2.12])q(a,1.04,backZ,.06,2,.4,dark);
+ solids.push({x:x+.15,z:z+backZ,w:2,d:.23});
+ for(const h of heights)q(.15,h,backZ,3.94,.055,.40,wood);
+ function product(a,c,h,k){
+  const color=palette[k%palette.length];
+  if(kind==='bakery'){tube(a,c,h,h+.10,.095,.11,rgb('c89958'));tube(a,c,h+.10,h+.18,.11,.055,rgb('d8a667'));}
+  else if(kind==='health'){q(a,h+.095,c,.14,.19,.105,white);q(a,h+.095,c+.055,.142,.065,.008,color);q(a,h+.153,c+.056,.085,.014,.008,metal);}
+  else if(kind==='flowers'){tube(a,c,h,h+.13,.07,.10,rgb('a78168'));tube(a,c,h+.13,h+.145,.095,.09,rgb('645348'));for(let j=0;j<3;j++){const dx=(j-1)*.035;q(a+dx,h+.23,c,.012,.18,.012,rgb('54834b'));tube(a+dx,c,h+.32,h+.37,.036,.049,color,7);}}
+  else if(kind==='tech'){q(a,h+.09,c,.12,.18,.05,dark);q(a,h+.09,c+.029,.099,.151,.008,color);q(a,h+.021,c+.034,.065,.009,.008,white);}
+  else for(let j=0;j<3;j++)q(a,h+.035+j*.055,c,.24,.07,.19,palette[(k+j)%5]);
+ }
+ for(let j=0;j<heights.length;j++)for(let k=0;k<9;k++)product(-1.55+k*.42,backZ+.035,heights[j]+.0275,k+j);
+ q(1.83,.42,.25,.69,.76,1.85,accent,true);q(1.83,.83,.25,.76,.06,1.92,wood);
+ for(let k=0;k<4;k++)product(1.83,-.43+k*.43,.86,k+2);
+ if(kind==='bakery'){
+  for(const zz of [-.64,1.14])q(1.83,1.19,zz,.76,.70,.055,metal);
+  quad([x+1.45,y+.86,z-.64],[x+1.45,y+.86,z+1.14],[x+1.45,y+1.49,z+1.14],[x+1.45,y+1.49,z-.64],[-1,0,0],glass,.2,glassMesh);q(1.83,1.55,.25,.76,.045,1.85,metal);
+ }else if(kind==='health'){q(1.83,1.35,.25,.025,.37,.37,white);q(1.81,1.35,.25,.018,.32,.10,accent);q(1.81,1.35,.25,.018,.10,.32,accent);}
+ else if(kind==='flowers'){for(let i=0;i<3;i++){const zz=-.35+i*.58;tube(1.83,zz,.86,1.14,.11,.17,white);for(let j=0;j<4;j++){const aa=1.83+(j-1.5)*.055;q(aa,1.28,zz,.013,.42,.013,rgb('54834b'));tube(aa,zz,1.47,1.56,.055,.065,palette[(i+j)%5]);}}}
+ else if(kind==='tech'){q(1.83,1.19,.25,.06,.58,.88,dark);q(1.79,1.19,.25,.012,.48,.76,rgb('5685b0'),false,.25);q(1.83,.91,.25,.30,.08,.37,metal);}
+ else{for(const zz of [-.55,1.05])q(1.8,1.41,zz,.07,1.12,.07,metal);q(1.8,1.94,.25,.07,.07,1.65,metal);for(let i=0;i<5;i++){const zz=-.39+i*.32,col=palette[i];q(1.8,1.68,zz,.25,.05,.05,wood);q(1.8,1.39,zz,.37,.48,.08,col);q(1.59,1.54,zz,.11,.21,.08,col);q(2.01,1.54,zz,.11,.21,.08,col);}}
+ const actions=items.map(([n,price,food])=>['Купить '+n,price,6,{food,mood:food?4:2}]);
+ function obj(name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:0,actions,description};objects.push(o);roomObjects.push(o);return o;}
+ b.staffPoint=obj('Рабочее место продавца',-1.15,-.91,[],'Касса и обслуживание посетителей.');
+ b.checkout=obj('Касса · '+brand,-1.15,.72,actions,'Ассортимент магазина и цены.');
+ b.visitorPoints=[b.checkout,obj('Витрина · '+brand,.90,.25,actions,'Выберите товар.')];
+ b.place={x,z:b.entryZ+.9,type:'shop',name:b.name,front:1,building:b,actions,description:subtitle};
+ level.shellTail=mesh.length;
+ for(const p of [b.staffPoint,...b.visitorPoints])if(solids.some(o=>hitRect(p.x,p.z,o,.22)))throw Error('Retail station overlaps fixture: '+b.name);
+ buildings.push(b);places.push(b.place);colliders.push({x,z,w:hw,d:hd,building:b});return b;
+}
+for(let i=0;i<5;i++){const site=findCentralRetailSite();if(site){const b=buildCentralRetail(site,i);centralRetailShops.push(b);centralRetailAudit.sites.push({name:b.name,x:b.x,z:b.z});}else centralRetailAudit.skipped++;}
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.

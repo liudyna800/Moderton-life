@@ -2137,6 +2137,112 @@ for(const b of suburbShops){
  for(const dx of [5,-5,12,-12])if(placeStreetATM(block.x+dx,block.z+12.5,0,1)){suburbATMCount++;break;}
 }
 Object.assign(suburbAudit,{shops:suburbShops.length,atms:suburbATMCount,walkNodes:suburbWalkNodes.length});
+
+// Build 227 — new central shops, preserve previous building IDs.
+const centralRetailShops=[],centralRetailAudit={sites:[],skipped:0};
+function findCentralRetailSite(){
+ const w=4.8,d=4.2,overlap=(a,b,p=0)=>Math.abs(a.x-b.x)<a.w+b.w+p&&Math.abs(a.z-b.z)<a.d+b.d+p,choices=[];
+ for(const [i,j] of [[1,1],[2,1],[1,2],[2,2],[1,0],[2,0],[1,3],[2,3],[0,1],[3,2]]){
+  const cx=roads[i]+22.5,cz=roads[j]+22.5;
+  for(let ax=-14.75;ax<=14.75;ax+=.5)for(let az=-14.5;az<=12;az+=.5){
+   const x=cx+ax,z=cz+az,body={x,z,w:w/2+.15,d:d/2+.15},porch={x,z:z+d/2+1.05,w:1.15,d:1.05};
+   if(Math.abs(x)>64||Math.abs(z)>64||centralRetailShops.some(b=>dist(b,{x,z})<10))continue;
+   if(![body,porch].every(a=>[-1,0,1].every(u=>[-1,0,1].every(v=>groundHeight(a.x+u*(a.w+.2),a.z+v*(a.d+.2))===paveY))))continue;
+   if([body,porch].some(a=>buildings.some(b=>overlap(a,{x:b.x,z:b.z,w:b.w/2,d:b.d/2},.55))||streetSolids.some(b=>overlap(a,b,.38))||decorAudit.placements.some(b=>!b.road&&overlap(a,b,.25))))continue;
+   if(buildings.some(b=>overlap(body,{x:b.x,z:b.entryZ+b.front*1.2,w:1.5,d:1.5},.45)))continue;
+   if(treeRecords.some(t=>overlap(body,{x:t.x,z:t.z,w:t.R,d:t.R},.08))||centralRetailShops.some(b=>overlap(body,b.retailPorch,.4)))continue;
+   const core=(i===1||i===2)&&(j===1||j===2),score=(core?120:0)-Math.hypot(x,z)*.5+Math.min(24,...centralRetailShops.map(b=>dist(b,{x,z})))*.55;
+   choices.push({x,z,w,d,porch,score});
+  }
+ }
+ return choices.sort((a,b)=>b.score-a.score||a.x-b.x||a.z-b.z)[0]||null;
+}
+function buildCentralRetail(site,index){
+ const specs=[
+ ['bakery','Пекарня · Теплий хліб','ТЕПЛИЙ ХЛІБ','ПЕКАРНЯ  •  КАВА','9a5632','e5d3b9','b9a78d',[['Круасан',42,15],['Свіжий хліб',36,12],['Кава',49,5]]],
+ ['health','Аптека · Зелена лінія','ЗЕЛЕНА ЛІНІЯ','АПТЕКА','287965','e3ebe5','cbd7d1',[['Пластирі',25,0],['Бинт',32,0],['Засоби гігієни',65,0]]],
+ ['flowers','Квіти · Flora','FLORA','КВІТИ  •  БУКЕТИ','79516c','e7dcd9','c2b3a3',[['Букет тюльпанів',120,0],['Кімнатна рослина',160,0],['Листівка',24,0]]],
+ ['tech','Електроніка · Pixel','PIXEL','ТЕХНІКА  •  АКСЕСУАРИ','365a82','d4dce2','a8b4bb',[['Кабель USB',95,0],['Чохол',145,0],['Навушники',240,0]]],
+ ['clothing','Одяг · Forma','FORMA','ОДЯГ  •  СТИЛЬ','645a4b','e5ded1','b5a89a',[['Футболка',180,0],['Кепка',110,0],['Шарф',135,0]]]
+ ];
+ const [kind,name,brand,subtitle,aColor,wColor,fColor,items]=specs[index],{x,z,w,d}=site,hw=w/2,hd=d/2,y=base,th=.16,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
+ const b={id:buildings.length,x,z,w,d,front:1,type:'shop',name,levels:1,floors:[level],entryZ:z+hd,centralRetail:true,retailKind:kind,retailPorch:site.porch,retailItems:items,revenue:0};
+ const accent=rgb(aColor),wallColor=rgb(wColor),floorColor=rgb(fColor),dark=rgb('303b40'),white=rgb('f5f1e7'),wood=rgb('b48f65'),metal=rgb('8b999b'),glass=rgb('b3d3dc'),palette=['c66d49','e1c172','6f9c8b','8799bb','b86f86'].map(rgb);
+ function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){
+  if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid retail geometry');
+  box(x+a,y+h,z+c,W,H,D,col,g,mesh);const o={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};
+  if(solid||kind==='wall')level.opaqueBoxes.push(o);if(kind==='wall')registerOccludingWall(b,level,o.x,o.y,o.z,W,H,D);
+  if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}
+ }
+ const wall=(a,h,c,W,H,D,solid=true)=>q(a,h,c,W,H,D,wallColor,solid,facadeMaterial,'wall');
+ function tube(a,c,lo,hi,r0,r1,color,N=8){
+  const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
+ }
+ const cv=document.createElement('canvas');cv.width=300;cv.height=48;const ctx=cv.getContext('2d',{willReadFrequently:true});
+ function sign(str,h,W,H){
+  ctx.clearRect(0,0,300,48);ctx.font='bold 37px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,150,24,288);
+  const data=ctx.getImageData(0,0,300,48).data,alpha=(a,j)=>data[(j*300+a)*4+3];let L=300,R=-1,T=48,B=-1;
+  for(let j=0;j<48;j++)for(let i=0;i<300;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
+  if(R<=L||B<=T)return;const P=(a,j)=>[x+((a-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+hd+.204];
+  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,1],white,.6,mesh);i=k;}
+ }
+ q(0,-.1,0,w,.2,d,dark);q(0,.022,0,w-.16,.044,d-.16,floorColor);wall(0,1.5,-hd,w+th,3,th);
+ for(const a of [-hw,hw])wall(a,1.5,0,th,3,d-th);
+ const openings=[[-2.16,-.84],[-.72,.72],[.84,2.16]];
+ function facade(a,k,lo,hi,solid=true){if(k>a&&hi>lo)wall((a+k)/2,(lo+hi)/2,hd,k-a,hi-lo,th,solid);}
+ let last=-hw-th/2;
+ for(let i=0;i<3;i++){const [a,k]=openings[i];facade(last,a,0,3);facade(a,k,2.26,3,false);
+  if(i===1){const dr=registerDoor(b,level,'x',x,z+hd,1.34,'Вход · '+brand,true);dr.panelTop=2.22;dr.panelBottom=.044;for(const u of [a+.035,k-.035])q(u,1.13,hd,.07,2.26,.20,dark,true);}
+  else{facade(a,k,0,.35);emitBuildingWindow(level,'x',1,x,z+hd,y,a,k,.35,2.26,th,.055,dark,accent,glass,true);solids.push({x:x+(a+k)/2,z:z+hd,w:(k-a)/2,d:th/2});}last=k;
+ }
+ facade(last,hw+th/2,0,3);
+ q(0,3.06,0,w+.16,.16,d+.16,dark);q(0,2.68,hd+.12,w+.08,.58,.16,accent);q(0,2.36,hd+.24,w+.12,.09,.58,dark);
+ sign(brand,2.79,Math.min(3.8,brand.length*.23),.23);sign(subtitle,2.52,Math.min(3.45,subtitle.length*.15),.115);
+ for(const a of [-1.58,1.58])q(a,2.30,hd+.25,.60,.035,.15,white,false,1.5);
+ for(const a of [-hw,hw])q(a,2.68,0,.025,.27,d-.08,accent);q(0,2.955,0,w-.12,.06,d-.12,white);
+ level.shellEnd=mesh.length;
+ rooms.push({name:'Торговый зал',x,z,w:hw-.10,d:hd-.10,f:0,furniture:[]});
+ for(const a of [-1.25,1.25])q(a,2.895,0,.98,.065,.25,white,false,1.6);
+ for(let i=-2;i<=2;i++)q(i,.045,0,.009,.002,d-.18,metal);
+ for(let i=-1;i<=1;i++)q(0,.045,i,w-.18,.002,.009,metal);
+ // Clear passage from entrance past counter into staff area.
+ q(-1.15,.48,-.05,1.75,.87,.58,accent,true);q(-1.15,.94,-.05,1.83,.07,.66,wood);
+ q(-.69,1.04,-.10,.23,.12,.19,dark);q(-.69,1.19,-.10,.29,.19,.045,dark);q(-.69,1.19,-.075,.24,.15,.008,glass);q(-1.40,1.01,.09,.20,.055,.14,dark);
+ // Open shelf geometry, thin backboard and upright supports.
+ const backZ=-1.73,heights=[.25,.76,1.27,1.78];
+ q(.15,1.04,backZ-.15,4,2,.08,dark);for(const a of [-1.82,2.12])q(a,1.04,backZ,.06,2,.4,dark);
+ solids.push({x:x+.15,z:z+backZ,w:2,d:.23});
+ for(const h of heights)q(.15,h,backZ,3.94,.055,.40,wood);
+ function product(a,c,h,k){
+  const color=palette[k%palette.length];
+  if(kind==='bakery'){tube(a,c,h,h+.10,.095,.11,rgb('c89958'));tube(a,c,h+.10,h+.18,.11,.055,rgb('d8a667'));}
+  else if(kind==='health'){q(a,h+.095,c,.14,.19,.105,white);q(a,h+.095,c+.055,.142,.065,.008,color);q(a,h+.153,c+.056,.085,.014,.008,metal);}
+  else if(kind==='flowers'){tube(a,c,h,h+.13,.07,.10,rgb('a78168'));tube(a,c,h+.13,h+.145,.095,.09,rgb('645348'));for(let j=0;j<3;j++){const dx=(j-1)*.035;q(a+dx,h+.23,c,.012,.18,.012,rgb('54834b'));tube(a+dx,c,h+.32,h+.37,.036,.049,color,7);}}
+  else if(kind==='tech'){q(a,h+.09,c,.12,.18,.05,dark);q(a,h+.09,c+.029,.099,.151,.008,color);q(a,h+.021,c+.034,.065,.009,.008,white);}
+  else for(let j=0;j<3;j++)q(a,h+.035+j*.055,c,.24,.07,.19,palette[(k+j)%5]);
+ }
+ for(let j=0;j<heights.length;j++)for(let k=0;k<9;k++)product(-1.55+k*.42,backZ+.035,heights[j]+.0275,k+j);
+ q(1.83,.42,.25,.69,.76,1.85,accent,true);q(1.83,.83,.25,.76,.06,1.92,wood);
+ for(let k=0;k<4;k++)product(1.83,-.43+k*.43,.86,k+2);
+ if(kind==='bakery'){
+  for(const zz of [-.64,1.14])q(1.83,1.19,zz,.76,.70,.055,metal);
+  quad([x+1.45,y+.86,z-.64],[x+1.45,y+.86,z+1.14],[x+1.45,y+1.49,z+1.14],[x+1.45,y+1.49,z-.64],[-1,0,0],glass,.2,glassMesh);q(1.83,1.55,.25,.76,.045,1.85,metal);
+ }else if(kind==='health'){q(1.83,1.35,.25,.025,.37,.37,white);q(1.81,1.35,.25,.018,.32,.10,accent);q(1.81,1.35,.25,.018,.10,.32,accent);}
+ else if(kind==='flowers'){for(let i=0;i<3;i++){const zz=-.35+i*.58;tube(1.83,zz,.86,1.14,.11,.17,white);for(let j=0;j<4;j++){const aa=1.83+(j-1.5)*.055;q(aa,1.28,zz,.013,.42,.013,rgb('54834b'));tube(aa,zz,1.47,1.56,.055,.065,palette[(i+j)%5]);}}}
+ else if(kind==='tech'){q(1.83,1.19,.25,.06,.58,.88,dark);q(1.79,1.19,.25,.012,.48,.76,rgb('5685b0'),false,.25);q(1.83,.91,.25,.30,.08,.37,metal);}
+ else{for(const zz of [-.55,1.05])q(1.8,1.41,zz,.07,1.12,.07,metal);q(1.8,1.94,.25,.07,.07,1.65,metal);for(let i=0;i<5;i++){const zz=-.39+i*.32,col=palette[i];q(1.8,1.68,zz,.25,.05,.05,wood);q(1.8,1.39,zz,.37,.48,.08,col);q(1.59,1.54,zz,.11,.21,.08,col);q(2.01,1.54,zz,.11,.21,.08,col);}}
+ const actions=items.map(([n,price,food])=>['Купить '+n,price,6,{food,mood:food?4:2}]);
+ function obj(name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:0,actions,description};objects.push(o);roomObjects.push(o);return o;}
+ b.staffPoint=obj('Рабочее место продавца',-1.15,-.91,[],'Касса и обслуживание посетителей.');
+ b.checkout=obj('Касса · '+brand,-1.15,.72,actions,'Ассортимент магазина и цены.');
+ b.visitorPoints=[b.checkout,obj('Витрина · '+brand,.90,.25,actions,'Выберите товар.')];
+ b.place={x,z:b.entryZ+.9,type:'shop',name:b.name,front:1,building:b,actions,description:subtitle};
+ level.shellTail=mesh.length;
+ for(const p of [b.staffPoint,...b.visitorPoints])if(solids.some(o=>hitRect(p.x,p.z,o,.22)))throw Error('Retail station overlaps fixture: '+b.name);
+ buildings.push(b);places.push(b.place);colliders.push({x,z,w:hw,d:hd,building:b});return b;
+}
+for(let i=0;i<5;i++){const site=findCentralRetailSite();if(site){const b=buildCentralRetail(site,i);centralRetailShops.push(b);centralRetailAudit.sites.push({name:b.name,x:b.x,z:b.z});}else centralRetailAudit.skipped++;}
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.
@@ -2686,7 +2792,7 @@ Object.assign(homeRooms,{tv:/Гостиная|Кухня-гостиная/,readh
 function homeFixture(h,mode){const rooms=h.b.floors[h.f].rooms.filter(r=>r.apartment===h.number&&homeRooms[mode]?.test(r.name));for(const r of rooms){const m=(r.furniture||[]).find(o=>homePatterns[mode]?.test(o.name));if(m)return {room:r,m};}return rooms.length?{room:rooms[0],m:null}:null;}
 function apartmentTarget(h,mode){const v=homeFixture(h,mode);if(v){if(v.m){const m=v.m;return {x:m.x+m.fx*(m.depth/2+.36),z:m.z+m.fz*(m.depth/2+.36)};}return{x:v.room.x,z:v.room.z};}return{x:h.b.x+h.side*2.1,z:h.b.z};}
 const jobPattern={work:/Рабочий стол/,cafe:/Кухня кафе|Столик кафе|Кухня/,shop:/Касса|Товары/,library:/Книжные|чтения/i,gym:/Тренажёр/};
-function jobTarget(n){const b=n.work.building;if(b.mcd&&n.mcdStation)return n.mcdStation;if(b.bank&&n.bankStation)return n.bankStation;if(b.aurora&&n.auroraStation)return n.auroraStation;if(b.shawarma)return b.staffPoints[0];if(b.pharmacy)return n.pharmacyStation||b.staffPoints[n.id%b.staffPoints.length];if(b.kiosk)return b.staffPoint;if(n.desk?.approaches.length)return n.desk.approaches[0];return roomTarget(b,n.workFloor,null,jobPattern[n.work.type])||roomTarget(b,n.workFloor,null,/./)||liftPoint(b,n.workFloor);}
+function jobTarget(n){const b=n.work.building;if(b.centralRetail)return b.staffPoint;if(b.mcd&&n.mcdStation)return n.mcdStation;if(b.bank&&n.bankStation)return n.bankStation;if(b.aurora&&n.auroraStation)return n.auroraStation;if(b.shawarma)return b.staffPoints[0];if(b.pharmacy)return n.pharmacyStation||b.staffPoints[n.id%b.staffPoints.length];if(b.kiosk)return b.staffPoint;if(n.desk?.approaches.length)return n.desk.approaches[0];return roomTarget(b,n.workFloor,null,jobPattern[n.work.type])||roomTarget(b,n.workFloor,null,/./)||liftPoint(b,n.workFloor);}
 const crowdAudit={reservations:0,reroutes:0,yields:0,liftWaits:0,pockets:0,recoveries:0};
 const BODY_SPACE=.50,STATION_SPACE=.86;
 function modertonCrowdGap(before,after,gap=.50){
@@ -2837,7 +2943,7 @@ function homeCandidates(h,mode,slot){
  cache.set(key,out);return out;
 }
 function homeSpot(h,mode,slot){for(const key of [...new Set([mode,'rest','eat','wash','dress','sleep'])])for(const p of homeCandidates(h,key,slot)){if(npcs.some(n=>n.floor===h.f&&dist(n,p)<.60))continue;if(indoorRoute(h.b,h.f,liftPoint(h.b,h.f),p))return p;}const p=liftPoint(h.b,h.f);return {x:p.x,z:p.z};}
-function spawnLegacyCitizen(i){const h=householdOrder[(i+5)%householdOrder.length],slot=homeUse.get(h)||0;homeUse.set(h,slot+1);const profile=jobProfiles[i%jobProfiles.length],workplaces=places.filter(p=>p.type===profile[1]);const oldWork=workplaces.filter(p=>!p.building.civic&&!p.building.bank&&!p.building.panoramic&&!p.building.mcd&&!p.building.aurora&&!p.building.shawarma&&!p.building.suburbShop),civicJob=profile[1]==='work'&&(i%18===0||i%41===0),work=civicJob?cityHall.place:oldWork[Math.floor(i/jobProfiles.length)%oldWork.length],workFloor=(i+1)%work.building.levels;const start=homeSpot(h,['eat','wash','rest','dress','tidy'][i%5],slot);npcs.push({id:i,name:residentName(i),job:civicJob?'сотрудник міської ради':profile[0],workAction:civicJob?'Работает с документами':profile[2],shiftStart:((Math.floor(i/10)%2)?840:440)+(i%5)*7,shiftEnd:((Math.floor(i/10)%2)?1280:840)+(i%5)*5,personality:pick(personalities),home:h.b.place,household:h,homeSlot:slot,work,workFloor,x:start.x,z:start.z,floor:h.f,angle:0,speed:1.45+rnd()*.45,food:58+rnd()*34,energy:70+rnd()*28,social:55+rnd()*40,hygiene:68+rnd()*29,offset:(i%17)*2,color:rgb(pick(clothes)),skin:rgb(pick(['d7aa88','b98765','eed0ac','9a725a'])),goal:null,task:null,path:[],state:'Дома',phase:rnd()*6.28,think:(i%50)*.18,chat:0,wait:0,stuck:0,activity:0,wallet:200+i*12,daysWorked:0,lastPaid:0});}
+function spawnLegacyCitizen(i){const h=householdOrder[(i+5)%householdOrder.length],slot=homeUse.get(h)||0;homeUse.set(h,slot+1);const profile=jobProfiles[i%jobProfiles.length],workplaces=places.filter(p=>p.type===profile[1]);const oldWork=workplaces.filter(p=>!p.building.civic&&!p.building.bank&&!p.building.panoramic&&!p.building.mcd&&!p.building.aurora&&!p.building.shawarma&&!p.building.suburbShop&&!p.building.centralRetail),civicJob=profile[1]==='work'&&(i%18===0||i%41===0),work=civicJob?cityHall.place:oldWork[Math.floor(i/jobProfiles.length)%oldWork.length],workFloor=(i+1)%work.building.levels;const start=homeSpot(h,['eat','wash','rest','dress','tidy'][i%5],slot);npcs.push({id:i,name:residentName(i),job:civicJob?'сотрудник міської ради':profile[0],workAction:civicJob?'Работает с документами':profile[2],shiftStart:((Math.floor(i/10)%2)?840:440)+(i%5)*7,shiftEnd:((Math.floor(i/10)%2)?1280:840)+(i%5)*5,personality:pick(personalities),home:h.b.place,household:h,homeSlot:slot,work,workFloor,x:start.x,z:start.z,floor:h.f,angle:0,speed:1.45+rnd()*.45,food:58+rnd()*34,energy:70+rnd()*28,social:55+rnd()*40,hygiene:68+rnd()*29,offset:(i%17)*2,color:rgb(pick(clothes)),skin:rgb(pick(['d7aa88','b98765','eed0ac','9a725a'])),goal:null,task:null,path:[],state:'Дома',phase:rnd()*6.28,think:(i%50)*.18,chat:0,wait:0,stuck:0,activity:0,wallet:200+i*12,daysWorked:0,lastPaid:0});}
 for(let i=0;i<200;i++)spawnLegacyCitizen(i);
 {const mayorHome=householdOrder[9%householdOrder.length],mayorSlot=homeUse.get(mayorHome)||0;homeUse.set(mayorHome,mayorSlot+1);const mayorStart=homeSpot(mayorHome,'dress',mayorSlot);npcs.push({id:200,name:'Олег Гнатюк',job:'мер міста',workAction:'Проводит приём жителей и совещания',shiftStart:520,shiftEnd:1080,personality:personalities[0],home:mayorHome.b.place,household:mayorHome,homeSlot:mayorSlot,work:cityHall.place,workFloor:1,x:mayorStart.x,z:mayorStart.z,floor:mayorHome.f,angle:0,speed:1.58,food:78,energy:87,social:82,hygiene:84,offset:0,color:rgb('4e638e'),skin:rgb('d7aa88'),goal:null,task:null,path:[],state:'Дома',phase:1.2,think:.06,chat:0,wait:0,stuck:0,activity:0,wallet:1600,daysWorked:0,lastPaid:0,mayor:true});}
 // New residents share existing apartments, with balanced households and independent routines.
@@ -3005,6 +3111,9 @@ for(const b of suburbShops){
  const available=npcs.filter(n=>n.flexible&&!n.priest&&n.household.b.privateHouse&&!suburbShopWorkers.has(n)).sort((a,c)=>dist(a.household.b,b)-dist(c.household.b,b)||a.id-c.id);
  for(const n of available.slice(0,2)){suburbShopWorkers.add(n);n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job='Продавец продуктов';n.workAction='Обслуживает покупателей';}
 }
+// Existing residents staff the central shops, with ordinary schedules.
+const retailWorkers=new Set();
+for(const b of centralRetailShops){const pool=npcs.filter(n=>n.flexible&&!n.priest&&!n.mayor&&!retailWorkers.has(n)).sort((a,c)=>dist(a.household.b,b)-dist(c.household.b,b)||a.id-c.id);for(const n of pool.slice(0,2)){retailWorkers.add(n);n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job=b.retailKind==='bakery'?'Продавец пекарни':'Продавец';n.workAction='Обслуживает покупателей · '+b.name;}}
 for(const n of npcs)n.originalOfficeShift=n.shiftStart;for(const b of businessBuildings){const h=b.business;h.staff=npcs.filter(n=>n.work.building===b).sort((a,c)=>Number(a.mayor||false)-Number(c.mayor||false)||(b.name==='Офис Northline'?a.originalOfficeShift-c.originalOfficeShift:0)||a.workFloor-c.workFloor||a.id-c.id);h.keeper=h.staff[0]||null;const long=h.close-h.open>650;for(let i=0;i<h.staff.length;i++){const n=h.staff[i],late=long&&i%2===1;n.shiftStart=late?h.open+Math.floor((h.close-h.open)*.40):h.open+(i?Math.min(30,i*4):0);n.shiftEnd=long&&!late&&h.staff.length>1?h.open+Math.floor((h.close-h.open)*.65):h.close;if(b.name==='Офис Northline'){const cohort=clamp(Math.round((n.originalOfficeShift-450)/290),0,2);const slice=Math.floor((h.close-h.open)/3);n.shiftStart=h.open+cohort*slice;n.shiftEnd=cohort===2?h.close:n.shiftStart+slice;}n.offset=0;n.keyholder=i===0||i===h.staff.length-1;}}
 for(const [i,n] of mcdStaff.entries()){const h=mcdonalds.business,late=i>=6,mid=h.open+Math.floor((h.close-h.open)/2);n.shiftStart=late?mid:h.open+(i%6)*2;n.shiftEnd=late?h.close:mid;n.keyholder=i===0||i===mcdStaff.length-1;}mcdonalds.business.keeper=mcdStaff[0];
 const phHours=podorozhnyk.business,phMid=Math.floor((phHours.open+phHours.close)/2);
@@ -3699,6 +3808,13 @@ function churchTask(n,shift,initial=false){
  if(!points.length)return null;
  points.sort((a,c)=>dist(n,a)-dist(n,c));return {id:'church:'+mode,b,f:0,point:points[0],alternatives:points.slice(1,12),place:b.place,mode,churchEvent:event,state:mode==='churchConcert'?'Идёт на органный концерт':mode==='churchPrayer'?'Идёт на молитву':'Идёт в церковь',duration:mode==='churchConcert'?Infinity:35+n.id%30};
 }
+function centralRetailVisit(n){
+ if((n.nextCentralRetail||0)>lifeNow()||n.id%5!==day%5||n.wallet<24||n.energy<30||n.food<30||n.shoppingIntent||n.mcdPending)return null;
+ n.nextCentralRetail=lifeNow()+90+n.id%80;
+ const options=centralRetailShops.filter(b=>b!==n.work.building&&publicHours(b)&&minutes<b.business.close-25).sort((a,b)=>dist(n,a)-dist(n,b));
+ for(const b of options){const task={id:'visit:centralRetail:'+b.id,mode:'centralRetail',b,f:0,point:b.checkout,alternatives:b.visitorPoints.slice(1),place:b.place,state:'Посещает '+b.name,duration:5+n.id%3};if(stationFree(n,task,task.point)&&gateAvailable(n,task))return task;}
+ return null;
+}
 function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow(),pantry=groceryCount(n),home=buildingAt(n)===n.household.b&&n.floor===n.household.f,atWork=buildingAt(n)===n.work.building;
  const work=()=>({id:'work',b:n.work.building,f:n.workFloor,point:jobTarget(n),place:n.work,mode:'work',state:'Идёт на работу',duration:Infinity});
  if(buildingAt(n)?.business?.phase==='closing')return homeTask(n,'rest');if(n.priest){const church=churchTask(n,shift);if(church&&(n.energy>=12&&n.food>=14&&n.hygiene>=12||buildingAt(n)===churchVenue&&churchPeriod(minutes)==='concert'))return church;}if(n===n.work.building.business?.keeper&&minutes>=n.work.building.business.open-100&&minutes<n.work.building.business.open&&n.energy>=18)return work();if(night||n.energy<18)return homeTask(n,'sleep');
@@ -3713,7 +3829,7 @@ function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow
    const resumed=resumeLeisure(n,t);if(resumed)return resumed;
    const visit=sharedBench(n);if(visit)return visit;
   }
- }if(!shift){const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}if(n.food<80&&n.wallet>=85&&now>=(brainOf(n).nextShawarma||0)&&n.id%3===day%3){const s=shawarmaVisit(n);if(s&&gateAvailable(n,s))return s;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
+ }if(!shift){const retail=centralRetailVisit(n);if(retail)return retail;const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}if(n.food<80&&n.wallet>=85&&now>=(brainOf(n).nextShawarma||0)&&n.id%3===day%3){const s=shawarmaVisit(n);if(s&&gateAvailable(n,s))return s;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
  const due=mode=>!(L.failed[mode]>speechClock),outside=!buildingAt(n)&&!onRoad(n.x,n.z),group=n.id%5;
  const modes=(n.waste>0&&outside)?['trash','bench','buswait']:group===0?['buswait','bench']:group===1||group===2?['bench','buswait']:group===3&&n.waste>0?['trash','bench']:['bench','buswait'];
  for(const mode of modes){if(!due(mode))continue;const a=leisureTask(n,mode,t);if(a&&dist(n,a.point)<(outside?35:48)&&gateAvailable(n,a)){return a;}}
@@ -4068,11 +4184,16 @@ function churchActivity(n,dt){
  if(n.priest){const playing=mode==='churchOrgan'&&minutes>=720&&minutes<950&&publicHours(b);n.state=playing?'Играет на трубном органе':mode==='churchOrgan'?'Готовится к органному концерту':period==='prayer'||period==='service'?'Проводит богослужение':'Служит в церкви';if((period==='concert')!==(mode==='churchOrgan')){t.duration=n.activity;n.think=0;}if(minutes>=n.shiftStart&&n.activity>10&&n.lastPaid!==day){n.wallet+=320;n.lastPaid=day;n.daysWorked++;citizenAudit.shifts++;}n.food=clamp(n.food-dt*.018,0,100);n.energy=clamp(n.energy-dt*.018,0,100);}
  else {n.state=mode==='churchConcert'?(minutes>=720&&churchPriest?.task?.mode==='churchOrgan'&&churchPriest.arrived&&!churchPriest.path.length?'Слушает органную музыку':'Ожидает органный концерт'):mode==='churchPrayer'?'Молится':'Отдыхает в тишине';n.life.mood=clamp(n.life.mood+dt*.14,0,100);n.energy=clamp(n.energy+dt*.05,0,100);if(mode==='churchConcert'&&period!=='concert'||mode!=='churchConcert'&&t.churchEvent!==day+':'+churchEventKey(minutes)){t.duration=n.activity;n.think=0;}}
 }
+function centralRetailActivity(n){
+ const task=n.task,b=task.b;if(!publicHours(b)){task.duration=n.activity;return;}
+ n.state='Выбирает товары · '+b.name;
+ if(n.activity>=2&&!task.retailPaid){task.retailPaid=true;const goods=b.retailItems.filter(g=>g[1]<=n.wallet);if(goods.length){const g=goods[(n.id+day)%goods.length];n.wallet-=g[1];b.revenue+=g[1];n.food=clamp(n.food+g[2],0,100);n.lastPurchase=g[0];recordLife(n,'Купил '+g[0]+' · '+b.name);n.state='Оплатил '+g[0];}}
+}
 function finishTask(n,dt){if(!n.task||dist(n,n.task.point)>.24||n.floor!==n.task.f){if(n.task){n.task=null;n.think=Math.min(n.think,.4);fixAudit.taskRepairs++;}n.arrived=false;n.seated=null;n.lying=null;return;}if(n.task.mode==='sleep'&&n.arrived&&!n.lying&&n.activity>12){n.task.duration=n.activity;return;}if(['coffee','mcdMeal'].includes(n.task.mode)&&n.task.point.diningSeat){n.seated=n.task.point.diningSeat;n.angle=n.seated.yaw;}if(n.task.mode==='work'&&n.task.point.seat){n.seated=n.task.point.seat;n.angle=n.seated.yaw;updateCrowdCell(n);}if(n.task.id?.startsWith('home:')&&!n.seated&&!n.lying){const p=n.task.point,m=p.fixture,tx=m?.x??p.faceX,tz=m?.z??p.faceZ;if(Number.isFinite(tx)&&Number.isFinite(tz)&&Math.hypot(tx-n.x,tz-n.z)>.08)n.angle=Math.atan2(tx-n.x,tz-n.z);}
  if(n.task.b?.church){churchActivity(n,dt);return;}
  n.activity+=dt;if(n.task.mode==='work'&&(n.task.b?.pharmacy||n.task.b?.shawarma))n.angle=0;if(!n.arrived){n.arrived=true;recordDialogueActivity(n);citizenAudit.completed++;speechAudit.activityKinds[n.task.mode]=(speechAudit.activityKinds[n.task.mode]||0)+1;if(n.task.id.startsWith('home:')){activityAudit.homeVisits++;const m=n.task.point.fixture;if(m){n.angle=Math.atan2(m.x-n.x,m.z-n.z);if(n.task.mode==='sleep'&&m.name==='Кровать'&&dist(m,n)<2.1){const side=n.homeSlot%2?.33:-.33;n.lying={x:m.x+m.fz*side,z:m.z-m.fx*side,yaw:m.yaw,fx:m.fx,fz:m.fz};activityAudit.bedPoses++;}else if(['rest','tv','readhome','phone','quiet','journal','checklist'].includes(n.task.mode)&&m.name==='Диван'&&dist(m,n)<1.5){const side=n.homeSlot%2?.39:-.39;n.seated={x:m.x+m.fz*side,z:m.z-m.fx*side,yaw:m.yaw,relax:true};n.angle=m.yaw;activityAudit.sofaPoses++;}else if(['rest','tv','readhome','phone','quiet','journal','checklist'].includes(n.task.mode)&&['Стул','Кресло'].includes(m.name)&&dist(m,n)<1.25&&!npcs.some(a=>a!==n&&a.floor===n.floor&&a.seated&&dist(a.seated,m)<.4)){n.seated={x:m.x,z:m.z,yaw:m.yaw,relax:true};n.angle=m.yaw;activityAudit.sofaPoses++;}}}if(['bench','buswait'].includes(n.task.mode)&&n.task.point.seat){n.seated=n.task.point.seat;n.angle=n.seated.yaw;streetAnimationAudit.seated++;}if(n.task.mode==='trash'){const b=n.task.point.bin;n.angle=Math.atan2(b.x-n.x,b.z-n.z);}if(n.task.mode==='spit')n.angle=n.task.point.yaw; }if(n.task.mode==='selectgoods'&&n.activity>=3&&!n.task.selected){n.task.selected=true;n.life.shoppingList=makeShoppingList(n,n.task.b);if(n.life.shoppingList.length){n.life.shopPhase='checkout';lifeAudit.baskets++;speak(n,'Выбрал продукты, теперь к кассе.',3.5);}else{n.life.shopPhase=null;n.life.shopId=null;n.shoppingIntent=null;n.life.nextShop=lifeNow()+40;groceryAudit.postponed++;}n.task.duration=Math.min(n.task.duration,n.activity+.6);}
  if(['eat','breakfast','tea','picnic','coffee'].includes(n.task.mode)&&!n.task.mealChecked&&n.activity>=1){n.task.mealChecked=true;let g;if(n.task.mode==='coffee'&&n.task.b?.type==='cafe'){if(n.wallet>=35){n.wallet-=35;n.task.mealPaid=true;n.waste=Math.min(4,(n.waste||0)+1);recordLife(n,'Выпил кофе в кафе');}}else if(n.task.id.startsWith('home:')||n.task.mode==='picnic'){const items=groceryCatalog.filter(g=>(n.groceries?.[g.id]||0)>0);g=n.task.mode==='tea'?(items.find(g=>g.id==='tea')||items.find(g=>g.id==='water')):(items.slice().sort((a,b)=>Math.abs(a.food-Math.max(12,90-n.food))-Math.abs(b.food-Math.max(12,90-n.food)))[0]);if(g){n.groceries[g.id]--;n.food=clamp(n.food+g.food,0,100);n.life.lastMeal=lifeNow();n.task.mealPaid=true;n.waste=Math.min(4,(n.waste||0)+1);lifeAudit.meals++;recordLife(n,'Использовал продукт: '+g.name);}else if(n.task.mode!=='mealprep'){n.life.nextShop=Math.min(n.life.nextShop,lifeNow());}}}
- if(n.task.serviceKind&&n.task.mode!=='auroraVisit'){serviceActivity(n);return;}if(n.task.meeting){smartMeetingActivity(n);return;}if(n.task.mode==='auroraBrowse'){smartBrowseActivity(n);return;}if(n.task.mode==='auroraVisit'){smartAuroraActivity(n);return;}if(n.task.mode==='mcdOrder'||n.task.mode==='mcdMeal'||n.task.mode==='bankVisit'){const task=n.task;if(!publicHours(task.b)){task.duration=n.activity;return;}if(task.mode==='mcdOrder'){n.angle=0;n.state='Заказывает еду у кассы';if(n.activity>=2&&!task.served){task.served=true;const choices=citizenMenu.map((d,i)=>({d,i})).filter(v=>v.d.price<=n.wallet);const entry=choices[(n.id+(n.homeCycle||0))%choices.length];if(entry){n.wallet-=entry.d.price;n.mcdPending={dish:entry.i,until:lifeNow()+120};n.nextMcd=lifeNow()+230+n.id%95;venueAudit.orders++;speak(n,'Заказал '+entry.d.name+', теперь к столику.',4);recordLife(n,'Заказ в McDonald’s: '+entry.d.name);}else n.nextMcd=lifeNow()+70;}return;}
+ if(n.task.mode==='centralRetail'){centralRetailActivity(n);return;}if(n.task.serviceKind&&n.task.mode!=='auroraVisit'){serviceActivity(n);return;}if(n.task.meeting){smartMeetingActivity(n);return;}if(n.task.mode==='auroraBrowse'){smartBrowseActivity(n);return;}if(n.task.mode==='auroraVisit'){smartAuroraActivity(n);return;}if(n.task.mode==='mcdOrder'||n.task.mode==='mcdMeal'||n.task.mode==='bankVisit'){const task=n.task;if(!publicHours(task.b)){task.duration=n.activity;return;}if(task.mode==='mcdOrder'){n.angle=0;n.state='Заказывает еду у кассы';if(n.activity>=2&&!task.served){task.served=true;const choices=citizenMenu.map((d,i)=>({d,i})).filter(v=>v.d.price<=n.wallet);const entry=choices[(n.id+(n.homeCycle||0))%choices.length];if(entry){n.wallet-=entry.d.price;n.mcdPending={dish:entry.i,until:lifeNow()+120};n.nextMcd=lifeNow()+230+n.id%95;venueAudit.orders++;speak(n,'Заказал '+entry.d.name+', теперь к столику.',4);recordLife(n,'Заказ в McDonald’s: '+entry.d.name);}else n.nextMcd=lifeNow()+70;}return;}
  if(task.mode==='mcdMeal'){n.state='Ест в McDonald’s';if(n.activity>=2&&!task.served){task.served=true;if(n.mcdPending){const dish=citizenMenu[n.mcdPending.dish]||citizenMenu[0];n.food=clamp(n.food+dish.food,0,100);n.life.lastMeal=lifeNow();n.waste=Math.min(4,(n.waste||0)+1);n.mcdPending=null;venueAudit.meals++;recordLife(n,'Поел в McDonald’s');}}n.energy=clamp(n.energy+dt*.15,0,100);n.social=clamp(n.social+dt*.20,0,100);return;}
  n.angle=task.point.service>=4?(task.point.service===4?-Math.PI/2:Math.PI/2):0;n.state=task.point.service>=4?'Пользуется банкоматом':'Обслуживается в банке';if(n.activity>=3&&!task.served){task.served=true;n.npcBank=n.npcBank||0;let amount=0;if(n.npcBank>=50&&(n.wallet<150||n.food<38&&n.wallet<240)){amount=Math.min(n.npcBank,100);n.npcBank-=amount;n.wallet+=amount;venueAudit.withdrawals++;recordLife(n,'Снял ₴'+amount+' в ПриватБанке');speak(n,'Снял деньги со счёта.',3);}else if(n.wallet>=240){amount=Math.min(150,Math.floor(n.wallet-150));n.wallet-=amount;n.npcBank+=amount;venueAudit.deposits++;recordLife(n,'Пополнение счёта: ₴'+amount);speak(n,'Пополнил банковский счёт.',3);}else{venueAudit.consultations++;recordLife(n,'Посетил ПриватБанк');}n.nextBank=lifeNow()+420+n.id%240;venueAudit.bankVisits++;}return;}
  if(n.task.mode==='unpack'&&n.activity>=3&&!n.task.auroraUnpacked){n.task.auroraUnpacked=true;const B=brainOf(n);const snack=auroraGoods.find(g=>g.food&&(B.items[g.name]||0)>0&&n.food<85);if(snack){B.items[snack.name]--;n.food=clamp(n.food+snack.food,0,100);recordLife(n,'Использовал покупку из Авроры: '+snack.name);}}if(n.task.shelter){n.state='Пережидает дождь под навесом';n.energy=clamp(n.energy+dt*.22,0,100);if(weather.rain<.12)n.task.duration=n.activity;return;}if(n.task.mode==='trash'&&n.activity>=1.65&&!n.task.binDone){n.task.binDone=true;n.waste=Math.max(0,(n.waste||0)-1);streetAnimationAudit.trash++;}if(n.task.mode==='spit'&&n.activity>=1.05&&!n.task.spitDone){n.task.spitDone=true;const p=n.task.point.mark;if(p)addStreetMark(p.x,p.z);streetAnimationAudit.spit++;}const extra=extraActivities[n.task.mode];if(extra){n.state=n.idleGesture?.kind==='phone'?'Смотрит в телефон':n.task.mode==='trash'&&n.task.binDone?'Выбрасывает мусор в урну':n.task.mode==='spit'&&n.task.spitDone?'Отошёл после плевка':extra[0];for(const [i,k] of ['food','energy','social','hygiene'].entries())n[k]=clamp(n[k]+dt*(k==='food'&&extra[i+3]>0&&!n.task.mealPaid?0:extra[i+3]),0,100);return;}switch(n.task.mode){case 'sleep':n.state=n.lying?'Спит в кровати':'Отдыхает в спальне';n.energy=clamp(n.energy+dt*.85,0,100);break;case 'wash':n.state='Умывается дома';n.hygiene=clamp(n.hygiene+dt*1.1,0,100);break;case 'eat':if(n.task.id==='lunch'&&!n.task.mealChecked&&n.activity>=1){n.task.mealChecked=true;if(n.wallet>=65){n.wallet-=65;n.task.mealPaid=true;n.food=clamp(n.food+38,0,100);lifeAudit.meals++;}}n.state=n.task.mealPaid?'Готовит и ест дома':'Проверяет запасы еды';if(n.task.mealPaid)n.food=clamp(n.food+dt*.22,0,100);break;case 'work':n.state=n.seated?(n.work.building.civic?n.workAction:'Работает за компьютером'):(minutes+n.offset)%1440<n.shiftStart?'Готовится к рабочей смене':n.workAction;n.food=clamp(n.food-dt*.035,0,100);n.energy=clamp(n.energy-dt*.025,0,100);n.social=clamp(n.social+dt*.025,0,100);if((minutes+n.offset)%1440>=n.shiftStart&&n.activity>18&&n.lastPaid!==day){n.wallet+=280+n.id%5*30;n.lastPaid=day;n.daysWorked++;citizenAudit.shifts++;}break;case 'tidy':n.state='Занимается домашними делами';n.hygiene=clamp(n.hygiene+dt*.07,0,100);break;case 'dress':n.state='Собирается и переодевается';break;case 'shop':n.state=n.task.purchased?'Забирает покупки':'Выбирает продукты';if(n.activity>=3&&!n.task.purchaseAttempted){n.task.purchaseAttempted=true;n.task.purchased=npcBuy(n,n.task.b);if(n.task.purchased){groceryAudit.fulfilled++;n.shoppingIntent=null;}else{groceryAudit.postponed++;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.shoppingList=[];n.life.nextShop=lifeNow()+45;speak(n,'Покупку пока отложу.',3);}}break;case 'park':n.state='Отдыхает в парке';n.social=clamp(n.social+dt*.55,0,100);n.energy=clamp(n.energy+dt*.12,0,100);break;default:n.state=n.seated?'Отдыхает на диване':'Отдыхает дома';n.energy=clamp(n.energy+dt*.35,0,100);n.social=clamp(n.social+dt*.07,0,100);}}

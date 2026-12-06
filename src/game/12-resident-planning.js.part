@@ -88,6 +88,13 @@ function churchTask(n,shift,initial=false){
  if(!points.length)return null;
  points.sort((a,c)=>dist(n,a)-dist(n,c));return {id:'church:'+mode,b,f:0,point:points[0],alternatives:points.slice(1,12),place:b.place,mode,churchEvent:event,state:mode==='churchConcert'?'Идёт на органный концерт':mode==='churchPrayer'?'Идёт на молитву':'Идёт в церковь',duration:mode==='churchConcert'?Infinity:35+n.id%30};
 }
+function centralRetailVisit(n){
+ if((n.nextCentralRetail||0)>lifeNow()||n.id%5!==day%5||n.wallet<24||n.energy<30||n.food<30||n.shoppingIntent||n.mcdPending)return null;
+ n.nextCentralRetail=lifeNow()+90+n.id%80;
+ const options=centralRetailShops.filter(b=>b!==n.work.building&&publicHours(b)&&minutes<b.business.close-25).sort((a,b)=>dist(n,a)-dist(n,b));
+ for(const b of options){const task={id:'visit:centralRetail:'+b.id,mode:'centralRetail',b,f:0,point:b.checkout,alternatives:b.visitorPoints.slice(1),place:b.place,state:'Посещает '+b.name,duration:5+n.id%3};if(stationFree(n,task,task.point)&&gateAvailable(n,task))return task;}
+ return null;
+}
 function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow(),pantry=groceryCount(n),home=buildingAt(n)===n.household.b&&n.floor===n.household.f,atWork=buildingAt(n)===n.work.building;
  const work=()=>({id:'work',b:n.work.building,f:n.workFloor,point:jobTarget(n),place:n.work,mode:'work',state:'Идёт на работу',duration:Infinity});
  if(buildingAt(n)?.business?.phase==='closing')return homeTask(n,'rest');if(n.priest){const church=churchTask(n,shift);if(church&&(n.energy>=12&&n.food>=14&&n.hygiene>=12||buildingAt(n)===churchVenue&&churchPeriod(minutes)==='concert'))return church;}if(n===n.work.building.business?.keeper&&minutes>=n.work.building.business.open-100&&minutes<n.work.building.business.open&&n.energy>=18)return work();if(night||n.energy<18)return homeTask(n,'sleep');
@@ -102,7 +109,7 @@ function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow
    const resumed=resumeLeisure(n,t);if(resumed)return resumed;
    const visit=sharedBench(n);if(visit)return visit;
   }
- }if(!shift){const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}if(n.food<80&&n.wallet>=85&&now>=(brainOf(n).nextShawarma||0)&&n.id%3===day%3){const s=shawarmaVisit(n);if(s&&gateAvailable(n,s))return s;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
+ }if(!shift){const retail=centralRetailVisit(n);if(retail)return retail;const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}if(n.food<80&&n.wallet>=85&&now>=(brainOf(n).nextShawarma||0)&&n.id%3===day%3){const s=shawarmaVisit(n);if(s&&gateAvailable(n,s))return s;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
  const due=mode=>!(L.failed[mode]>speechClock),outside=!buildingAt(n)&&!onRoad(n.x,n.z),group=n.id%5;
  const modes=(n.waste>0&&outside)?['trash','bench','buswait']:group===0?['buswait','bench']:group===1||group===2?['bench','buswait']:group===3&&n.waste>0?['trash','bench']:['bench','buswait'];
  for(const mode of modes){if(!due(mode))continue;const a=leisureTask(n,mode,t);if(a&&dist(n,a.point)<(outside?35:48)&&gateAvailable(n,a)){return a;}}
