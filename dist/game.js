@@ -1810,10 +1810,18 @@ function residentSavePosition(n){
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
 }
+const residentPlacementVersion=1;
+let residentSpawnPositions=null;
 function restoreResidentPositions(data){
+ const initialLoad=residentSpawnPositions===null;
+ residentSpawnPositions??=new Map(npcs.map(n=>[n.id,residentSavePosition(n)]));
+ if(!data)return 0;
+ const legacy=!(data.residentPlacementVersion>=residentPlacementVersion);
+ // Older saves can retain a stranded crowd. Keep their progression and use the normal resident spawns.
+ if(initialLoad&&legacy)return 0;
  let restored=0;
  for(const n of npcs){
-  const p=data?.citizens?.[n.id]?.position;
+  const p=legacy?residentSpawnPositions.get(n.id):data.citizens?.[n.id]?.position;
   if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||!Number.isInteger(p.floor)||p.floor<0||!cityBounds(p.x,p.z))continue;
   const b=buildingAt(p);if(p.floor>=(b?.levels||1))continue;
   const allowed=(x,z)=>{const unit=b?.playerHousing?.[p.floor];if(unit&&housingInside(unit,x,z)&&!cityLife?.housingAccess(unit,n))return false;return buildingAt({x,z})===b&&!blocked(x,z,{x,z,floor:p.floor},true);};
@@ -1821,11 +1829,12 @@ function restoreResidentPositions(data){
   if(!point)for(const r of [.18,.36,.55,.8,1.1]){for(let i=0;i<12;i++){const x=p.x+Math.cos(i*Math.PI/6)*r,z=p.z+Math.sin(i*Math.PI/6)*r;if(allowed(x,z)){point={x,z};break;}}if(point)break;}
   if(!point)continue;
   releaseGates(n);Object.assign(n,{x:point.x,z:point.z,floor:p.floor,angle:Number.isFinite(p.angle)?p.angle:n.angle,path:[],task:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,activity:0,think:1.2+n.id%23*.12,stuck:0,gridlock:0,state:'Продолжает свой день'});
-  if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,z:n.z,rz:n.z,heading:n.angle,ground:actorGround(n),walk:0,sit:0,sitTime:0,seat:null,lying:null});}restored++;
+  clearCrossingWait(n);n.crossingExit=null;n.crossingStall=0;n.crowdWatch=n.crowdPass=null;n.walkVelocity=0;
+  if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,motionX:n.x,z:n.z,rz:n.z,motionZ:n.z,heading:n.angle,ground:actorGround(n),walk:0,sit:0,sitTime:0,seat:null,lying:null});}restored++;
  }
  rebuildCrowd();return restored;
 }
-function snapshot(){return {version:98,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1]))};}
+function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1]))};}
 function save(){if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';lastSavedTime=performance.now();return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
 function updateSaveStatus(){const el=$('saveStatus');if(el)el.textContent=saveStatus==='ok'?'Автосохранение работает · день '+day+', '+fmtNpcTime(Math.floor(minutes)).replace('NaN','00'):saveStatus==='blocked'?'Браузер не разрешает сохранять. Используйте «Экспорт сохранения».':'Автосохранение: проверяется';}
 function exportSave(){const data=JSON.stringify(snapshot());const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='moderton-save-day'+day+'-'+String(Math.floor(minutes/60)).padStart(2,'0')+String(Math.floor(minutes%60)).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),15000);notify('Файл сохранения подготовлен');}
@@ -3241,8 +3250,10 @@ function trafficScheduledSignal(n){const t=(trafficClock+n.offset)%54;if(t<11)re
 function trafficSignal(n){
  const sig=trafficScheduledSignal(n);
  if(n.out.length<3)return sig;
- if(sig.axis==='ped'&&(n.pedClearing||n.owner&&!canHoldTurnForPedestrians(n))){
-  return {axis:null,color:'red',left:sig.left,hold:n.pedClearing?'pedestrian':'vehicle'};
+ if(sig.axis==='ped'&&(n.pedClearing||n.owner)){
+  const crossings=trafficCrossingsByNode.get(n);
+  if(crossings?.some(c=>!trafficCrossingHold(n,c)))return sig;
+  return {axis:null,color:'red',left:sig.left,hold:n.owner?'vehicle':'pedestrian'};
  }
  if((sig.axis==='x'||sig.axis==='z')&&(n.pedOccupied||n.owner&&trafficAxis(n.owner.edge)!==sig.axis)){
   return {axis:null,color:'red',left:sig.left,hold:n.pedOccupied?'pedestrian':'vehicle'};
@@ -3260,20 +3271,38 @@ function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.s
 function trafficNext(c){let e=c.plan[0];if(!e||e.a!==c.edge.b||!trafficTurns.has(c.edge.id+':'+e.id)){trafficChoose(c);e=c.plan[0];}return e&&e.a===c.edge.b&&trafficTurns.has(c.edge.id+':'+e.id)?e:c.edge.b.out.filter(n=>trafficTurns.has(c.edge.id+':'+n.id)).sort((a,b)=>trafficLaneCount(a)-trafficLaneCount(b)||a.id-b.id)[0];}
 const cars=[];for(let i=0;i<50;i++){const e=trafficEdges[(i*17)%trafficEdges.length];cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
 function trafficOccupied(e,except){return cars.some(c=>c!==except&&((c.edge===e&&c.mode==='lane'&&c.s<6.4)||(c.next===e&&c.mode==='turn')||(c.edge===e&&c.mode==='parkOut'&&c.mergeS<6.4)));}
-let trafficCrossers=[];function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
+let trafficCrossers=[],trafficOccupancyTick=0;function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
 function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>p!==player&&onRoad(p.x,p.z)&&(p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
 function trafficRefreshCrossers(){
+ trafficOccupancyTick++;
  trafficCrossers=[player,...npcs,...trafficVisitors].filter(n=>!n.floor&&!n.liftRide&&onRoad(n.x,n.z)&&!buildingAt(n));
  for(const n of trafficNodes)if(n.out.length>=3){
   n.pedClearing=trafficCrossers.some(p=>p.crossingExit?.node===n&&p.crossingExit.recovering);
   n.pedOccupied=n.pedClearing||trafficPedInJunction(n);
  }
 }
-function trafficAhead(c,pose){let gap=Infinity;const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);for(const o of cars){if(o===c||o.mode==='parked')continue;if(c.mode==='lane'&&o.mode==='lane'&&c.edge===o.edge&&o.s>c.s)gap=Math.min(gap,o.s-c.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&c.edge===o.edge&&o.s<8)gap=Math.min(gap,c.edge.len-c.s+o.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&o.next===c.edge&&c.s<2)gap=Math.min(gap,0);else if(o.mode==='parkIn'||o.mode==='parkOut'||c.mode==='parkIn'||c.mode==='parkOut'){const p=trafficCarPose(o),dx=p.x-pose.x,dz=p.z-pose.z,forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;if(forward>0&&forward<10&&Math.abs(lateral)<2.0)gap=Math.min(gap,forward-5.0);}}return gap;}
+function trafficAhead(c,pose){let gap=Infinity;const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);for(const o of cars){if(o===c||o.mode==='parked')continue;if(c.mode==='lane'&&o.mode==='lane'&&c.edge===o.edge&&o.s>c.s)gap=Math.min(gap,o.s-c.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&c.edge===o.edge&&c.edge.b.owner===o)gap=Math.min(gap,c.edge.len-c.s-5.02);else if(c.mode==='lane'&&o.mode==='turn'&&o.next===c.edge&&c.s<2)gap=Math.min(gap,0);else if(o.mode==='parkIn'||o.mode==='parkOut'||c.mode==='parkIn'||c.mode==='parkOut'){const p=trafficCarPose(o),dx=p.x-pose.x,dz=p.z-pose.z,forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;if(forward>0&&forward<10&&Math.abs(lateral)<2.0)gap=Math.min(gap,forward-5.0);}}return gap;}
 function trafficBrake(c,limit,dt){const old=c.actualSpeed;c.actualSpeed=old>limit?Math.max(limit,old-dt*7):Math.min(limit,old+dt*2.25);c.brake=c.actualSpeed<old-.01||limit<.1;return c.actualSpeed*dt;}
-function trafficBodiesOverlap(a,b){const dx=b.x-a.x,dz=b.z-a.z;if(dx*dx+dz*dz>25)return false;const ac=Math.cos(a.yaw),as=Math.sin(a.yaw),bc=Math.cos(b.yaw),bs=Math.sin(b.yaw),dot=Math.abs(ac*bc+as*bs),cross=Math.abs(ac*bs-as*bc),w=1.01,l=2.25;return Math.abs(dx*ac-dz*as)<w+w*dot+l*cross&&Math.abs(dx*as+dz*ac)<l+l*dot+w*cross&&Math.abs(dx*bc-dz*bs)<w+w*dot+l*cross&&Math.abs(dx*bs+dz*bc)<l+l*dot+w*cross;}
+function trafficOverlapDepth(a,b,aw,al,bw,bl){
+ const dx=b.x-a.x,dz=b.z-a.z,ac=Math.cos(a.yaw),as=Math.sin(a.yaw),bc=Math.cos(b.yaw),bs=Math.sin(b.yaw);
+ const dot=Math.abs(ac*bc+as*bs),cross=Math.abs(ac*bs-as*bc);
+ return Math.min(aw+bw*dot+bl*cross-Math.abs(dx*ac-dz*as),al+bl*dot+bw*cross-Math.abs(dx*as+dz*ac),
+                 bw+aw*dot+al*cross-Math.abs(dx*bc-dz*bs),bl+al*dot+aw*cross-Math.abs(dx*bs+dz*bc));
+}
+function trafficBodyOverlapDepth(a,b){
+ const dx=b.x-a.x,dz=b.z-a.z;
+ return dx*dx+dz*dz>25?0:Math.max(0,trafficOverlapDepth(a,b,1.01,2.25,1.01,2.25));
+}
+function trafficBodiesOverlap(a,b){return trafficBodyOverlapDepth(a,b)>0;}
 function trafficPointInCar(p,q,margin=.24){const dx=p.x-q.x,dz=p.z-q.z;if(Math.abs(dx)>3||Math.abs(dz)>3)return false;const co=Math.cos(q.yaw),si=Math.sin(q.yaw);return Math.abs(dx*co-dz*si)<1.01+margin&&Math.abs(dx*si+dz*co)<2.25+margin;}
-function trafficMove(c,ds){if(!ds){c.actualSpeed=0;c.brake=true;return;}const old=c.s,sample=v=>c.curve?trafficSample(c.curve,v):trafficLanePose(c.edge,v),pose=sample(old+ds),mid=sample(old+ds*.5);if(cars.some(o=>{if(o===c)return false;const q=trafficCarPose(o);return trafficBodiesOverlap(pose,q)||trafficBodiesOverlap(mid,q);})){c.actualSpeed=0;c.brake=true;trafficAudit.bodyStops=(trafficAudit.bodyStops||0)+1;return;}const walkers=c.mode==='parkIn'||c.mode==='parkOut'?nearbyActors(pose.x,pose.z,0,4).concat(player.floor===0?[player]:[]):trafficPedestrians(pose,4);if(walkers.some(p=>!p.liftRide&&(trafficPointInCar(p,pose)||trafficPointInCar(p,mid)))){c.actualSpeed=0;c.brake=true;trafficAudit.pedBodyStops=(trafficAudit.pedBodyStops||0)+1;return;}c.s+=ds;c.roll=(c.roll+ds/.345)%(2*Math.PI);}
+function trafficMove(c,ds){if(!ds){c.actualSpeed=0;c.brake=true;return;}const old=c.s,sample=v=>c.curve?trafficSample(c.curve,v):trafficLanePose(c.edge,v),pose=sample(old+ds),mid=sample(old+ds*.5);if(cars.some(o=>{if(o===c)return false;const q=trafficCarPose(o),after=trafficBodyOverlapDepth(pose,q),half=trafficBodyOverlapDepth(mid,q);
+ if(!after&&!half)return false;
+ // Allow previously overlapping cars (including older saves) to separate without deepening contact.
+ const previous=trafficCarPose(c),before=trafficBodyOverlapDepth(previous,q);
+ if(!before||!half)return true;
+ const separating=(a,depthA,b,depthB)=>depthB<depthA-.00001||
+  depthB<=depthA+.00001&&dist(b,q)>dist(a,q)+.00001;
+ return !separating(previous,before,mid,half)||after>0&&!separating(mid,half,pose,after);})){c.actualSpeed=0;c.brake=true;trafficAudit.bodyStops=(trafficAudit.bodyStops||0)+1;return;}const walkers=c.mode==='parkIn'||c.mode==='parkOut'?nearbyActors(pose.x,pose.z,0,4).concat(player.floor===0?[player]:[]):trafficPedestrians(pose,4);if(walkers.some(p=>!p.liftRide&&(trafficPointInCar(p,pose)||trafficPointInCar(p,mid)))){c.actualSpeed=0;c.brake=true;trafficAudit.pedBodyStops=(trafficAudit.pedBodyStops||0)+1;return;}c.s+=ds;c.roll=(c.roll+ds/.345)%(2*Math.PI);}
 
 function trafficReserveParking(c){if(c.slot||trafficClock<c.nextMeal||!publicHours(mcdonalds)||minutes>mcdonalds.business.close-25)return;const slot=trafficParking.find(p=>!p.owner);if(!slot)return;slot.owner=c;c.slot=slot;trafficChoose(c);}
 function trafficParkCurve(c,leaving){const p=c.slot,z=47.4;return leaving?trafficCurve(p,{x:p.x-3.1,z:p.z},{x:p.x-5.9,z},{x:p.x-10,z}):trafficCurve({x:p.x+10,z},{x:p.x+6.2,z},{x:p.x+3.4,z:p.z},p);}
@@ -3341,13 +3370,7 @@ function steerAroundParking(n,step,target){
 }
 function canHoldTurnForPedestrians(n){
  const car=n.owner;
- if(car?.mode!=='turn'||car.retreating||car.actualSpeed>.05||!(car.turnStopped>1.6))return false;
- const p=trafficCarPose(car),cs=Math.abs(Math.cos(p.yaw)),sn=Math.abs(Math.sin(p.yaw));
- const carX=1.28*cs+2.53*sn,carZ=1.28*sn+2.53*cs;
- // All zebra stripes at this junction must be clear before the pedestrian phase can open.
- return !trafficCrossingList.some(c=>dist(c,n)<8&&
-  Math.abs(c.x-p.x)<carX+(c.axis==='x'?1.0:5.1)&&
-  Math.abs(c.z-p.z)<carZ+(c.axis==='x'?5.1:1.0));
+ return car?.mode==='turn'&&!car.retreating&&car.actualSpeed<=.05&&car.turnStopped>1.6;
 }
 function playerBlocksTurn(n,curve){
  if(!curve||!trafficCrossers.includes(player)||dist(n,player)>14)return false;
@@ -3369,6 +3392,25 @@ function canRetreatTurn(c){
  }
  return true;
 }
+function makeRoomForRetreat(owner){
+ const edge=owner.edge,queue=cars.filter(c=>c.mode==='lane'&&c.edge===edge).sort((a,b)=>b.s-a.s);
+ let target=edge.len-5.02;
+ const moves=[];
+ for(const car of queue){
+  if(car.s<=target)break;
+  if(target<.2)return;
+  moves.push({car,target});target-=5.02;
+ }
+ for(const {car,target} of moves)car.turnBackoff={owner,target};
+}
+function backOffForRetreat(c,dt){
+ const backoff=c.turnBackoff;
+ if(!backoff)return false;
+ if(c.mode!=='lane'||c.edge.b.owner!==backoff.owner){c.turnBackoff=null;return false;}
+ trafficMove(c,-Math.min(Math.max(0,c.s-backoff.target),.65*dt));
+ c.actualSpeed=0;c.brake=true;
+ return true;
+}
 function retreatTurn(c,dt){
  // Back up along the same curve only when its swept path is clear.
  const old=c.s;
@@ -3386,9 +3428,10 @@ function retreatTurn(c,dt){
  }
 }
 function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if(!c.visitor&&c.parkWait>0){c.parkWait-=dt;return;}if(!c.visitor&&c.returnReady&&trafficParkingClear(c,true)){c.mode='parkOut';c.curve=trafficParkCurve(c,true);c.s=0;c.mergeS=parkingEdge.p0.x-(c.slot.x-10);c.returnReady=false;trafficAudit.departures++;}return;}
+ if(backOffForRetreat(c,dt))return;
  if(c.mode==='turn'){
   const n=c.edge.b,pedestrianPhase=n.out.length>=3&&trafficScheduledSignal(n).axis==='ped';
-  if(c.holdingForWalkers&&(pedestrianPhase||n.pedOccupied)||pedestrianPhase&&!n.pedClearing&&canHoldTurnForPedestrians(n)){
+  if(c.holdingForWalkers&&(pedestrianPhase||n.pedOccupied)||pedestrianPhase&&canHoldTurnForPedestrians(n)&&trafficSignal(n).axis==='ped'){
    c.holdingForWalkers=true;c.actualSpeed=0;c.brake=true;return;
   }
   c.holdingForWalkers=false;
@@ -3424,16 +3467,17 @@ function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if
   if(c.turnStopped>4&&!(c.retryRetreatAt>trafficClock)){
    if(c.s<=.002){retreatTurn(c,0);return;}
    c.retryRetreatAt=trafficClock+1.5;
-   if(canRetreatTurn(c))c.retreating=true;
+   if(canRetreatTurn(c))c.retreating=true;else makeRoomForRetreat(c);
   }
  }
  if(c.curve&&c.s>=c.curve.len-.001){if(c.mode==='turn'){const n=c.edge.b;if(n.owner===c)n.owner=null;c.edge=c.next;c.next=null;c.curve=null;c.s=0;c.mode='lane';}else if(c.mode==='parkIn'){c.curve=null;c.mode='parked';c.s=0;c.actualSpeed=0;c.parkWait=1.1;trafficAudit.parking++;beginTrafficVisit(c);}else if(c.mode==='parkOut'){c.edge=parkingEdge;c.s=c.mergeS;c.mode='lane';c.curve=null;c.slot.owner=null;c.slot=null;c.plan=[];c.nextMeal=trafficClock+95+c.id%55;trafficAudit.merges++;}}}
 function trafficWalkBlocked(x,z,a){const q={x,z};for(const c of cars){const p=trafficCarPose(c);if(!trafficPointInCar(q,p,.20))continue;if(a&&trafficPointInCar(a,p,.20)&&dist(q,p)>dist(a,p)+.001)continue;return true;}return false;}
 function trafficPedestrianBlock(n,p){
  if(n.floor||n.liftRide||onRoad(n.x,n.z)||!onRoad(p.x,p.z))return null;
- const node=trafficNearNode(p);
+ const crossing=trafficCrossingFor(p);
+ const node=crossing?trafficCrossingNodes.get(crossing):trafficNearNode(p);
  if(node){
-  const signal=trafficSignal(node);
+  const signal=trafficCrossingSignal(node,crossing);
   if(signal.axis!=='ped'||signal.left<3)return {reason:signal.hold==='vehicle'?'vehicle':'red',node};
  }
  // A car stopped behind the line is clear of the zebra.
@@ -3455,6 +3499,44 @@ for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,
  if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});
 }
 trafficCrossingList.push(...civicCrossings);
+const trafficCrossingNodes=new Map(),trafficCrossingsByNode=new Map();
+for(const crossing of trafficCrossingList){
+ const node=trafficNearNode(crossing);
+ if(!node)continue;
+ trafficCrossingNodes.set(crossing,node);
+ if(!trafficCrossingsByNode.has(node))trafficCrossingsByNode.set(node,[]);
+ trafficCrossingsByNode.get(node).push(crossing);
+}
+function trafficCrossingHold(node,crossing){
+ if(node.owner&&!canHoldTurnForPedestrians(node))return 'vehicle';
+ if(node.pedClearing&&trafficCrossers.some(p=>{
+  const exit=p.crossingExit;
+  return exit?.recovering&&exit.node===node&&(exit.crossing===crossing||trafficCrossingFor(p,.35)===crossing);
+ }))return 'pedestrian';
+ const stamp=trafficOccupancyTick;
+ if(crossing.occupancyAt!==stamp){
+  const stripe={x:crossing.x,z:crossing.z,yaw:crossing.axis==='x'?0:Math.PI/2};
+  crossing.occupied=cars.some(c=>{
+   const p=trafficCarPose(c);
+   return Math.abs(p.x-stripe.x)<8&&Math.abs(p.z-stripe.z)<8&&trafficOverlapDepth(p,stripe,1.18,2.43,.98,5.04)>0;
+  });
+  crossing.occupancyAt=stamp;
+ }
+ return crossing.occupied?'vehicle':null;
+}
+function trafficCrossingSignal(node,crossing){
+ if(!crossing)return trafficSignal(node);
+ const sig=trafficScheduledSignal(node);
+ if(sig.axis!=='ped')return sig;
+ const hold=trafficCrossingHold(node,crossing);
+ return hold?{axis:null,color:'red',left:sig.left,hold}:sig;
+}
+function trafficHeadCrossing(n,h){
+ if(h.crossing!==undefined)return h.crossing;
+ const [dx,dz]=h.arm.split(',').map(Number);
+ h.crossing=trafficCrossingsByNode.get(n)?.find(c=>Math.abs(c.x-(n.x+dx*6.25))<.01&&Math.abs(c.z-(n.z+dz*6.25))<.01)??null;
+ return h.crossing;
+}
 function trafficCrossingFor(p,apron=0){
  let best=null,score=Infinity;
  for(const c of trafficCrossingList){
@@ -3651,7 +3733,7 @@ function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenFor
  if(waitAtCrossing(n,p,dt)||openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
 let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}for(const c of cars)advanceCar(c,dt);for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);}
 function trafficSnapshot(){return {clock:trafficClock,cars:cars.map(c=>({id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,returnReady:c.returnReady,parkWait:c.parkWait,plan:c.plan.map(e=>e.id),guest:c.visitor?{x:c.visitor.x,z:c.visitor.z,stage:c.visitor.stage,paid:c.visitor.paid,collected:!!c.visitor.collected,readyAt:c.visitor.readyAt||0,ate:c.visitor.ate,dish:c.visitor.dish}:null}))};}
-function restoreTraffic(data){if(!data||!Array.isArray(data.cars)||data.cars.length!==cars.length||!cars.every(c=>{const v=data.cars[c.id];return v&&v.id===c.id&&Number.isInteger(v.edge)&&!!trafficEdges[v.edge];}))return;for(const n of [...trafficVisitors])endTrafficVisit(n);for(const n of trafficNodes)n.owner=null;for(const p of trafficParking)p.owner=null;trafficClock=Number.isFinite(data.clock)?Math.max(0,data.clock):0;for(const c of cars){const v=data.cars[c.id];if(!v||v.id!==c.id||!trafficEdges[v.edge])continue;c.edge=trafficEdges[v.edge];c.plan=(Array.isArray(v.plan)?v.plan:[]).map(i=>trafficEdges[i]).filter(Boolean);c.mode='lane';c.curve=null;c.next=null;c.slot=null;c.returnReady=false;c.retreating=false;c.holdingForWalkers=false;c.turnStopped=0;c.reentryAt=0;c.retryRetreatAt=0;c.s=clamp(Number(v.s)||0,0,c.edge.len);c.actualSpeed=clamp(Number(v.actualSpeed)||0,0,c.speed);c.roll=Number(v.roll)||0;c.rng=Number(v.rng)>>>0;c.nextMeal=Math.max(0,Number(v.nextMeal)||0);c.driverWallet=clamp(Number.isFinite(v.wallet)?v.wallet:300,0,1e7);c.driverFood=clamp(Number(v.food)||0,0,100);const slot=trafficParking[v.slot];if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}if(v.mode==='turn'&&trafficEdges[v.next]&&!c.edge.b.owner){const next=trafficEdges[v.next],curve=trafficTurns.get(c.edge.id+':'+next.id);if(curve){c.mode='turn';c.next=next;c.curve=curve;c.s=clamp(Number(v.s)||0,0,curve.len);c.edge.b.owner=c;}}else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){c.edge=parkingEdge;c.mode=v.mode;if(v.mode==='parked'){c.s=0;c.actualSpeed=0;c.returnReady=!!v.returnReady;c.parkWait=Number(v.parkWait)||0;if(v.guest){const n=trafficGuest(c),g=v.guest;if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){n.x=g.x;n.z=g.z;}n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';n.paid=!!g.paid;n.collected=!!g.collected||g.stage==='meal';n.readyAt=Number.isFinite(g.readyAt)?g.readyAt:trafficClock;n.ate=!!g.ate;n.dish=Number(g.dish)||0;c.visitor=n;trafficVisitors.push(n);n.retry=0;}else c.returnReady=true;}else{c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=clamp(Number(v.s)||0,0,c.curve.len);if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);}}}rebuildCrowd();trafficRefreshCrossers();}
+function restoreTraffic(data){if(!data||!Array.isArray(data.cars)||data.cars.length!==cars.length||!cars.every(c=>{const v=data.cars[c.id];return v&&v.id===c.id&&Number.isInteger(v.edge)&&!!trafficEdges[v.edge];}))return;for(const n of [...trafficVisitors])endTrafficVisit(n);for(const n of trafficNodes)n.owner=null;for(const p of trafficParking)p.owner=null;trafficClock=Number.isFinite(data.clock)?Math.max(0,data.clock):0;for(const c of cars){const v=data.cars[c.id];if(!v||v.id!==c.id||!trafficEdges[v.edge])continue;c.edge=trafficEdges[v.edge];c.plan=(Array.isArray(v.plan)?v.plan:[]).map(i=>trafficEdges[i]).filter(Boolean);c.mode='lane';c.curve=null;c.next=null;c.slot=null;c.returnReady=false;c.retreating=false;c.turnBackoff=null;c.holdingForWalkers=false;c.turnStopped=0;c.reentryAt=0;c.retryRetreatAt=0;c.s=clamp(Number(v.s)||0,0,c.edge.len);c.actualSpeed=clamp(Number(v.actualSpeed)||0,0,c.speed);c.roll=Number(v.roll)||0;c.rng=Number(v.rng)>>>0;c.nextMeal=Math.max(0,Number(v.nextMeal)||0);c.driverWallet=clamp(Number.isFinite(v.wallet)?v.wallet:300,0,1e7);c.driverFood=clamp(Number(v.food)||0,0,100);const slot=trafficParking[v.slot];if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}if(v.mode==='turn'&&trafficEdges[v.next]&&!c.edge.b.owner){const next=trafficEdges[v.next],curve=trafficTurns.get(c.edge.id+':'+next.id);if(curve){c.mode='turn';c.next=next;c.curve=curve;c.s=clamp(Number(v.s)||0,0,curve.len);c.edge.b.owner=c;}}else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){c.edge=parkingEdge;c.mode=v.mode;if(v.mode==='parked'){c.s=0;c.actualSpeed=0;c.returnReady=!!v.returnReady;c.parkWait=Number(v.parkWait)||0;if(v.guest){const n=trafficGuest(c),g=v.guest;if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){n.x=g.x;n.z=g.z;}n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';n.paid=!!g.paid;n.collected=!!g.collected||g.stage==='meal';n.readyAt=Number.isFinite(g.readyAt)?g.readyAt:trafficClock;n.ate=!!g.ate;n.dish=Number(g.dish)||0;c.visitor=n;trafficVisitors.push(n);n.retry=0;}else c.returnReady=true;}else{c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=clamp(Number(v.s)||0,0,c.curve.len);if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);}}}rebuildCrowd();trafficRefreshCrossers();}
 function trafficPanel(){panel(`<h2>Транспорт · ИИ</h2><p>Постоянных машин: ${cars.length} · приезжие водители: ${cars.length} · жителей города: ${npcs.length}</p><p>В движении: ${cars.filter(c=>c.actualSpeed>.1).length} · парковка: ${trafficParking.filter(p=>p.owner).length}/${trafficParking.length} · гостей в ресторане: ${trafficVisitors.length}</p><p>Повороты: ${trafficAudit.turns} · проезды прямо: ${trafficAudit.straight}<br>Парковки: ${trafficAudit.parking} · заказы: ${trafficAudit.orders} · обеды: ${trafficAudit.meals} · выезды: ${trafficAudit.merges}</p><p>Светофоры: ${trafficNodes.filter(n=>n.out.length>=3).length} перекрёстков, ${trafficHeads.filter(h=>h.axis!=='ped').length} автомобильных и ${trafficHeads.filter(h=>h.axis==='ped').length} пешеходных головок. Мигающий зелёный предупреждает о завершении перехода.</p><button id="backTraffic">Назад</button>`);$('backTraffic').onclick=showMenu;}
 
 // Character models: local-space smooth meshes, deterministic wardrobe and articulated gait.
@@ -4517,7 +4599,7 @@ function carVisible(p,m){let x=p.x,y=1,z=p.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[
 function renderVehicles(m){vehicleVisible=[];vehicleStats={visible:0,triangles:0,particles:0};gl.uniform1f(loc.uVehicle,1);for(const c of cars){const p=carPosition(c),d=dist(p,player);if(d>graphics.cars||!carVisible(p,m))continue;let lod=!fastMode&&d<(megaMode?62:maxMode?49:highMode?40:20)?0:1,a=getVehicle(c,lod);gl.uniform4f(loc.uCarPose,p.x,roadY,p.z,p.yaw);draw(a.body.buf,a.body.count);gl.uniform1f(loc.uVehicle,2);gl.uniform2f(loc.uWheelRoll,Math.cos(c.roll),Math.sin(c.roll));draw(a.wheels.buf,a.wheels.count);gl.uniform1f(loc.uVehicle,1);vehicleVisible.push({c,p,d,a});vehicleStats.visible++;vehicleStats.triangles+=(a.body.count+a.glass.count+a.wheels.count)/30;}gl.uniform1f(loc.uVehicle,0);}
 function renderVehicleGlass(){gl.uniform1f(loc.uGlass,2);gl.uniform1f(loc.uVehicle,1);for(const {p,a} of [...vehicleVisible].sort((a,b)=>b.d-a.d)){gl.uniform4f(loc.uCarPose,p.x,roadY,p.z,p.yaw);draw(a.glass.buf,a.glass.count);}gl.uniform1f(loc.uVehicle,0);gl.uniform1f(loc.uGlass,0);}
 const effectsBuffer=gl.createBuffer();let exhaustClock=0;const signalBuffer=gl.createBuffer();let signalMesh=new Float32Array(0),signalCount=0,signalLast='';
-function signalHeadState(h){const n=trafficNodeMap.get(trafficKey(h.nx,h.nz));if(!n)return 'red';const sig=trafficSignal(n);if(sig.axis!==h.axis)return 'red';if(h.axis==='ped'&&sig.left<3&&Math.floor(trafficClock*3)%2===0)return 'off';return sig.color;}
+function signalHeadState(h){const n=trafficNodeMap.get(trafficKey(h.nx,h.nz));if(!n)return 'red';const sig=h.axis==='ped'?trafficCrossingSignal(n,trafficHeadCrossing(n,h)):trafficSignal(n);if(sig.axis!==h.axis)return 'red';if(h.axis==='ped'&&sig.left<3&&Math.floor(trafficClock*3)%2===0)return 'off';return sig.color;}
 function renderTrafficSignals(planes){const visible=[],max=fastMode?100:160;for(const h of trafficHeads){const d=Math.hypot(h.x-player.x,h.z-player.z);if(d>max||!boxInFrustum(planes,h.x-1,h.y-1,h.z-1,h.x+1,h.y+1,h.z+1))continue;visible.push([h,signalHeadState(h),d<13&&!fastMode]);}const signature=visible.map(([h,state,detail])=>h.id+':'+state+':'+Number(detail)).join('|');if(signature!==signalLast){signalLast=signature;let count=0;for(const [h,state,detail] of visible){if(state==='off')continue;count+=(h.active[state]?.length||0)+(detail?(h.detail[state]?.length||0):0);}if(signalMesh.length<count)signalMesh=new Float32Array(Math.max(count,signalMesh.length*2));let offset=0;for(const [h,state,detail] of visible){if(state==='off')continue;const active=h.active[state],fine=detail?h.detail[state]:null;if(active){signalMesh.set(active,offset);offset+=active.length;}if(fine){signalMesh.set(fine,offset);offset+=fine.length;}}signalCount=count;gl.bindBuffer(gl.ARRAY_BUFFER,signalBuffer);gl.bufferData(gl.ARRAY_BUFFER,signalMesh.subarray(0,count),gl.DYNAMIC_DRAW);signalAudit.uploads++;signalAudit.activeTriangles=count/30;}if(signalCount)draw(signalBuffer,signalCount);}
 
 
@@ -5754,7 +5836,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 190</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 191</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 400 жителей · 50 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 98 · Управление и интерфейс</h2><p>Улучшенный городской телефон, уличные банкоматы, карты Visa и MasterCard, сотни новых имён, финансы, контакты и многоступенчатые маршруты. Откройте телефон в игре или нажмите P.</p><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>3000000)throw Error('Слишком большой файл');importSave(JSON.parse(await f.text()));}catch{notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}

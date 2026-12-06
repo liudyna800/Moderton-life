@@ -11,10 +11,18 @@ function residentSavePosition(n){
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
 }
+const residentPlacementVersion=1;
+let residentSpawnPositions=null;
 function restoreResidentPositions(data){
+ const initialLoad=residentSpawnPositions===null;
+ residentSpawnPositions??=new Map(npcs.map(n=>[n.id,residentSavePosition(n)]));
+ if(!data)return 0;
+ const legacy=!(data.residentPlacementVersion>=residentPlacementVersion);
+ // Older saves can retain a stranded crowd. Keep their progression and use the normal resident spawns.
+ if(initialLoad&&legacy)return 0;
  let restored=0;
  for(const n of npcs){
-  const p=data?.citizens?.[n.id]?.position;
+  const p=legacy?residentSpawnPositions.get(n.id):data.citizens?.[n.id]?.position;
   if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||!Number.isInteger(p.floor)||p.floor<0||!cityBounds(p.x,p.z))continue;
   const b=buildingAt(p);if(p.floor>=(b?.levels||1))continue;
   const allowed=(x,z)=>{const unit=b?.playerHousing?.[p.floor];if(unit&&housingInside(unit,x,z)&&!cityLife?.housingAccess(unit,n))return false;return buildingAt({x,z})===b&&!blocked(x,z,{x,z,floor:p.floor},true);};
@@ -22,11 +30,12 @@ function restoreResidentPositions(data){
   if(!point)for(const r of [.18,.36,.55,.8,1.1]){for(let i=0;i<12;i++){const x=p.x+Math.cos(i*Math.PI/6)*r,z=p.z+Math.sin(i*Math.PI/6)*r;if(allowed(x,z)){point={x,z};break;}}if(point)break;}
   if(!point)continue;
   releaseGates(n);Object.assign(n,{x:point.x,z:point.z,floor:p.floor,angle:Number.isFinite(p.angle)?p.angle:n.angle,path:[],task:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,activity:0,think:1.2+n.id%23*.12,stuck:0,gridlock:0,state:'Продолжает свой день'});
-  if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,z:n.z,rz:n.z,heading:n.angle,ground:actorGround(n),walk:0,sit:0,sitTime:0,seat:null,lying:null});}restored++;
+  clearCrossingWait(n);n.crossingExit=null;n.crossingStall=0;n.crowdWatch=n.crowdPass=null;n.walkVelocity=0;
+  if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,motionX:n.x,z:n.z,rz:n.z,motionZ:n.z,heading:n.angle,ground:actorGround(n),walk:0,sit:0,sitTime:0,seat:null,lying:null});}restored++;
  }
  rebuildCrowd();return restored;
 }
-function snapshot(){return {version:98,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1]))};}
+function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1]))};}
 function save(){if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';lastSavedTime=performance.now();return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
 function updateSaveStatus(){const el=$('saveStatus');if(el)el.textContent=saveStatus==='ok'?'Автосохранение работает · день '+day+', '+fmtNpcTime(Math.floor(minutes)).replace('NaN','00'):saveStatus==='blocked'?'Браузер не разрешает сохранять. Используйте «Экспорт сохранения».':'Автосохранение: проверяется';}
 function exportSave(){const data=JSON.stringify(snapshot());const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='moderton-save-day'+day+'-'+String(Math.floor(minutes/60)).padStart(2,'0')+String(Math.floor(minutes%60)).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),15000);notify('Файл сохранения подготовлен');}
