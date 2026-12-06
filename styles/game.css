@@ -762,3 +762,63 @@ body.desktop-controls #overlay:has(.phoneDevice){justify-content:center;align-it
 #mapBadge{background:#142f3de8;border-color:#6dabb9;color:#d7f6ff}
 @media(max-width:760px){#panel:has(.cityAtlas){width:100%;max-height:95dvh;border-radius:14px}.cityAtlas{padding:10px}.atlasHeader{margin-bottom:8px}.atlasLayout{grid-template-columns:1fr;gap:9px}.cityAtlas .atlasFrame{max-height:48dvh}.atlasSidebar{padding:9px;gap:7px}.atlasResults{max-height:22dvh}.atlasHint{display:none}.atlasSub{font-size:11px}.atlasNorth{display:none}}
 @media(max-height:500px) and (orientation:landscape){.atlasLayout{grid-template-columns:minmax(0,1fr) minmax(210px,35%);gap:8px}.cityAtlas .atlasFrame{max-height:57dvh}.atlasResults{max-height:24dvh}.atlasHeader h2{font-size:22px}.atlasSub{display:none}.atlasHeader{margin-bottom:6px}.cityAtlas{padding:8px}.atlasHint{display:none}#panel .cityAtlas .navZoom button{width:34px;height:34px;min-height:34px;font-size:19px}}
+
+/* 224 — Keep the atlas in a single viewport. Only the results list scrolls. */
+#overlay:has(.cityAtlas){overflow:hidden;padding:clamp(6px,2vh,16px)}
+#panel:has(.cityAtlas){
+ width:min(1180px,100%);height:min(860px,100%);max-height:100%;min-height:0;
+ overflow:hidden;overscroll-behavior:none;touch-action:auto;
+}
+.cityAtlas{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.cityAtlas .atlasHeader{flex:0 0 auto}
+.cityAtlas .atlasLayout{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr);align-items:stretch;overflow:hidden}
+.cityAtlas .atlasMapColumn{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.cityAtlas .atlasFrame{flex:1 1 0;min-height:0;height:0;max-height:none;aspect-ratio:auto;margin:0}
+.cityAtlas .atlasRoute{flex:0 0 auto;min-width:0}
+.cityAtlas .atlasRoute>div{min-width:0}
+#panel .cityAtlas .atlasRoute p{overflow-wrap:anywhere}
+.cityAtlas .atlasSidebar{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.cityAtlas .atlasSidebar>*{flex:0 0 auto}
+.cityAtlas .atlasResults{flex:1 1 0;min-height:0;max-height:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.cityAtlas .atlasResults>*{flex:0 0 auto}
+@media(max-height:700px){
+ .cityAtlas{padding:12px}
+ .cityAtlas .atlasHeader{margin-bottom:8px}
+ .cityAtlas .atlasHeader h2{font-size:25px}
+ .cityAtlas .atlasSidebar{gap:7px;padding:9px}
+ .cityAtlas .atlasHint{display:none}
+ .cityAtlas .atlasRoute{padding:8px;margin-top:7px}
+}
+@media(max-width:760px) and (orientation:portrait){
+ #panel:has(.cityAtlas){width:100%;height:100%;border-radius:14px}
+ .cityAtlas{padding:8px}
+ .cityAtlas .atlasLayout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:7px}
+ .cityAtlas .atlasSidebar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;gap:5px;padding:7px}
+ .cityAtlas .atlasSearch,.cityAtlas .atlasCategory{min-width:0;gap:3px}
+ .cityAtlas .atlasSearch{grid-column:1;grid-row:1}
+ .cityAtlas .atlasCategory{grid-column:2;grid-row:1}
+ .cityAtlas .atlasTabs{grid-column:1/-1;grid-row:2}
+ .cityAtlas .atlasResultsHeader{grid-column:1/-1;grid-row:3}
+ .cityAtlas .atlasResults{grid-column:1/-1;grid-row:4}
+ .cityAtlas .atlasMore{grid-column:1/-1;grid-row:5}
+ .cityAtlas .atlasHint,.cityAtlas .atlasSub{display:none}
+ .cityAtlas .atlasSearch input,.cityAtlas .atlasCategory select{min-height:34px;padding:5px}
+ #panel .cityAtlas .atlasTabs button,#panel .cityAtlas .atlasMore{min-height:30px;padding:4px}
+ #panel .cityAtlas .navZoom button{width:34px;height:34px;min-height:34px;font-size:19px}
+ .cityAtlas .navZoom{top:6px;right:6px;gap:4px}
+}
+@media(max-height:500px) and (orientation:landscape){
+ .cityAtlas{padding:7px}
+ .cityAtlas .atlasLayout{grid-template-columns:minmax(0,1fr) minmax(200px,35%);gap:7px}
+ .cityAtlas .atlasHeader{margin-bottom:4px}
+ .cityAtlas .atlasHeader h2{font-size:20px;margin:2px 0}
+ .cityAtlas .atlasHeader .atlasKicker{display:none}
+ .cityAtlas .atlasSidebar{padding:6px;gap:4px}
+ .cityAtlas .atlasSearch,.cityAtlas .atlasCategory{gap:2px}
+ .cityAtlas .atlasSearch input,.cityAtlas .atlasCategory select{min-height:29px;padding:4px 6px}
+ #panel .cityAtlas .atlasTabs button,#panel .cityAtlas .atlasMore{min-height:27px;padding:3px}
+ .cityAtlas .atlasRoute{padding:5px;margin-top:5px}
+ #panel .cityAtlas .atlasRoute button{min-height:30px;padding:4px 8px}
+ .cityAtlas .navZoom{top:5px;right:5px;gap:3px}
+ #panel .cityAtlas .navZoom button{width:29px;height:29px;min-height:29px;font-size:17px}
+}
