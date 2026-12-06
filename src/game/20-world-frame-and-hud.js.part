@@ -103,9 +103,9 @@ function frame(now){
  if(frameStopped||contextLost)return;
  requestAnimationFrame(frame);
  try{
-  runFrame(now);
-  frameErrors=0;
-  if(!document.hidden&&lastRender)window.modertonBoot?.ready();
+  if(!runFrame(now))return;
+  lastRender=now;frameErrors=0;
+  window.modertonBoot?.ready();
  }catch(error){
   if(realGL?.isContextLost())return;
   console.error('Moderton Life frame',error);
@@ -121,19 +121,19 @@ function frame(now){
    }
    return;
   }
-  frameStopped=true;paused=true;resetTouchMovement();
-  window.modertonBoot?.fail('Первый игровой кадр не удалось отрисовать. Перезапустите игру.');
-  showGraphicsRecovery(save(),'Игровой кадр не удалось восстановить');
+  frameStopped=true;paused=true;clearPlayerInput();
+  if(lastRender)showGraphicsRecovery(save(),'Игровой кадр не удалось восстановить');
+  else window.modertonBoot?.fail('Первый игровой кадр не удалось отрисовать. Перезапустите игру.');
  }
 }
 function runFrame(now){
  if(document.hidden){last=now;return;}
  if(paused&&lastRender&&now-lastRender<200){last=now;return;}
- residentFrame++;let dt=Math.min((now-last)/1000,.10);last=now;lastRender=now;
+ residentFrame++;const dt=clamp((now-last)/1000,0,.10);last=now;
 if(!paused){if(!measureStart)measureStart=now;frameCount++;if(now-measureStart>=2000){fpsValue=Math.round(frameCount*1000/(now-measureStart));$('fps').textContent=`${fpsValue} FPS · ${cv.width}×${cv.height}${fallback?' · 2D':''}`;$('fps').title=`${fallback?'2D fallback':'WebGL'} · ${gpuAudit.drawCalls} draw calls · ${Math.round(gpuAudit.bytesSaved/1048576)} MB mesh savings · ${simulationMs.toFixed(1)} ms AI`;gpuAudit.drawCalls=0;gpuAudit.submittedVertices=0;
 $('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · ${qualityLabel()}`;
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
-if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=(keys.ShiftLeft||runToggle)&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
+if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
 npcAccumulator=Math.min(0.2,npcAccumulator+dt);
 if(npcAccumulator+1e-6>=1/simulationRate()){
  const step=Math.min(0.1,npcAccumulator);npcAccumulator-=step;
@@ -169,7 +169,7 @@ interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}re
 // Only nearby contact shadows, blended after opaque objects.
 shadeMesh.length=0;if(!fastMode){if(!(ultraMode&&sunShadow?.matrix))treeShadows(atm);humanShadows(atm);}gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(shadeMesh.length){uploadDynamic(shadowBuffer,shadeMesh);draw(shadowBuffer,shadeMesh.length);}
 gl.uniform1f(loc.uGlass,1);const order=visibleFloors.sort((a,b)=>b.distance-a.distance||Math.abs(b.f.y-eye[1])-Math.abs(a.f.y-eye[1]));for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);}interiorLight(null);renderVehicleGlass();renderVehicleEffects(atm);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.uGlass,0);
-}if(bloomActive)finishBloom(atm,m,inside);if(fallback)fallbackRender(sunlight);ui+=dt;if(ui>(mobile?.22:.13)){ui=0;updateUI(m)}else if(speechVisible.length)positionSpeech(m);cityLife?.phoneFrame();trimCitizenMeshes();}
+}if(bloomActive)finishBloom(atm,m,inside);if(fallback)fallbackRender(sunlight);ui+=dt;if(ui>(mobile?.22:.13)){ui=0;updateUI(m)}else if(speechVisible.length)positionSpeech(m);cityLife?.phoneFrame();trimCitizenMeshes();return true;}
 function initializeVenuePopulation(){
  updateBusinesses(0,true);rebuildCrowd();
  function position(n,task){const p=task.point;if(!p||blocked(p.x,p.z,{...p,floor:task.f},true)||!stationFree(n,task,p)||dist(p,player)<.85&&player.floor===task.f)return false;releaseGates(n);Object.assign(n,{x:p.x,z:p.z,floor:task.f,task,goal:task.place,path:[],arrived:false,seated:null,lying:null,activity:0,think:4,stuck:0,gridlock:0,state:task.state,angle:p.seat?.yaw??p.yaw??0});if(n.pose){n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;n.pose.heading=n.angle;n.pose.walk=0;}updateCrowdCell(n);return true;}

@@ -4,7 +4,35 @@ const lifeTraits=[{name:'Домосед',home:23,out:0,social:4,fitness:0,study:
 const lifeNow=()=>day*1440+minutes;
 function recordLife(n,text){const a=n.life.memory;a.push({text,at:Math.floor(lifeNow())});if(a.length>24)a.shift();lifeAudit.memories++;}
 function safeCitizenNumber(v,def,lo,hi){return Number.isFinite(v)?clamp(v,lo,hi):def;}
-for(const n of npcs){const p=lifeTraits[n.id%lifeTraits.length],old=saved?.citizens?.[n.id];n.life={p,mood:72+n.id%23,clean:65+n.id%24,memory:[],nextShop:lifeNow()+15+(n.id*13)%105,shopPhase:null,shopId:null,shoppingList:[],returnHome:false,breakDay:-1,breakShift:-1,lastMeal:lifeNow()-n.id%90,failed:{},lastChoice:null,follow:null,walkRemaining:0};n.groceries={bread:1+(n.id%2),milk:n.id%3===0?1:0,apple:n.id%4===0?1:0,water:1};if(old){for(const k of ['food','energy','social','hygiene'])n[k]=safeCitizenNumber(old[k],n[k],0,100);n.wallet=safeCitizenNumber(old.wallet,n.wallet,0,1e7);n.npcBank=safeCitizenNumber(old.npcBank,0,0,1e7);n.nextBank=safeCitizenNumber(old.nextBank,0,0,lifeNow()+2000);n.nextMcd=safeCitizenNumber(old.nextMcd,0,0,lifeNow()+2000);n.mcdPending=old.mcdPending&&Number.isFinite(old.mcdPending.until)&&old.mcdPending.until>lifeNow()?{until:Math.min(old.mcdPending.until,lifeNow()+120),dish:Math.floor(safeCitizenNumber(old.mcdPending.dish,0,0,3)),collected:!!old.mcdPending.collected,readyAt:0}:null;n.lastPaid=safeCitizenNumber(old.lastPaid,0,0,day);n.daysWorked=safeCitizenNumber(old.daysWorked,0,0,1e5);n.life.mood=safeCitizenNumber(old.mood,n.life.mood,0,100);n.life.clean=safeCitizenNumber(old.clean,n.life.clean,0,100);n.life.nextShop=safeCitizenNumber(old.nextShop,n.life.nextShop,0,lifeNow()+1440);n.life.lastMeal=safeCitizenNumber(old.lastMeal,n.life.lastMeal,0,lifeNow());n.life.memory=Array.isArray(old.memory)?old.memory.filter(v=>typeof v?.text==='string'&&Number.isFinite(v.at)).slice(-24).map(v=>({text:v.text.slice(0,110),at:v.at})):[];for(const g of groceryCatalog)n.groceries[g.id]=Math.floor(safeCitizenNumber(old.groceries?.[g.id],n.groceries[g.id]||0,0,99));}}
+const residentProgressDefaults=new Map();
+for(const n of npcs){
+ const p=lifeTraits[n.id%lifeTraits.length];
+ n.life={p,shopPhase:null,shopId:null,shoppingList:[],returnHome:false,breakDay:-1,breakShift:-1,failed:{},lastChoice:null,follow:null,walkRemaining:0};
+ const groceries={bread:1+n.id%2,milk:n.id%3===0?1:0,apple:n.id%4===0?1:0,water:1};
+ residentProgressDefaults.set(n,{food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,groceries});
+ n.groceries={};
+ restoreResidentProgress(n,saved?.citizens?.[n.id]);
+}
+function restoreResidentProgress(n,old){
+ const initial=residentProgressDefaults.get(n),now=lifeNow();
+ for(const k of ['food','energy','social','hygiene'])n[k]=safeCitizenNumber(old?.[k],initial[k],0,100);
+ n.wallet=safeCitizenNumber(old?.wallet,initial.wallet,0,1e7);
+ n.npcBank=safeCitizenNumber(old?.npcBank,0,0,1e7);
+ n.nextBank=safeCitizenNumber(old?.nextBank,0,0,now+2000);
+ n.nextMcd=safeCitizenNumber(old?.nextMcd,0,0,now+2000);
+ const order=old?.mcdPending;
+ n.mcdPending=Number.isFinite(order?.until)&&order.until>now?{
+  until:Math.min(order.until,now+120),dish:Math.floor(safeCitizenNumber(order.dish,0,0,3)),collected:!!order.collected,readyAt:0
+ }:null;
+ n.lastPaid=safeCitizenNumber(old?.lastPaid,0,0,day);
+ n.daysWorked=safeCitizenNumber(old?.daysWorked,0,0,1e5);
+ n.life.mood=safeCitizenNumber(old?.mood,72+n.id%23,0,100);
+ n.life.clean=safeCitizenNumber(old?.clean,65+n.id%24,0,100);
+ n.life.nextShop=safeCitizenNumber(old?.nextShop,now+15+(n.id*13)%105,0,now+1440);
+ n.life.lastMeal=safeCitizenNumber(old?.lastMeal,now-n.id%90,0,now);
+ n.life.memory=Array.isArray(old?.memory)?old.memory.filter(m=>typeof m?.text==='string'&&Number.isFinite(m.at)).slice(-24).map(m=>({text:m.text.slice(0,110),at:m.at})):[];
+ for(const g of groceryCatalog)n.groceries[g.id]=Math.floor(safeCitizenNumber(old?.groceries?.[g.id],initial.groceries[g.id]||0,0,99));
+}
 // Office desks are shared by three non-overlapping shifts; each worker has a fixed seat.
 for(const b of buildings.filter(b=>b.type==='work')){const staff=npcs.filter(n=>n.work.building===b),lists=b.floors.map(f=>f.workstations.filter(s=>s.approaches.length)),seats=[];for(let k=0;k<Math.max(...lists.map(l=>l.length));k++)for(const l of lists)if(l[k])seats.push(l[k]);for(let i=0;i<staff.length;i++){const n=staff[i],shift=Math.floor(i/Math.ceil(staff.length/3)),seat=seats[(i%Math.ceil(staff.length/3))%seats.length];if(!seat)continue;n.desk=seat;n.workFloor=lists.findIndex(l=>l.includes(seat));const cohort=Math.floor(i/Math.ceil(staff.length/3));n.shiftStart=450+cohort*290;n.shiftEnd=n.shiftStart+265;}}
 const bankStaff=npcs.filter(n=>n.work.type==='work'&&!n.work.building.civic&&!n.mayor).slice(0,4);const bankRoles=['кассир','консультант','специалист по обслуживанию','менеджер отделения'];for(let i=0;i<bankStaff.length;i++){const n=bankStaff[i];n.work=privatBank.place;n.workFloor=0;n.desk=privatBank.floors[0].workstations[i];n.shiftStart=510+i*4;n.shiftEnd=1050+i*4;n.job=bankRoles[i];n.workAction='Обслуживает клиентов';}

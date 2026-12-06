@@ -528,5 +528,5 @@ if(uHigh>.5){
  }
 }
 c=pow(clamp(c,0.,1.3),vec3(.83));float visibleFog=isStreetLens?fog*(1.-.68*night):fog;gl_FragColor=vec4(mix(clamp(c,0.,1.),mix(uFog,scatteringColor,fogColorMix),min(visibleFog,.95)),1.);}`;
-return {VS, FS};
+return {VS, FS, shadowUniforms, shadowLighting, waterUniforms, waterHelpers};
 })();

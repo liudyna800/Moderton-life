@@ -299,7 +299,7 @@ cityLife=(()=>{
    `<details class="city95tutorial"><summary>${record.mode==='own'?'Продать квартиру':'Завершить аренду'}</summary>${btn(record.mode==='own'?'Продать за ₴ '+Math.floor(unit.price*.6):'Завершить без возврата оплаты','housingRelease')}</details>`;
  }
  const nums=['xp','meters','run','streak','lastGoalDay','deliveries','failed','budget','spendDay','spent','goal','tourDone','litterDay','bag','recycled','volunteer'];
- function restore(v){s=defaults();if(v&&typeof v==='object'){
+ function restore(v){cancelGuest();s=defaults();if(v&&typeof v==='object'){
   s.career=restoreCareer(v.career);s.housing=restoreHousing(v.housing,v.ledger);s.loans=restoreLoans(v.loans);
   for(const k of nums)s[k]=finite(v[k]);
   for(const k of ['visits','districts','contacts','clubs','clubDays','chatDay'])if(v[k]&&typeof v[k]==='object'&&!Array.isArray(v[k]))for(const [id,val] of Object.entries(v[k]).slice(0,500))if(/^[\w:-]{1,50}$/.test(id)&&Number.isFinite(val))s[k][id]=finite(val);

@@ -1,9 +1,55 @@
-const homeSpawn=buildings.find(b=>b.type==='home');const player={x:homeSpawn.x,z:homeSpawn.entryZ+homeSpawn.front*1.65,yaw:homeSpawn.front===1?Math.PI:0,pitch:0,floor:0};const stats={food:82,energy:88,mood:76,hygiene:90};let cash=350,minutes=480,day=1,worked=0,met=0,started=false,paused=true,runToggle=false,activeAction=null,toastUntil=0,near=null;let relationships={},inventory={};const SAVE_KEY='modertonlife-save',SAVE_KEYS=['modertonlife-save', 'modertonlife-v75', 'modertonlife-v74', 'modertonlife-v73', 'modertonlife-v72', 'modertonlife-v71', 'modertonlife-v70', 'modertonlife-v69', 'modertonlife-v68', 'modertonlife-v67', 'modertonlife-v66', 'modertonlife-v65', 'modertonlife-v64', 'modertonlife-v63', 'modertonlife-v62', 'modertonlife-v61', 'modertonlife-v60', 'modertonlife-v59', 'modertonlife-v58', 'modertonlife-v57', 'modertonlife-v56', 'modertonlife-v55', 'modertonlife-v54', 'modertonlife-v53', 'modertonlife-v52', 'modertonlife-v51', 'modertonlife-v50', 'modertonlife-v49', 'modertonlife-v48', 'modertonlife-v47', 'modertonlife-v46', 'modertonlife-v45', 'modertonlife-v44', 'modertonlife-v43', 'modertonlife-v42', 'modertonlife-v41', 'modertonlife-v40', 'modertonlife-v39', 'modertonlife-v38', 'modertonlife-v37', 'modertonlife-v36', 'modertonlife-v35', 'modertonlife-v34', 'modertonlife-v33', 'modertonlife-v32', 'modertonlife-v31', 'modertonlife-v28', 'modertonlife-v27', 'modertonlife-v26', 'modertonlife-v25', 'modertonlife-v24', 'modertonlife-v23', 'modertonlife-v22', 'modertonlife-v21', 'modertonlife-v10', 'modertonlife-v9', 'modertonlife-v8', 'modertonlife-v7', 'modertonlife-v6', 'modertonlife-v5', 'modertonlife-v4'];function cleanRelations(v){const out=Object.create(null);if(v&&typeof v==='object'&&!Array.isArray(v))for(const [k,n] of Object.entries(v).slice(0,400))if(k.length<100&&Number.isFinite(n))out[k]=clamp(n,0,10000);return out;}function validSave(v){return !!(v&&typeof v==='object'&&v.stats&&typeof v.stats==='object'&&!Array.isArray(v.stats)&&Number.isFinite(v.minutes)&&v.minutes>=0&&v.minutes<1440&&Number.isInteger(v.day)&&v.day>=1&&v.day<=1000000&&Number.isFinite(v.cash)&&v.cash>=0);}function readSave(){for(const k of SAVE_KEYS){try{const v=JSON.parse(localStorage.getItem(k));if(validSave(v))return v;}catch{}}return null;}let saved=readSave(),bankBalance=Number.isFinite(saved?.bankBalance)?clamp(saved.bankBalance,0,1e9):0,saveStatus='pending',resetting=false,lastSavedTime=0;if(saved&&saved.stats){for(const k of Object.keys(stats))if(Number.isFinite(saved.stats[k]))stats[k]=saved.stats[k];cash=saved.cash;minutes=saved.minutes;day=saved.day;worked=Number.isFinite(saved.worked)?Math.max(0,Math.floor(saved.worked)):0;met=Number.isFinite(saved.met)?Math.max(0,Math.floor(saved.met)):0;relationships=cleanRelations(saved.relationships);inventory=Object.fromEntries(groceryCatalog.map(g=>[g.id,Math.max(0,Math.min(999,Math.floor(Number(saved.inventory?.[g.id])||0)))]));for(const b of buildings.filter(b=>b.kiosk)){for(const g of groceryCatalog){const stock=saved.stocks?.[b.id]?.[g.id];if(Number.isFinite(stock))b.stock[g.id]=clamp(Math.floor(stock),0,72);}b.stockDay=day;}if(saved.player)for(const k of ['x','z','yaw','pitch','floor'])if(Number.isFinite(saved.player[k]))player[k]=saved.player[k];for(const id of (Array.isArray(saved.visited)?saved.visited:[]))if(buildings[id])visited.add(id);for(const d of doors)if((saved.version>=34&&saved.version<=98)&&saved.doors?.[d.id]===1)d.open=d.target=1;}
-let bankCards=Array.isArray(saved?.bankCards)?saved.bankCards.filter(c=>c&&typeof c.type==='string').slice(0,6):[];
-for(const k of Object.keys(stats))stats[k]=Number.isFinite(stats[k])?clamp(stats[k],0,100):80;cash=Number.isFinite(cash)?Math.max(0,cash):350;minutes=Number.isFinite(minutes)?clamp(minutes,0,1439.99):480;day=Number.isFinite(day)?Math.max(1,Math.floor(day)):1;
-if(!Number.isFinite(player.x)||!Number.isFinite(player.z)){player.x=-22.5;player.z=-18.2;}
-player.yaw=Number.isFinite(player.yaw)?player.yaw:Math.PI;player.pitch=Number.isFinite(player.pitch)?clamp(player.pitch,-1.05,1.05):0;player.floor=clamp(Math.floor(player.floor||0),0,(buildingAt(player)?.levels||1)-1);
-function repairPlayer(){player.stairActive=false;const b=buildingAt(player);player.floor=clamp(Math.floor(Number.isFinite(player.floor)?player.floor:0),0,(b?.levels||1)-1);if(!blocked(player.x,player.z,player))return;const orig={x:player.x,z:player.z};if(b){for(let radius=.35;radius<=Math.max(b.w,b.d);radius+=.35)for(let i=0;i<24;i++){let x=orig.x+radius*Math.cos(i*Math.PI/12),z=orig.z+radius*Math.sin(i*Math.PI/12);if(buildingAt({x,z})===b&&!blocked(x,z,player)){player.x=x;player.z=z;return;}}}player.x=homeSpawn.x;player.z=homeSpawn.entryZ+homeSpawn.front*1.65;player.floor=0;}repairPlayer();
+const homeSpawn=buildings.find(b=>b.type==='home');const player={x:homeSpawn.x,z:homeSpawn.entryZ+homeSpawn.front*1.65,yaw:homeSpawn.front===1?Math.PI:0,pitch:0,floor:0};const stats={food:82,energy:88,mood:76,hygiene:90};let cash=350,minutes=480,day=1,worked=0,met=0,started=false,paused=true,runToggle=false,activeAction=null,toastUntil=0,near=null;let relationships={},inventory={};const SAVE_KEY='modertonlife-save',SAVE_KEYS=['modertonlife-save', 'modertonlife-v75', 'modertonlife-v74', 'modertonlife-v73', 'modertonlife-v72', 'modertonlife-v71', 'modertonlife-v70', 'modertonlife-v69', 'modertonlife-v68', 'modertonlife-v67', 'modertonlife-v66', 'modertonlife-v65', 'modertonlife-v64', 'modertonlife-v63', 'modertonlife-v62', 'modertonlife-v61', 'modertonlife-v60', 'modertonlife-v59', 'modertonlife-v58', 'modertonlife-v57', 'modertonlife-v56', 'modertonlife-v55', 'modertonlife-v54', 'modertonlife-v53', 'modertonlife-v52', 'modertonlife-v51', 'modertonlife-v50', 'modertonlife-v49', 'modertonlife-v48', 'modertonlife-v47', 'modertonlife-v46', 'modertonlife-v45', 'modertonlife-v44', 'modertonlife-v43', 'modertonlife-v42', 'modertonlife-v41', 'modertonlife-v40', 'modertonlife-v39', 'modertonlife-v38', 'modertonlife-v37', 'modertonlife-v36', 'modertonlife-v35', 'modertonlife-v34', 'modertonlife-v33', 'modertonlife-v32', 'modertonlife-v31', 'modertonlife-v28', 'modertonlife-v27', 'modertonlife-v26', 'modertonlife-v25', 'modertonlife-v24', 'modertonlife-v23', 'modertonlife-v22', 'modertonlife-v21', 'modertonlife-v10', 'modertonlife-v9', 'modertonlife-v8', 'modertonlife-v7', 'modertonlife-v6', 'modertonlife-v5', 'modertonlife-v4'];function cleanRelations(v){const out=Object.create(null);if(v&&typeof v==='object'&&!Array.isArray(v))for(const [k,n] of Object.entries(v).slice(0,400))if(k.length<100&&Number.isFinite(n))out[k]=clamp(n,0,10000);return out;}function validSave(v){return !!(v&&typeof v==='object'&&v.stats&&typeof v.stats==='object'&&!Array.isArray(v.stats)&&Number.isFinite(v.minutes)&&v.minutes>=0&&v.minutes<1440&&Number.isInteger(v.day)&&v.day>=1&&v.day<=1000000&&Number.isFinite(v.cash)&&v.cash>=0);}function readSave(){for(const k of SAVE_KEYS){try{const v=JSON.parse(localStorage.getItem(k));if(validSave(v))return v;}catch{}}return null;}let saved=readSave(),bankBalance=0,bankCards=[],saveStatus='pending',resetting=false;
+const playerDefaults={...player},statDefaults={...stats};
+function restorePlayerState(data){
+ day=data?.day??1;minutes=data?.minutes??480;cash=data?.cash??350;
+ bankBalance=safeCitizenNumber(data?.bankBalance,0,0,1e9);
+ bankCards=Array.isArray(data?.bankCards)?data.bankCards.filter(c=>c&&typeof c.type==='string').slice(0,6).map(c=>({
+  type:c.type.toLowerCase()==='mastercard'?'mastercard':'visa',
+  number:typeof c.number==='string'?c.number.slice(0,32):'',
+  holder:typeof c.holder==='string'?c.holder.slice(0,80):''
+ })):[];
+ for(const k of Object.keys(stats))stats[k]=safeCitizenNumber(data?.stats[k],statDefaults[k],0,100);
+ worked=Math.floor(safeCitizenNumber(data?.worked,0,0,1e6));
+ met=Math.floor(safeCitizenNumber(data?.met,0,0,1e6));
+ relationships=cleanRelations(data?.relationships);
+ for(const g of groceryCatalog)inventory[g.id]=Math.floor(safeCitizenNumber(data?.inventory?.[g.id],0,0,999));
+ for(const b of buildings.filter(b=>b.kiosk)){
+  for(const g of groceryCatalog)b.stock[g.id]=Math.floor(safeCitizenNumber(data?.stocks?.[b.id]?.[g.id],72,0,72));
+  b.stockDay=day;b.lastDelivery=undefined;
+ }
+ Object.assign(player,playerDefaults,{stairActive:false});
+ const p=data?.player;
+ if(Number.isFinite(p?.x)&&Number.isFinite(p?.z)&&cityBounds(p.x,p.z)){
+  player.x=p.x;player.z=p.z;
+  player.floor=Math.floor(safeCitizenNumber(p.floor,0,0,(buildingAt(player)?.levels||1)-1));
+  if(Number.isFinite(p.yaw))player.yaw=p.yaw%(2*Math.PI);
+  player.pitch=safeCitizenNumber(p.pitch,0,-1.05,1.05);
+ }
+ visited.clear();
+ if(Array.isArray(data?.visited))for(const id of data.visited)if(Number.isInteger(id)&&buildings[id])visited.add(id);
+ const compatible=!Number.isFinite(data?.version)||(data.version>=34&&data.version<=98);
+ for(const d of doors){
+  d.open=d.target=compatible&&data?.doors?.[d.id]===1?1:0;
+  d.hold=d.target?safeCitizenNumber(data?.doorHolds?.[d.id],0,0,6):0;
+  d.playerOpen=d.target===1&&!d.hold&&!d.building.business;
+ }
+ repairPlayer();
+}
+function repairPlayer(){
+ player.stairActive=false;
+ const b=buildingAt(player);
+ player.floor=clamp(Math.floor(Number.isFinite(player.floor)?player.floor:0),0,(b?.levels||1)-1);
+ // Cars can be cleared by walking out. A solid wall requires repositioning.
+ const clear=(x,z)=>buildingAt({x,z})===b&&!blocked(x,z,player,false,true);
+ if(clear(player.x,player.z))return;
+ const limit=b?Math.max(b.w,b.d):3;
+ for(let r=.35;r<=limit;r+=.35)for(let i=0;i<24;i++){
+  const x=player.x+r*Math.cos(i*Math.PI/12),z=player.z+r*Math.sin(i*Math.PI/12);
+  if(clear(x,z)){player.x=x;player.z=z;return;}
+ }
+ Object.assign(player,playerDefaults);
+}
+restorePlayerState(saved);
 
 function residentSavePosition(n){
  const b=buildingAt(n);
@@ -22,26 +68,51 @@ function restoreResidentPositions(data){
  if(initialLoad&&legacy)return 0;
  let restored=0;
  for(const n of npcs){
-  const p=legacy?residentSpawnPositions.get(n.id):data.citizens?.[n.id]?.position;
-  if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||!Number.isInteger(p.floor)||p.floor<0||!cityBounds(p.x,p.z))continue;
-  const b=buildingAt(p);if(p.floor>=(b?.levels||1))continue;
+  const spawn=residentSpawnPositions.get(n.id);
+  let p=legacy?null:data.citizens?.[n.id]?.position;
+  const valid=p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&cityBounds(p.x,p.z)&&Number.isInteger(p.floor)&&p.floor>=0&&p.floor<(buildingAt(p)?.levels||1);
+  if(!valid){if(initialLoad)continue;p=spawn;}
+  const b=buildingAt(p);
   const allowed=(x,z)=>{const unit=b?.playerHousing?.[p.floor];if(unit&&housingInside(unit,x,z)&&!cityLife?.housingAccess(unit,n))return false;return buildingAt({x,z})===b&&!blocked(x,z,{x,z,floor:p.floor},true);};
   let point=allowed(p.x,p.z)?p:null;
   if(!point)for(const r of [.18,.36,.55,.8,1.1]){for(let i=0;i<12;i++){const x=p.x+Math.cos(i*Math.PI/6)*r,z=p.z+Math.sin(i*Math.PI/6)*r;if(allowed(x,z)){point={x,z};break;}}if(point)break;}
-  if(!point)continue;
-  releaseGates(n);Object.assign(n,{x:point.x,z:point.z,floor:p.floor,angle:Number.isFinite(p.angle)?p.angle:n.angle,path:[],task:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,activity:0,think:1.2+n.id%23*.12,stuck:0,gridlock:0,state:'Продолжает свой день'});
-  clearCrossingWait(n);n.crossingExit=null;n.crossingStall=0;n.crowdWatch=n.crowdPass=null;n.walkVelocity=0;
+  if(!point){if(initialLoad)continue;p=point=spawn;}
+  resetResidentNavigation(n);Object.assign(n,{x:point.x,z:point.z,floor:p.floor,angle:Number.isFinite(p.angle)?p.angle:n.angle,state:'Продолжает свой день'});
   if(n.pose){Object.assign(n.pose,{x:n.x,rx:n.x,motionX:n.x,z:n.z,rz:n.z,motionZ:n.z,heading:n.angle,ground:actorGround(n),walk:0,sit:0,sitTime:0,seat:null,lying:null});}restored++;
  }
  rebuildCrowd();return restored;
 }
-function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1]))};}
-function save(){if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';lastSavedTime=performance.now();return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
+function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1])),doorHolds:Object.fromEntries(doors.filter(d=>d.target===1&&d.hold>0).map(d=>[d.id,d.hold]))};}
+function save(){if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
 function updateSaveStatus(){const el=$('saveStatus');if(el)el.textContent=saveStatus==='ok'?'Автосохранение работает · день '+day+', '+fmtNpcTime(Math.floor(minutes)).replace('NaN','00'):saveStatus==='blocked'?'Браузер не разрешает сохранять. Используйте «Экспорт сохранения».':'Автосохранение: проверяется';}
 function exportSave(){const data=JSON.stringify(snapshot());const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='moderton-save-day'+day+'-'+String(Math.floor(minutes/60)).padStart(2,'0')+String(Math.floor(minutes%60)).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),15000);notify('Файл сохранения подготовлен');}
-function importSave(v){if(!validSave(v))throw Error('Некорректное сохранение');resetJump();selectMapPin(null);minutes=v.minutes;day=Math.floor(v.day);cash=Math.max(0,v.cash);bankBalance=Number.isFinite(v.bankBalance)?clamp(v.bankBalance,0,1e9):0;bankCards=Array.isArray(v.bankCards)?v.bankCards.filter(c=>c&&typeof c.type==='string').slice(0,6):[];for(const k of Object.keys(stats))stats[k]=safeCitizenNumber(v.stats[k],stats[k],0,100);worked=safeCitizenNumber(v.worked,0,0,1e6);met=safeCitizenNumber(v.met,0,0,1e6);relationships=cleanRelations(v.relationships);for(const g of groceryCatalog)inventory[g.id]=Math.floor(safeCitizenNumber(v.inventory?.[g.id],0,0,999));for(const b of buildings.filter(b=>b.kiosk)){for(const g of groceryCatalog)b.stock[g.id]=Math.floor(safeCitizenNumber(v.stocks?.[b.id]?.[g.id],72,0,72));b.stockDay=day;b.lastDelivery=undefined;}restockTick=-1;
- if(v.player&&Number.isFinite(v.player.x)&&Number.isFinite(v.player.z)){const a=v.player;player.x=a.x;player.z=a.z;player.floor=Math.floor(safeCitizenNumber(a.floor,0,0,(buildingAt(player)?.levels||1)-1));player.yaw=Number.isFinite(a.yaw)?a.yaw:0;player.pitch=safeCitizenNumber(a.pitch,0,-1.05,1.05);}
- visited.clear();if(Array.isArray(v.visited))for(const id of v.visited)if(buildings[id])visited.add(id);for(const d of doors){d.open=d.target=v.doors?.[d.id]===1?1:0;d.hold=0;}repairPlayer();closeCitizenTalk();for(const c of [...conversations])endConversation(c);speechLog.length=0;streetMarks.length=0;
- for(const n of npcs){const old=v.citizens?.[n.id];if(old){for(const k of ['food','energy','social','hygiene'])n[k]=safeCitizenNumber(old[k],n[k],0,100);n.wallet=safeCitizenNumber(old.wallet,n.wallet,0,1e7);n.npcBank=safeCitizenNumber(old.npcBank,0,0,1e7);n.nextBank=safeCitizenNumber(old.nextBank,0,0,lifeNow()+2000);n.nextMcd=safeCitizenNumber(old.nextMcd,0,0,lifeNow()+2000);n.mcdPending=old.mcdPending&&Number.isFinite(old.mcdPending.until)&&old.mcdPending.until>lifeNow()?{until:Math.min(old.mcdPending.until,lifeNow()+120),dish:Math.floor(safeCitizenNumber(old.mcdPending.dish,0,0,3)),collected:!!old.mcdPending.collected,readyAt:0}:null;n.lastPaid=safeCitizenNumber(old.lastPaid,0,0,day);n.daysWorked=safeCitizenNumber(old.daysWorked,0,0,1e5);n.life.mood=safeCitizenNumber(old.mood,n.life.mood,0,100);n.life.clean=safeCitizenNumber(old.clean,n.life.clean,0,100);n.life.nextShop=safeCitizenNumber(old.nextShop,lifeNow(),0,lifeNow()+1440);n.life.lastMeal=safeCitizenNumber(old.lastMeal,lifeNow(),0,lifeNow());n.life.memory=Array.isArray(old.memory)?old.memory.filter(m=>typeof m?.text==='string'&&Number.isFinite(m.at)).slice(-24).map(m=>({text:m.text.slice(0,110),at:m.at})):[];for(const g of groceryCatalog)n.groceries[g.id]=Math.floor(safeCitizenNumber(old.groceries?.[g.id],0,0,99));}releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=null;n.lying=null;n.liftRide=null;n.stairWalk=null;n.stairActive=false;n.streetGesture=n.idleGesture=n.phoneTask=null;clearCrossingWait(n);n.crossingExit=null;n.crossingStall=0;if(n.pose){n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}n.gateCooldown=null;n.gateWait=n.gridlock=n.stuck=n.idleFor=n.standWait=0;n.speech=null;n.chat=0;n.yielding=false;n.changeStation=false;n.nextRainBreak=0;n.nextPublic=speechClock+5+n.id%40;n.nextHabit=speechClock+10+n.id%50;n.activity=0;n.think=.2+n.id%23*.12;if(n.pose){n.pose.x=n.pose.rx=n.x;n.pose.z=n.pose.rz=n.z;n.pose.sit=n.pose.sitTime=n.pose.walk=0;n.pose.seat=n.pose.lying=null;}n.shoppingIntent=null;n.life.follow=null;n.life.returnHome=false;n.life.shopPhase=null;n.life.shopId=null;n.life.shoppingList=[];n.life.failed={};n.doneAt={};}
- rebuildCrowd();for(const n of npcs)if(blocked(n.x,n.z,n)){relocateCitizen(n,true);}rebuildCrowd();saved=v;npcDialogueAI.restore(v.dialogueAI);cityLife?.restore(v.cityLife);restoreTraffic(v.traffic);restoreResidentPositions(v);cityLife?.enforceHousing();restoreMarket(v.aurora);restoreEditions(v);restoreNeighborhood(v);weather=weatherAt(day,minutes);updateBusinesses(0,true);save();showMenu();notify('Сохранение загружено · день '+day);}
-
+function resetResidentNavigation(n){
+ releaseGates(n);clearCrossingWait(n);
+ Object.assign(n,{
+  path:[],task:null,goal:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,
+  crossingExit:null,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
+  crowdYieldUntil:0,pocketWaitUntil:0,streetYieldUntil:0,crowdWaitAge:0,walkVelocity:0,badCrowdPoint:null,
+  streetGesture:null,idleGesture:null,phoneTask:null,socialGesture:null,gateCooldown:null,
+  gateWait:0,gridlock:0,stuck:0,idleFor:0,standWait:0,speech:null,chat:0,yielding:false,
+  changeStation:false,stairWait:0,talkYieldPoint:null,nextRainBreak:0,nextPublic:speechClock+5+n.id%40,nextHabit:speechClock+10+n.id%50,
+  activity:0,think:1.2+n.id%23*.12,shoppingIntent:null,doneAt:{}
+ });
+ Object.assign(n.life,{follow:null,returnHome:false,shopPhase:null,shopId:null,shoppingList:[],failed:{},breakDay:-1,breakShift:-1,walkRemaining:0});
+ if(n.pose){n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}
+}
+function importSave(v){
+ if(!validSave(v))throw Error('Некорректное сохранение');
+ resetJump();selectMapPin(null);closeCitizenTalk();
+ for(const c of [...conversations])endConversation(c);
+ speechLog.length=0;streetMarks.length=0;
+ restorePlayerState(v);restockTick=-1;saved=v;
+ npcDialogueAI.restore(v.dialogueAI);
+ cityLife?.restore(v.cityLife);
+ for(const n of npcs)restoreResidentProgress(n,v.citizens?.[n.id]);
+ restoreResidentPositions(v);restoreTraffic(v.traffic);
+ cityLife?.enforceHousing();restoreMarket(v.aurora);restoreEditions(v);restoreNeighborhood(v);
+ weather=weatherAt(day,minutes);updateBusinesses(0,true);
+ showMenu();
+ if(!started)save();
+ notify('Сохранение загружено · день '+day);
+}

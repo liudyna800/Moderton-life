@@ -484,11 +484,17 @@ function trafficFinishCrossing(n,dt){
  return true;
 }
 function trafficGuest(c){const n={id:10000+c.id,name:'Гость · водитель '+(c.id+1),color:rgb(['657e8e','765f52','65745c','3e4c66'][c.id%4]),skin:rgb(['bf9473','936b51','d1a88d','b67e59'][c.id%4]),x:c.slot.x,z:c.slot.z+2.0,floor:0,angle:Math.PI/2,speed:1.35+c.id%4*.09,phase:0,life:{returnHome:false},work:{building:null},path:[],task:null,seated:null,arrived:false,stage:'order',wait:0,retry:0,stuck:0,state:'Приехал из другого города',car:c,paid:false,ate:false};n.appearance=citizenProfile(n,c.id+401);n.appearance.hair=rgb(['3b302b','604b37','342b29','6e5039'][c.id%4]);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};n.civilianAppearance=n.appearance;citizenModels.set(n,[[],[]]);return n;}
-function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='order'||stage==='pickup'){if(!publicHours(b))return false;const pts=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i}));const p=pts.find(p=>mcdServer(p.service)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p));if(!p)return false;task={b,f:0,point:p,mode:'mcdOrder',state:stage==='order'?'Заказывает еду':'Забирает заказ'};}else if(stage==='wait'){const pts=servicePoints(b,'mcdPickup').filter(p=>stationFree(n,{b,f:0},p)).sort((a,c)=>dist(n,a)-dist(n,c));if(!pts.length)return false;task={b,f:0,point:pts[0],mode:'mcdOrder',state:'Ждёт приготовления заказа'};}else if(stage==='meal'){if(!publicHours(b))return false;const seat=b.tables.filter(t=>t.f===0).flatMap(t=>t.seats).find(s=>stationFree(n,{b,f:0},s.point));if(!seat)return false;task={b,f:0,point:seat.point,mode:'mcdMeal',state:'Ест в McDonald’s'};}else{task={b:null,f:0,point:{x:n.car.slot.x,z:n.car.slot.z+2.0},mode:'return',state:'Возвращается к автомобилю'};}
+function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='order'||stage==='pickup'){if(!publicHours(b))return false;const pts=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i}));const p=pts.find(p=>mcdServer(p.service)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p));if(!p)return false;task={b,f:0,point:p,mode:'mcdOrder',state:stage==='order'?'Заказывает еду':'Забирает заказ'};}else if(stage==='wait'){const pts=servicePoints(b,'mcdPickup').filter(p=>stationFree(n,{b,f:0},p)).sort((a,c)=>dist(n,a)-dist(n,c));if(!pts.length)return false;task={b,f:0,point:pts[0],mode:'mcdOrder',state:'Ждёт приготовления заказа'};}else if(stage==='meal'){if(!publicHours(b))return false;const seat=b.tables.filter(t=>t.f===0).flatMap(t=>t.seats).find(s=>stationFree(n,{b,f:0},s.point));if(!seat)return false;task={b,f:0,point:{...seat.point,diningSeat:seat},mode:'mcdMeal',state:'Ест в McDonald’s'};}else{task={b:null,f:0,point:{x:n.car.slot.x,z:n.car.slot.z+2.0},mode:'return',state:'Возвращается к автомобилю'};}
  const p=planCitizen(n,task);if(!p)return false;n.task=task;n.path=p.length?p:[{x:task.point.x,z:task.point.z}];n.stage=stage;n.arrived=false;n.wait=0;n.nextSeatTry=0;n.stuck=0;n.retry=0;n.state=task.state;return true;}
 function beginTrafficVisit(c){if(!publicHours(mcdonalds)){c.returnReady=true;return;}const n=trafficGuest(c);c.visitor=n;trafficVisitors.push(n);updateCrowdCell(n);trafficGuestPlan(n,'order');}
 function endTrafficVisit(n){const c=n.car;if(n.paid&&!n.ate)c.driverWallet+=citizenMenu[n.dish]?.price||0;releaseGates(n);const idx=trafficVisitors.indexOf(n);if(idx>=0)trafficVisitors.splice(idx,1);n.liftRide=true;updateCrowdCell(n);const cache=gpuCitizens.get(n);if(cache)for(const models of cache)for(const m of models)if(m)releaseCitizenMesh(m);gpuCitizens.delete(n);citizenModels.delete(n);c.visitor=null;c.returnReady=true;c.parkWait=1;}
-function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenForTalk(n)||waitForCrowdPass(n))return;if(!publicHours(mcdonalds)&&n.stage!=='return'){n.seated=null;releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.stage='return';}if(n.arrived){n.wait+=dt;
+function trafficVisitorTick(n,dt){
+ if(trafficFinishCrossing(n,dt)||holdCitizenForTalk(n)||waitForCrowdPass(n))return;
+ if(n.stage==='return'){
+  const last=n.returnProgress;
+  if(!last||dist(n,last)>.75)n.returnProgress={x:n.x,z:n.z,at:trafficClock};
+  else if(trafficClock-last.at>80&&!onRoad(n.x,n.z)){endTrafficVisit(n);return;}
+ }if(!publicHours(mcdonalds)&&n.stage!=='return'){n.seated=null;releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.stage='return';}if(n.arrived){n.wait+=dt;
  if(n.stage==='order'&&n.wait>4){if(!n.paid){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}const choices=citizenMenu.map((dish,i)=>({dish,i})).filter(v=>v.dish.price<=n.car.driverWallet).sort((a,b)=>Math.abs(a.dish.food-(90-n.car.driverFood))-Math.abs(b.dish.food-(90-n.car.driverFood)));const item=choices[0];if(!item){n.arrived=false;n.task=null;n.stage='return';return;}n.car.driverWallet-=item.dish.price;n.dish=item.i;n.paid=true;n.readyAt=trafficClock+10+n.car.id%9;trafficAudit.orders++;venueAudit.orders++;cityAudio?.event('register',n,'people',.7,10);}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'wait'))return;if(trafficClock>=(n.readyAt||0)&&trafficGuestPlan(n,'pickup'))return;}}
  else if(n.stage==='wait'&&trafficClock>=(n.readyAt||0)){if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'pickup'))return;}}
  else if(n.stage==='pickup'&&n.wait>2){if(!n.collected){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}n.collected=true;serviceAudit.pickups++;}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'meal'))return;}}
@@ -498,8 +504,84 @@ function trafficVisitorTick(n,dt){if(trafficFinishCrossing(n,dt)||holdCitizenFor
  const p=n.path[0],l=dist(n,p),arrivalRadius=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.parkingDetour?.16:.075;if(l<arrivalRadius){if(p.kind==='gateStart'&&!gateAcquire(n,p))return;if(p.kind==='gateEnd')releaseGates(n);n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);return;}if(!n.path.length){n.arrived=true;n.wait=0;if(n.stage==='meal')n.seated=n.task.point.diningSeat||null;}return;}
  if(waitAtCrossing(n,p,dt)||openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>.85&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
 let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}for(const c of cars)advanceCar(c,dt);for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);}
-function trafficSnapshot(){return {clock:trafficClock,cars:cars.map(c=>({id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,returnReady:c.returnReady,parkWait:c.parkWait,plan:c.plan.map(e=>e.id),guest:c.visitor?{x:c.visitor.x,z:c.visitor.z,stage:c.visitor.stage,paid:c.visitor.paid,collected:!!c.visitor.collected,readyAt:c.visitor.readyAt||0,ate:c.visitor.ate,dish:c.visitor.dish}:null}))};}
-function restoreTraffic(data){if(!data||!Array.isArray(data.cars)||data.cars.length!==cars.length||!cars.every(c=>{const v=data.cars[c.id];return v&&v.id===c.id&&Number.isInteger(v.edge)&&!!trafficEdges[v.edge];}))return;for(const n of [...trafficVisitors])endTrafficVisit(n);for(const n of trafficNodes)n.owner=null;for(const p of trafficParking)p.owner=null;trafficClock=Number.isFinite(data.clock)?Math.max(0,data.clock):0;for(const c of cars){const v=data.cars[c.id];if(!v||v.id!==c.id||!trafficEdges[v.edge])continue;c.edge=trafficEdges[v.edge];c.plan=(Array.isArray(v.plan)?v.plan:[]).map(i=>trafficEdges[i]).filter(Boolean);c.mode='lane';c.curve=null;c.next=null;c.slot=null;c.returnReady=false;c.retreating=false;c.turnBackoff=null;c.holdingForWalkers=false;c.turnStopped=0;c.reentryAt=0;c.retryRetreatAt=0;c.s=clamp(Number(v.s)||0,0,c.edge.len);c.actualSpeed=clamp(Number(v.actualSpeed)||0,0,c.speed);c.roll=Number(v.roll)||0;c.rng=Number(v.rng)>>>0;c.nextMeal=Math.max(0,Number(v.nextMeal)||0);c.driverWallet=clamp(Number.isFinite(v.wallet)?v.wallet:300,0,1e7);c.driverFood=clamp(Number(v.food)||0,0,100);const slot=trafficParking[v.slot];if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}if(v.mode==='turn'&&trafficEdges[v.next]&&!c.edge.b.owner){const next=trafficEdges[v.next],curve=trafficTurns.get(c.edge.id+':'+next.id);if(curve){c.mode='turn';c.next=next;c.curve=curve;c.s=clamp(Number(v.s)||0,0,curve.len);c.edge.b.owner=c;}}else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){c.edge=parkingEdge;c.mode=v.mode;if(v.mode==='parked'){c.s=0;c.actualSpeed=0;c.returnReady=!!v.returnReady;c.parkWait=Number(v.parkWait)||0;if(v.guest){const n=trafficGuest(c),g=v.guest;if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){n.x=g.x;n.z=g.z;}n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';n.paid=!!g.paid;n.collected=!!g.collected||g.stage==='meal';n.readyAt=Number.isFinite(g.readyAt)?g.readyAt:trafficClock;n.ate=!!g.ate;n.dish=Number(g.dish)||0;c.visitor=n;trafficVisitors.push(n);n.retry=0;}else c.returnReady=true;}else{c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=clamp(Number(v.s)||0,0,c.curve.len);if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);}}}rebuildCrowd();trafficRefreshCrossers();}
+function trafficSnapshot(){
+ return {clock:trafficClock,cars:cars.map(c=>({
+  id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,
+  actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,
+  returnReady:c.returnReady,parkWait:c.parkWait,parkingWait:c.parkingWait,plan:c.plan.map(e=>e.id),
+  retreating:c.retreating,turnStopped:c.turnStopped,reentryAt:c.reentryAt,retryRetreatAt:c.retryRetreatAt,
+  holdingForWalkers:c.holdingForWalkers,backoff:c.turnBackoff?{owner:c.turnBackoff.owner.id,target:c.turnBackoff.target}:null,
+  guest:c.visitor?{
+   x:c.visitor.x,z:c.visitor.z,stage:c.visitor.stage,paid:c.visitor.paid,collected:!!c.visitor.collected,
+   readyAt:c.visitor.readyAt||0,ate:c.visitor.ate,dish:c.visitor.dish
+  }:null
+ }))};
+}
+const initialTraffic=trafficSnapshot();
+function restoreTrafficGuest(c,g){
+ if(!g||typeof g!=='object'){c.returnReady=true;return;}
+ const n=trafficGuest(c);
+ if(Number.isFinite(g.x)&&Number.isFinite(g.z)&&!blocked(g.x,g.z,{x:g.x,z:g.z,floor:0},true)){
+  n.x=g.x;n.z=g.z;
+ }
+ n.stage=['order','wait','pickup','meal','return'].includes(g.stage)?g.stage:'return';
+ n.paid=g.paid===true;n.collected=g.collected===true||n.stage==='meal';n.ate=g.ate===true;
+ n.readyAt=safeCitizenNumber(g.readyAt,trafficClock,0,trafficClock+30);
+ n.dish=Math.floor(safeCitizenNumber(g.dish,0,0,citizenMenu.length-1));
+ c.visitor=n;trafficVisitors.push(n);
+}
+function restoreTraffic(data){
+ for(const n of [...trafficVisitors])endTrafficVisit(n);
+ for(const n of trafficNodes)n.owner=null;
+ for(const p of trafficParking)p.owner=null;
+ const entries=Array.isArray(data?.cars)?data.cars:[];
+ trafficClock=safeCitizenNumber(data?.clock,0,0,1e9);trafficPlanTick=0;
+ const records=[];
+ for(const c of cars){
+  const raw=entries[c.id],initial=initialTraffic.cars[c.id];
+  const v=raw?.id===c.id&&Number.isInteger(raw.edge)&&trafficEdges[raw.edge]?raw:initial;
+  const edge=trafficEdges[v.edge],slot=Number.isInteger(v.slot)?trafficParking[v.slot]:null;
+  records[c.id]=v;
+  Object.assign(c,{
+   edge,mode:'lane',curve:null,next:null,slot:null,visitor:null,returnReady:false,turnBackoff:null,
+   retreating:false,holdingForWalkers:false,turnStopped:0,retryRetreatAt:0,mergeS:0,brake:false,
+   reentryAt:safeCitizenNumber(v.reentryAt,0,0,trafficClock+2),
+   s:safeCitizenNumber(v.s,Math.min(initial.s,edge.len),0,edge.len),actualSpeed:safeCitizenNumber(v.actualSpeed,0,0,c.speed),
+   roll:safeCitizenNumber(v.roll,0,-1e9,1e9),rng:Number.isInteger(v.rng)?v.rng>>>0:initial.rng,
+   nextMeal:safeCitizenNumber(v.nextMeal,trafficClock+initial.nextMeal,0,trafficClock+360),
+   driverWallet:safeCitizenNumber(v.wallet,initial.wallet,0,1e7),driverFood:safeCitizenNumber(v.food,initial.food,0,100),
+   parkWait:safeCitizenNumber(v.parkWait,0,0,10),parkingWait:safeCitizenNumber(v.parkingWait,0,0,9),
+   plan:(Array.isArray(v.plan)?v.plan.slice(0,trafficEdges.length):[]).filter(Number.isInteger).map(i=>trafficEdges[i]).filter(Boolean)
+  });
+  c.smoke.length=0;c.emit=0;
+  if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}
+  if(v.mode==='turn'&&Number.isInteger(v.next)&&!edge.b.owner){
+   const curve=trafficTurns.get(edge.id+':'+v.next);
+   if(curve){
+    c.mode='turn';c.next=trafficEdges[v.next];c.curve=curve;c.s=safeCitizenNumber(v.s,0,0,curve.len);
+    c.retreating=v.retreating===true;c.holdingForWalkers=v.holdingForWalkers===true;
+    c.turnStopped=safeCitizenNumber(v.turnStopped,0,0,60);
+    c.retryRetreatAt=safeCitizenNumber(v.retryRetreatAt,0,0,trafficClock+2);
+    edge.b.owner=c;
+   }
+  }else if(c.slot&&['parked','parkIn','parkOut'].includes(v.mode)){
+   c.edge=parkingEdge;c.mode=v.mode;
+   if(v.mode==='parked'){c.s=0;c.actualSpeed=0;restoreTrafficGuest(c,v.guest);}
+   else{
+    c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=safeCitizenNumber(v.s,0,0,c.curve.len);
+    if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);
+   }
+  }
+ }
+ for(const c of cars){
+  const saved=records[c.id].backoff;
+  if(c.mode!=='lane'||!Number.isInteger(saved?.owner))continue;
+  const owner=cars[saved.owner];
+  if(owner&&owner===c.edge.b.owner&&owner.edge===c.edge&&Number.isFinite(saved.target))
+   c.turnBackoff={owner,target:clamp(saved.target,0,c.edge.len)};
+ }
+ rebuildCrowd();trafficRefreshCrossers();
+}
 function trafficPanel(){panel(`<h2>Транспорт · ИИ</h2><p>Постоянных машин: ${cars.length} · приезжие водители: ${cars.length} · жителей города: ${npcs.length}</p><p>В движении: ${cars.filter(c=>c.actualSpeed>.1).length} · парковка: ${trafficParking.filter(p=>p.owner).length}/${trafficParking.length} · гостей в ресторане: ${trafficVisitors.length}</p><p>Повороты: ${trafficAudit.turns} · проезды прямо: ${trafficAudit.straight}<br>Парковки: ${trafficAudit.parking} · заказы: ${trafficAudit.orders} · обеды: ${trafficAudit.meals} · выезды: ${trafficAudit.merges}</p><p>Светофоры: ${trafficNodes.filter(n=>n.out.length>=3).length} перекрёстков, ${trafficHeads.filter(h=>h.axis!=='ped').length} автомобильных и ${trafficHeads.filter(h=>h.axis==='ped').length} пешеходных головок. Мигающий зелёный предупреждает о завершении перехода.</p><button id="backTraffic">Назад</button>`);$('backTraffic').onclick=showMenu;}
 
 // Character models: local-space smooth meshes, deterministic wardrobe and articulated gait.
