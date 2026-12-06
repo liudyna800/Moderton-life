@@ -7267,58 +7267,90 @@ function streetMapLayer(){
  const c=canvas.getContext('2d');
  c.scale(scale,scale);c.translate(-r.left,-r.top);
  const rect=(x,z,w,d,color)=>{c.fillStyle=color;c.fillRect(x-w/2,z-d/2,w,d);};
- rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#111e27');
- rect(0,0,198,198,'#293c46');
- for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,'#3b5047');
- for(const p of suburbLanes)rect(p.x,p.z,p.w,p.d,'#637479');
- for(const p of suburbLots)rect(p.x,p.z,p.w,p.d,'#49634e');
- c.strokeStyle='#ffffff13';c.lineWidth=.24;
- for(let x=-99;x<=170;x+=10){c.beginPath();c.moveTo(x,-99);c.lineTo(x,99);c.stroke();}
- for(let z=-99;z<=99;z+=10){c.beginPath();c.moveTo(-99,z);c.lineTo(170,z);c.stroke();}
- for(const p of [...civicPaveRects,bankPave,officePave,mcdPave,mcdNorthWalk,auroraPave,auroraNorthWalk])rect(p.x,p.z,p.w,p.d,'#344549');
+ rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#13222b');
+ rect(0,0,198,198,'#253741');
+ for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,'#293f3b');
+ for(const p of suburbLots){rect(p.x,p.z,p.w,p.d,'#314a40');c.strokeStyle='#567264';c.lineWidth=.19;c.strokeRect(p.x-p.w/2,p.z-p.d/2,p.w,p.d);}
+ for(const p of [...civicPaveRects,bankPave,officePave,mcdPave,mcdNorthWalk,auroraPave,auroraNorthWalk])rect(p.x,p.z,p.w,p.d,'#34434a');
  for(const p of parks){
-  rect(p.x,p.z,29,29,'#345547');
-  for(const path of p.paths)rect(path.x,path.z,path.w,path.d,'#607569');
+  rect(p.x,p.z,29,29,'#2d5646');
+  for(const path of p.paths)rect(path.x,path.z,path.w,path.d,'#738b75');
  }
- for(const p of roadSegments)rect(p.x,p.z,p.w+.7,p.d+.7,'#9cadb074');
- for(const p of roadSegments)rect(p.x,p.z,p.w,p.d,'#586e79');
- for(const p of crossingRecords)rect(p.x,p.z,p.w,p.d,'#a6b5b7');
+ const streets=[...suburbLanes,...roadSegments];
+ for(const p of streets)rect(p.x,p.z,p.w+1.6,p.d+1.6,'#25323c');
+ for(const p of streets)rect(p.x,p.z,p.w+.65,p.d+.65,'#75838a');
+ for(const p of streets)rect(p.x,p.z,p.w,p.d,'#4b5d68');
+ c.strokeStyle='#b5c4bc70';c.lineWidth=.20;c.setLineDash([2.1,2.7]);
+ for(const p of streets){if(Math.max(p.w,p.d)<16)continue;c.beginPath();if(p.w>p.d){c.moveTo(p.x-p.w/2+2,p.z);c.lineTo(p.x+p.w/2-2,p.z);}else{c.moveTo(p.x,p.z-p.d/2+2);c.lineTo(p.x,p.z+p.d/2-2);}c.stroke();}
+ c.setLineDash([]);
+ for(const p of crossingRecords)rect(p.x,p.z,p.w,p.d,'#adbabe');
  for(const b of buildings){
-  rect(b.x,b.z,b.w,b.d,b.type==='residence'||b.type==='home'?'#20313b':'#203b45');
-  c.strokeStyle='#829499';c.lineWidth=.31;
-  c.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+  const home=b.type==='residence'||b.type==='home',meta=cityMapTypes[cityMapData().find(p=>p.building===b)?.type];
+  rect(b.x+.45,b.z+.55,b.w,b.d,'#15242c');
+  rect(b.x,b.z,b.w,b.d,home?(b.privateHouse?'#82978b':'#6e8792'):'#59717d');
+  c.strokeStyle=home?'#adc0b5':meta?.color||'#8ca9b5';c.lineWidth=.28;c.strokeRect(b.x-b.w/2,b.z-b.d/2,b.w,b.d);
+  if(b.privateHouse){c.strokeStyle='#c1cdbb66';c.lineWidth=.25;c.beginPath();c.moveTo(b.x,b.z-b.d/2);c.lineTo(b.x,b.z+b.d/2);c.stroke();}
  }
  cityMapLayer=canvas;return canvas;
 }
-function drawMapIcon(c,p,x,y,r){
+function drawMapIcon(c,p,x,y,r,selected=false){
  const meta=cityMapTypes[p.type];
  if(!navigationIcons.has(p.type))navigationIcons.set(p.type,new Path2D(meta.glyph));
- c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle='#101a22';c.fill();
- c.strokeStyle=meta.color;c.lineWidth=1.15;c.stroke();
- c.save();c.translate(x-.64*r,y-.64*r);c.scale(r*1.28/24,r*1.28/24);
- c.strokeStyle=meta.color;c.lineWidth=2.2;c.lineJoin='round';c.lineCap='round';c.stroke(navigationIcons.get(p.type));c.restore();
+ c.beginPath();c.arc(x,y,r+2,0,Math.PI*2);c.fillStyle=selected?'#71e7ff':'#10212bb5';c.fill();
+ c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=selected?'#d9f8ff':'#1b303b';c.fill();
+ c.strokeStyle=selected?'#f4feff':meta.color;c.lineWidth=1.5;c.stroke();
+ c.save();c.translate(x-.67*r,y-.67*r);c.scale(r*1.34/24,r*1.34/24);
+ c.strokeStyle=selected?'#183a4a':meta.color;c.lineWidth=2.1;c.lineJoin='round';c.lineCap='round';c.stroke(navigationIcons.get(p.type));c.restore();
 }
 function drawMapPlayer(c,x,y,r){
- c.save();c.translate(x,y);c.rotate(Math.PI-player.yaw);
- c.beginPath();c.moveTo(0,-r);c.lineTo(r*.64,r*.75);c.lineTo(0,r*.42);c.lineTo(-r*.64,r*.75);c.closePath();
- c.fillStyle='#fff';c.strokeStyle='#13232c';c.lineWidth=2.5;c.stroke();c.fill();c.restore();
+ c.save();c.translate(x,y);
+ c.beginPath();c.arc(0,0,r*1.55,0,Math.PI*2);c.fillStyle='#39bdff26';c.fill();c.strokeStyle='#6cd9ff88';c.lineWidth=1;c.stroke();
+ c.rotate(Math.PI-player.yaw);
+ c.beginPath();c.moveTo(0,-r*1.12);c.lineTo(r*.68,r*.78);c.lineTo(0,r*.46);c.lineTo(-r*.68,r*.78);c.closePath();
+ c.fillStyle='#effbff';c.strokeStyle='#167cb9';c.lineWidth=2;c.stroke();c.fill();c.restore();
 }
-function paintCityMap(c,w,h,zoom,center,filter='all',matches=null){
- const toX=x=>w/2+(x-center.x)*zoom,toY=z=>h/2+(z-center.z)*zoom;
- c.fillStyle='#172329';c.fillRect(0,0,w,h);
+function mapMarkers(rows,w,h,zoom,center,filter,query=false,selected=null){
+ const mini=w<=240,toX=x=>w/2+(x-center.x)*zoom,toY=z=>h/2+(z-center.z)*zoom;
+ const items=[],placed=[],r=mini?7.5:12;
+ const ordered=rows.filter(p=>filter==='all'||filter===p.type).sort((a,b)=>Number(b===selected)-Number(a===selected)||Number(a.type==='home')-Number(b.type==='home')||Number(!!a.outdoorATM)-Number(!!b.outdoorATM));
+ for(const p of ordered){
+  const x=toX(p.x),y=toY(p.z);
+  if(x<r+2||x>w-r-2||y<r+2||y>h-r-2)continue;
+  const detailed=p===selected||p.type!=='home'||filter==='home'||query||zoom>=(mini?3.5:3.9);
+  const rr=detailed?r:2.3;
+  if(placed.some(a=>Math.hypot(x-a.x,y-a.y)<rr+a.r+4))continue;
+  const item={p,x,y,r:rr,detailed};placed.push(item);items.push(item);
+ }
+ return items;
+}
+function paintCityMap(c,w,h,zoom,center,filter='all',matches=null,query=false){
+ const toX=x=>w/2+(x-center.x)*zoom,toY=z=>h/2+(z-center.z)*zoom,mini=w<=240;
+ c.fillStyle='#13222b';c.fillRect(0,0,w,h);
  const r=mapBounds;
  c.drawImage(streetMapLayer(),toX(r.left),toY(r.top),r.width*zoom,r.height*zoom);
+ if(!mini){
+  const labels=[['СЕВЕРНЫЙ РАЙОН',0,-171],['ЗАПАДНЫЙ РАЙОН',-158,-70],['ЦЕНТР',-5,-8],['ВОСТОЧНЫЙ РАЙОН',232,-70],['ЮЖНЫЙ РАЙОН',0,171]];
+  c.save();c.textAlign='center';c.font='700 12px system-ui';c.strokeStyle='#13242d';c.lineWidth=5;c.fillStyle='#c8dbd6';
+  for(const [label,x,z] of labels){const px=toX(x),py=toY(z);if(px>64&&px<w-64&&py>26&&py<h-28){c.strokeText(label,px,py);c.fillText(label,px,py);}}
+  c.restore();
+ }
  drawGuidanceLine(c,toX,toY);
- const iconSize=w<=240?9.2:14;
- for(const p of matches||cityMapData()){
-  if(filter!=='all'&&p.type!==filter)continue;
-  const x=toX(p.x),y=toY(p.z);
-  if(x>iconSize&&x<w-iconSize&&y>iconSize&&y<h-iconSize)drawMapIcon(c,p,x,y,iconSize);
+ const markers=mapMarkers(matches||cityMapData(),w,h,zoom,center,filter,query,mapPin);
+ for(const item of markers){
+  const {p,x,y,r,detailed}=item;
+  if(detailed)drawMapIcon(c,p,x,y,r,p===mapPin);
+  else{c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle='#d2e6d6a0';c.fill();}
  }
  drawMapPin(c,toX,toY,w,h);
- drawMapPlayer(c,toX(player.x),toY(player.z),w<=240?10:12);
- c.fillStyle='#f1f6f5';c.strokeStyle='#14222b';c.lineWidth=3;c.font='800 12px system-ui';c.textAlign='center';c.strokeText('N',13,19);c.fillText('N',13,19);
- return {toX,toY};
+ const px=toX(player.x),py=toY(player.z);
+ if(px>=0&&px<=w&&py>=0&&py<=h)drawMapPlayer(c,px,py,mini?8:11);
+ c.save();c.textAlign='center';c.font='800 '+(mini?11:15)+'px system-ui';c.fillStyle='#e8f5fa';
+ c.beginPath();c.arc(mini?14:24,mini?15:25,mini?11:19,0,Math.PI*2);c.fillStyle='#142b36ee';c.fill();c.fillStyle='#e8f5fa';c.fillText('N',mini?14:24,mini?19:30);c.restore();
+ if(!mini){
+  const length=zoom*50,x=22,y=h-21;c.strokeStyle='#edf6fb';c.lineWidth=2;c.beginPath();c.moveTo(x,y-5);c.lineTo(x,y);c.lineTo(x+length,y);c.lineTo(x+length,y-5);c.stroke();
+  c.font='600 12px system-ui';c.textAlign='left';c.fillStyle='#edf6fb';c.fillText('50 м',x,y-9);
+ }
+ return {toX,toY,markers};
 }
 let minimapFloorLayer=null,minimapFloor=null;
 function drawMiniNavigation(b,level){
@@ -7351,79 +7383,115 @@ function drawMiniNavigation(b,level){
  map.fillStyle='#e8f7ec';map.font='bold 10px system-ui';map.textAlign='left';map.fillText('ЭТАЖ '+(player.floor+1),7,13);
 }
 function cityMapPanel(){
- panel(`<section class="navigationPanel"><div class="navHeader"><div><h2>Карта города</h2><span class="navCaption">Выбери место или коснись карты</span></div><button id="navClose">В игру</button></div>
- <div class="cityMapFrame"><canvas id="cityMap" width="750" height="566" aria-label="Карта Модертона"></canvas>
- <div class="navZoom"><button id="navPlus" aria-label="Приблизить">+</button><button id="navMinus" aria-label="Отдалить">−</button><button id="navLocate" aria-label="Показать моё положение">◎</button></div></div>
- <div class="navTools"><label>Поиск<input id="navSearch" type="search" placeholder="Например, Аврора" autocomplete="off"></label><label>Категория<select id="navFilter"><option value="all">Все места</option></select></label><label>Место<select id="navPlace"></select></label></div>
- <div class="navSummary"><p id="navStatus" class="navStatus" role="status"></p><button id="removePin">Убрать метку</button></div></section>`);
- const canvas=$('cityMap'),c=canvas.getContext('2d'),filter=$('navFilter'),search=$('navSearch'),select=$('navPlace'),rows=cityMapData();
+ panel(`<section class="navigationPanel cityAtlas"><div class="atlasHeader"><div><div class="atlasKicker">MODERTON · НАВИГАЦИЯ</div><h2>Карта города</h2><span class="atlasSub">Районы, адреса и пешие маршруты</span></div><button id="navClose" aria-label="Закрыть карту">В игру <span>×</span></button></div>
+ <div class="atlasLayout"><div class="atlasMapColumn"><div class="cityMapFrame atlasFrame"><canvas id="cityMap" width="960" height="780" aria-label="Интерактивная карта Модертона"></canvas>
+ <div class="navZoom"><button id="navPlus" aria-label="Приблизить">+</button><button id="navMinus" aria-label="Отдалить">−</button><button id="navLocate" aria-label="Моё положение">◎</button><button id="navReset" aria-label="Весь город">▣</button></div><span id="navScale" class="atlasScale"></span><span class="atlasNorth">Север сверху</span></div>
+ <div class="atlasRoute"><div><span class="atlasKicker">МАРШРУТ</span><p id="navStatus" role="status"></p></div><button id="removePin">Сбросить</button></div></div>
+ <aside class="atlasSidebar"><label class="atlasSearch"><span>Поиск места</span><input id="navSearch" type="search" placeholder="Дом, магазин, банкомат…" autocomplete="off"></label>
+ <div class="atlasTabs"><button data-nav="all" aria-pressed="true">Все</button><button data-nav="services" aria-pressed="false">Места</button><button data-nav="home" aria-pressed="false">Дома</button></div>
+ <label class="atlasCategory">Категория<select id="navFilter"><option value="all">Все категории</option></select></label>
+ <div class="atlasResultsHeader"><strong>Места рядом</strong><span id="navCount"></span></div><div id="navResults" class="atlasResults"></div><button id="navMore" class="atlasMore">Показать ещё</button>
+ <div class="atlasHint">Нажми на место, чтобы построить маршрут. Перетаскивай карту и меняй масштаб колесом или двумя пальцами.</div></aside></div></section>`);
+ const W=960,H=780,canvas=$('cityMap'),c=canvas.getContext('2d'),filter=$('navFilter'),search=$('navSearch'),rows=cityMapData();
  const midpoint={x:mapBounds.left+mapBounds.width/2,z:mapBounds.top+mapBounds.height/2};
- const center={...midpoint},minZoom=750/mapBounds.width,maxZoom=minZoom*3.5;
- let zoom=minZoom,matched=rows,gesture=null;
+ const center={...midpoint},minZoom=Math.min(W/mapBounds.width,H/mapBounds.height),maxZoom=minZoom*5;
+ let zoom=minZoom,matched=rows,mode='all',limit=18,markers=[],query='',gesture=null;
+ const pointers=new Map();
  for(const [type,meta] of Object.entries(cityMapTypes))if(rows.some(p=>p.type===type))filter.add(new Option(meta.label,type));
- function refresh(){
-  paintCityMap(c,750,566,zoom,center,filter.value,matched);
-  $('navStatus').textContent=mapPin?mapPin.name+' · '+(guidance.mode==='arrived'?'На месте':Number.isFinite(guidance.remaining)?'Пешком '+guidanceDistance():guidance.status):'Выбери точку назначения';
-  $('removePin').disabled=!mapPin;
-  $('navPlus').disabled=zoom>=maxZoom;
-  $('navMinus').disabled=zoom<=minZoom;
- }
- function choices(){
-  const query=search.value.trim().toLocaleLowerCase('ru');
-  matched=rows.filter(p=>(filter.value==='all'||p.type===filter.value)&&p.name.toLocaleLowerCase('ru').includes(query));
-  select.replaceChildren(new Option(matched.length?'Выбрать место':'Ничего не найдено',''));
-  for(const p of matched)select.add(new Option(p.name,String(rows.indexOf(p))));
-  if(matched.includes(mapPin))select.value=String(rows.indexOf(mapPin));
-  refresh();
- }
- function canvasPosition(e){
-  const box=canvas.getBoundingClientRect(),scale=Math.min(box.width/750,box.height/566);
-  return {px:(e.clientX-box.left-(box.width-750*scale)/2)/scale,py:(e.clientY-box.top-(box.height-566*scale)/2)/scale,scale};
- }
- function pinAt(e){
-  const {px,py,scale}=canvasPosition(e);
-  if(px<0||px>750||py<0||py>566)return;
-  const point={x:center.x+(px-375)/zoom,z:center.z+(py-283)/zoom};
-  const closest=matched.reduce((best,p)=>!best||dist(point,p)<dist(point,best)?p:best,null);
-  if(closest&&dist(closest,point)<=16/(zoom*scale)){
-   selectMapPin(closest);select.value=String(rows.indexOf(closest));refresh();return;
-  }
-  const target=cityBounds(point.x,point.z)&&walkingAnchor(point);
-  if(target){selectMapPin({...target,destination:target,name:'Метка на карте'});select.value='';refresh();}
- }
  function clampCenter(){
-  const xRoom=mapBounds.width/2-375/zoom,zRoom=Math.max(0,mapBounds.height/2-283/zoom);
+  const xRoom=Math.max(0,mapBounds.width/2-W/2/zoom),zRoom=Math.max(0,mapBounds.height/2-H/2/zoom);
   center.x=clamp(center.x,midpoint.x-xRoom,midpoint.x+xRoom);
   center.z=clamp(center.z,midpoint.z-zRoom,midpoint.z+zRoom);
  }
- function scaleMap(factor,x=375,y=283){
-  const next=clamp(zoom*factor,minZoom,maxZoom);
-  center.x+=(x-375)*(1/zoom-1/next);center.z+=(y-283)*(1/zoom-1/next);
-  zoom=next;clampCenter();refresh();
+ function refresh(){
+  markers=paintCityMap(c,W,H,zoom,center,mode==='home'?'home':filter.value,matched,!!query).markers;
+  $('navStatus').textContent=mapPin?mapPin.name+' · '+(guidance.mode==='arrived'?'На месте':Number.isFinite(guidance.remaining)?'Пешком '+guidanceDistance():guidance.status):'Выбери место или точку на карте';
+  $('removePin').disabled=!mapPin;
+  $('navPlus').disabled=zoom>=maxZoom-.0001;$('navMinus').disabled=zoom<=minZoom+.0001;
+  $('navScale').textContent=(zoom/minZoom).toFixed(1)+'×';
+  for(const el of $('navResults').children)el.setAttribute('aria-pressed',String(rows[Number(el.dataset.index)]===mapPin));
+ }
+ function setPin(p,focus=false){
+  selectMapPin(p);
+  if(focus&&p){center.x=p.x;center.z=p.z;zoom=Math.max(zoom,minZoom*2.25);clampCenter();}
+  refresh();
+ }
+ function renderResults(){
+  const list=$('navResults');list.replaceChildren();$('navCount').textContent=matched.length+' мест';
+  const ordered=matched.slice().sort((a,b)=>dist(player,a)-dist(player,b));
+  for(const p of ordered.slice(0,limit)){
+   const b=document.createElement('button'),icon=document.createElement('i'),body=document.createElement('span'),name=document.createElement('strong'),detail=document.createElement('small'),distance=document.createElement('b');
+   b.className='atlasResult';b.dataset.index=String(rows.indexOf(p));b.setAttribute('aria-pressed',String(p===mapPin));
+   icon.style.background=cityMapTypes[p.type].color;icon.setAttribute('aria-hidden','true');
+   name.textContent=p.name;detail.textContent=cityMapTypes[p.type].label;
+   distance.textContent=Math.round(dist(player,p))+' м';body.append(name,detail);b.append(icon,body,distance);b.onclick=()=>setPin(p,true);list.append(b);
+  }
+  if(!matched.length){const empty=document.createElement('p');empty.className='atlasEmpty';empty.textContent='Ничего не найдено. Измени поиск или категорию.';list.append(empty);}
+  $('navMore').hidden=matched.length<=limit;
+ }
+ function choices(){
+  query=search.value.trim().toLocaleLowerCase('ru');limit=18;
+  matched=rows.filter(p=>(mode!=='services'||p.type!=='home')&&(mode!=='home'||p.type==='home')&&(filter.value==='all'||p.type===filter.value)&&(!query||(p.name+' '+cityMapTypes[p.type].label).toLocaleLowerCase('ru').includes(query)));
+  renderResults();refresh();
+ }
+ function canvasPosition(e){
+  const box=canvas.getBoundingClientRect(),scale=Math.min(box.width/W,box.height/H);
+  return {px:(e.clientX-box.left-(box.width-W*scale)/2)/scale,py:(e.clientY-box.top-(box.height-H*scale)/2)/scale,scale};
+ }
+ function pinAt(e){
+  const {px,py,scale}=canvasPosition(e);
+  if(px<0||px>W||py<0||py>H)return;
+  const item=markers.reduce((best,a)=>Math.hypot(a.x-px,a.y-py)<=Math.max(a.r+5,9/scale)&&(!best||Math.hypot(a.x-px,a.y-py)<Math.hypot(best.x-px,best.y-py))?a:best,null);
+  if(item){setPin(item.p);return;}
+  const point={x:center.x+(px-W/2)/zoom,z:center.z+(py-H/2)/zoom};
+  const building=matched.find(p=>p.building&&Math.abs(point.x-p.x)<=p.building.w/2&&Math.abs(point.z-p.z)<=p.building.d/2);
+  if(building){setPin(building);return;}
+  const target=cityBounds(point.x,point.z)&&walkingAnchor(point);
+  if(target)setPin({...target,destination:target,name:'Метка на карте'});
+ }
+ function scaleMap(factor,x=W/2,y=H/2){
+  const n=clamp(zoom*factor,minZoom,maxZoom);
+  center.x+=(x-W/2)*(1/zoom-1/n);center.z+=(y-H/2)*(1/zoom-1/n);
+  zoom=n;clampCenter();refresh();
+ }
+ function pinchState(){
+  const [a,b]=[...pointers.values()];return {x:(a.px+b.px)/2,y:(a.py+b.py)/2,d:Math.max(1,Math.hypot(a.px-b.px,a.py-b.py))};
  }
  canvas.onpointerdown=e=>{
-  if(gesture)return;
-  const p=canvasPosition(e);gesture={id:e.pointerId,x:p.px,y:p.py,initialX:p.px,initialY:p.py,dragging:false};
-  canvas.setPointerCapture(e.pointerId);
+  if(pointers.size>=2)return;
+  const p=canvasPosition(e);pointers.set(e.pointerId,p);canvas.setPointerCapture(e.pointerId);
+  gesture=pointers.size===2?{pinch:pinchState(),dragging:true}:{id:e.pointerId,x:p.px,y:p.py,initialX:p.px,initialY:p.py,dragging:false};
  };
  canvas.onpointermove=e=>{
-  if(gesture?.id!==e.pointerId)return;
-  const p=canvasPosition(e),g=gesture;
-  if(!g.dragging&&Math.hypot(p.px-g.initialX,p.py-g.initialY)*p.scale>6)g.dragging=true;
+  if(!pointers.has(e.pointerId)||!gesture)return;
+  const p=canvasPosition(e);pointers.set(e.pointerId,p);
+  if(pointers.size===2){
+   const g=gesture.pinch||pinchState(),n=pinchState(),nextZoom=clamp(zoom*n.d/g.d,minZoom,maxZoom);
+   center.x+=(g.x-W/2)/zoom-(n.x-W/2)/nextZoom;center.z+=(g.y-H/2)/zoom-(n.y-H/2)/nextZoom;
+   zoom=nextZoom;gesture={pinch:n,dragging:true};clampCenter();refresh();return;
+  }
+  const g=gesture;if(!g.dragging&&Math.hypot(p.px-g.initialX,p.py-g.initialY)*p.scale>6)g.dragging=true;
   if(g.dragging){center.x-=(p.px-g.x)/zoom;center.z-=(p.py-g.y)/zoom;clampCenter();refresh();}
   g.x=p.px;g.y=p.py;
  };
- canvas.onpointerup=e=>{if(gesture?.id===e.pointerId){const tap=!gesture.dragging;gesture=null;if(tap)pinAt(e);}};
- canvas.onpointercancel=()=>{gesture=null;};
- canvas.onlostpointercapture=()=>{gesture=null;};
+ function endPointer(e,tap){
+  if(!pointers.has(e.pointerId))return;
+  const choose=tap&&pointers.size===1&&gesture&&!gesture.dragging;pointers.delete(e.pointerId);
+  if(pointers.size){const [id,p]=[...pointers.entries()][0];gesture={id,x:p.px,y:p.py,initialX:p.px,initialY:p.py,dragging:true};}
+  else gesture=null;
+  if(choose)pinAt(e);
+ }
+ canvas.onpointerup=e=>endPointer(e,true);canvas.onpointercancel=e=>endPointer(e,false);canvas.onlostpointercapture=e=>endPointer(e,false);
  canvas.addEventListener('wheel',e=>{e.preventDefault();const p=canvasPosition(e);scaleMap(e.deltaY<0?1.22:1/1.22,p.px,p.py);},{passive:false});
- $('navPlus').onclick=()=>scaleMap(1.4);
- $('navMinus').onclick=()=>scaleMap(1/1.4);
- $('navLocate').onclick=()=>{center.x=player.x;center.z=player.z;zoom=Math.max(zoom,minZoom*1.8);clampCenter();refresh();};
- filter.onchange=choices;search.oninput=choices;
- select.onchange=()=>{if(select.value!==''){selectMapPin(rows[Number(select.value)]);refresh();}};
- $('removePin').onclick=()=>{selectMapPin(null);select.value='';refresh();};
- $('navClose').onclick=hidePanel;choices();
+ $('navPlus').onclick=()=>scaleMap(1.4);$('navMinus').onclick=()=>scaleMap(1/1.4);
+ $('navLocate').onclick=()=>{center.x=player.x;center.z=player.z;zoom=Math.max(zoom,minZoom*2);clampCenter();refresh();};
+ $('navReset').onclick=()=>{Object.assign(center,midpoint);zoom=minZoom;refresh();};
+ for(const el of document.querySelectorAll('.atlasTabs [data-nav]'))el.onclick=()=>{
+  mode=el.dataset.nav;filter.value='all';for(const b of document.querySelectorAll('.atlasTabs [data-nav]'))b.setAttribute('aria-pressed',String(b===el));choices();
+ };
+ filter.onchange=()=>{mode='all';for(const b of document.querySelectorAll('.atlasTabs [data-nav]'))b.setAttribute('aria-pressed',String(b.dataset.nav==='all'));choices();};
+ search.oninput=choices;$('navMore').onclick=()=>{limit+=24;renderResults();};
+ $('removePin').onclick=()=>setPin(null);$('navClose').onclick=hidePanel;choices();
 }
 function inventoryPanel(fromMenu=false){
  let filter='all';
@@ -7500,7 +7568,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 222</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 222 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 223</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 223 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
