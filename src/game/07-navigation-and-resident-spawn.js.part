@@ -33,7 +33,7 @@ Object.assign(homeRooms,{tv:/Гостиная|Кухня-гостиная/,readh
 function homeFixture(h,mode){const rooms=h.b.floors[h.f].rooms.filter(r=>r.apartment===h.number&&homeRooms[mode]?.test(r.name));for(const r of rooms){const m=(r.furniture||[]).find(o=>homePatterns[mode]?.test(o.name));if(m)return {room:r,m};}return rooms.length?{room:rooms[0],m:null}:null;}
 function apartmentTarget(h,mode){const v=homeFixture(h,mode);if(v){if(v.m){const m=v.m;return {x:m.x+m.fx*(m.depth/2+.36),z:m.z+m.fz*(m.depth/2+.36)};}return{x:v.room.x,z:v.room.z};}return{x:h.b.x+h.side*2.1,z:h.b.z};}
 const jobPattern={work:/Рабочий стол/,cafe:/Кухня кафе|Столик кафе|Кухня/,shop:/Касса|Товары/,library:/Книжные|чтения/i,gym:/Тренажёр/};
-function jobTarget(n){const b=n.work.building;if(b.mcd&&n.mcdStation)return n.mcdStation;if(b.bank&&n.bankStation)return n.bankStation;if(b.aurora&&n.auroraStation)return n.auroraStation;if(b.kiosk)return b.staffPoint;if(n.desk?.approaches.length)return n.desk.approaches[0];return roomTarget(b,n.workFloor,null,jobPattern[n.work.type])||roomTarget(b,n.workFloor,null,/./)||liftPoint(b,n.workFloor);}
+function jobTarget(n){const b=n.work.building;if(b.mcd&&n.mcdStation)return n.mcdStation;if(b.bank&&n.bankStation)return n.bankStation;if(b.aurora&&n.auroraStation)return n.auroraStation;if(b.pharmacy)return b.staffPoints[n.id%b.staffPoints.length];if(b.kiosk)return b.staffPoint;if(n.desk?.approaches.length)return n.desk.approaches[0];return roomTarget(b,n.workFloor,null,jobPattern[n.work.type])||roomTarget(b,n.workFloor,null,/./)||liftPoint(b,n.workFloor);}
 const crowdAudit={reservations:0,reroutes:0,yields:0,liftWaits:0,pockets:0,recoveries:0};
 const BODY_SPACE=.50,STATION_SPACE=.86;
 function modertonCrowdGap(before,after,gap=.50){

@@ -139,6 +139,7 @@ function newspaperPanel(){
 
 // Shared map layers. The static street plan is rendered once, then reused by both views.
 const cityMapTypes={
+ pharmacy:{label:'Аптеки',color:'#67e0ad',glyph:'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z'},
  church:{label:'Церкви',color:'#e4d6a4',glyph:'M12 2v6m-3-3h6M4 13l8-6 8 6v8H4zM10 21v-5h4v5'},
  home:{label:'Дома',color:'#9ce4b0',glyph:'M3 10 12 3l9 7M5 9v11h14V9M10 20v-6h4v6'},
  shop:{label:'Магазины',color:'#ffd378',glyph:'M4 8h16l1 13H3L4 8Zm4 1V7a4 4 0 0 1 8 0v2'},
@@ -332,7 +333,7 @@ function cityMapData(){
  if(cityMapPlaces)return cityMapPlaces;
  cityMapPlaces=places.map(p=>{
   const b=p.building;
-  const type=b?.civic?'civic':b?.bank?'bank':p.type==='cafe'||b?.mcd?'food':p.type==='residence'?'home':p.type;
+  const type=b?.pharmacy?'pharmacy':b?.civic?'civic':b?.bank?'bank':p.type==='cafe'||b?.mcd?'food':p.type==='residence'?'home':p.type;
   const destination=b?gateClearOut(b):{x:p.x,z:p.z};
   return {name:p.name,type:cityMapTypes[type]?type:'work',x:b?.x??p.x,z:b?.z??p.z,building:b,destination};
  });
