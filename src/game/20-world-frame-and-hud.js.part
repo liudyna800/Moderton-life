@@ -182,3 +182,41 @@ function initializeVenuePopulation(){
  for(const [b,mode,count] of [[mcdonalds,'mcdOrder',4],[privatBank,'bankVisit',4]]){if(!publicHours(b)||minutes>b.business.close-35)continue;let placed=0;const candidates=npcs.filter(n=>!n.task&&n.work.building!==b&&(minutes<n.shiftStart-45||minutes>=n.shiftEnd)&&n.energy>32&&n.hygiene>=24&&n.food>26&&(b.bank?n.wallet>=100&&lifeNow()>=(n.nextBank||0):n.wallet>=55&&lifeNow()>=(n.nextMcd||0)&&!n.mcdPending)).sort((a,c)=>dist(a,b)-dist(c,b));for(const n of candidates){const task=venueTask(n,mode);if(!task)continue;if(taskSpots(n,task).some(p=>position(n,{...task,point:p}))&&++placed>=count)break;}}
  syncUniforms();
 }
+
+ 
+// Restoring saved coordinates resets tasks. Re-establish the new venues AFTER that restore.
+// Startup only: reuse existing residents, never spawn duplicate actors.
+function initializeNewFoodPopulation(){
+ updateBusinesses(0,true);rebuildCrowd();
+ const audit={workers:0,customers:0,kiosks:shawarmaKiosks.length,locations:[]};
+ function place(n,task){
+  const p=task.point;if(!p||blocked(p.x,p.z,{...p,floor:0},true)||!stationFree(n,task,p)||player.floor===0&&dist(p,player)<.85)return false;
+  resetResidentNavigation(n);
+  Object.assign(n,{x:p.x,z:p.z,floor:0,task,goal:task.place,path:[],arrived:true,activity:0,think:4,state:task.state,angle:p.yaw??0,walkVelocity:0});
+  if(n.pose)Object.assign(n.pose,{x:n.x,rx:n.x,motionX:n.x,z:n.z,rz:n.z,motionZ:n.z,ground:actorGround(n),heading:n.angle,walk:0,sit:0,sitTime:0,seat:null,lying:null});
+  updateCrowdCell(n);return true;
+ }
+ const assigned=new Set();
+ for(const b of [...shawarmaKiosks,podorozhnyk]){
+  if(!publicHours(b))continue;
+  const list=b.shawarma?shawarmaStaff:pharmacyStaff;
+  const active=list.filter(n=>n.work.building===b&&minutes>=n.shiftStart&&minutes<n.shiftEnd);
+  let workers=0,customers=0;
+  for(const n of active){
+   if(n.energy<18||n.food<26||n.hygiene<24)continue;
+   const task={id:'work',b,f:0,point:jobTarget(n),place:b.place,mode:'work',state:n.workAction,duration:Infinity};
+   if(place(n,task)){assigned.add(n);workers++;audit.workers++;}
+  }
+  // Put one real customer at the staffed counter and one in its queue, using existing wallets.
+  if(b.shawarma&&workers&&minutes<b.business.close-25){
+   const candidates=npcs.filter(n=>!assigned.has(n)&&!n.priest&&!n.work.building.shawarma&&!n.work.building.pharmacy&&!n.mcdPending&&(n.flexible||minutes<n.shiftStart-45||minutes>=n.shiftEnd)&&(!n.task||!['work','sleep','bankVisit','mcdOrder'].includes(n.task.mode))&&n.wallet>=85&&n.food>=30&&n.food<90&&n.energy>=30&&n.hygiene>=25&&lifeNow()>=(brainOf(n).nextShawarma||0)).sort((a,c)=>dist(a,b)-dist(c,b));
+   for(const n of candidates){
+    const task=shawarmaVisit(n,b);if(!task)continue;
+    if(place(n,task)){if(task.queue)serviceTicket(n,b,task.serviceKind);assigned.add(n);customers++;audit.customers++;}
+    if(customers>=2)break;
+   }
+  }
+  audit.locations.push({name:b.name,x:b.x,z:b.z,workers,customers});
+ }
+ syncUniforms();return audit;
+}

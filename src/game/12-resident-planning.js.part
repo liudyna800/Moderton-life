@@ -43,7 +43,7 @@ function smartSelect(n,t,shift,night,recent){const B=brainOf(n),agenda=smartAgen
  if(n.energy<78)add('rest',(82-n.energy)*1.75,'Нужно восстановить силы',()=>homeTask(n,'rest'));
  if(n.hygiene<75)add('wash',(80-n.hygiene)*1.85,'Нужно привести себя в порядок',()=>homeTask(n,'wash'));
  if(pantry<4&&n.wallet>=12)add('selectgoods',30+(4-pantry)*17+(100-n.food)*.42,'Запасы продуктов заканчиваются',()=>shopTask(n));
- if(n.wallet>=85&&n.food<79&&now>=(B.nextShawarma||0))add('shawarmaVisit',22+(87-n.food)*1.55+(n.id%7)*2+(pantry===0?20:0),'Хочется свежей шаурмы',()=>shawarmaVisit(n));
+ if(n.wallet>=85&&n.food<88&&now>=(B.nextShawarma||0))add('shawarmaVisit',36+(92-n.food)*1.55+(n.id%7)*3+(pantry===0?20:0),'Хочется свежей шаурмы',()=>shawarmaVisit(n));
  if(n.wallet>=55&&n.food<82&&now>=(n.nextMcd||0))add('mcdOrder',15+(86-n.food)*1.4+(pantry===0?36:0)+p.social*.4,'Хочется поесть вне дома',()=>venueTask(n,'mcdOrder'));
  if((n.wallet>=240||(n.wallet<110&&n.npcBank>=50))&&now>=(n.nextBank||0))add('bankVisit',28+(n.wallet<110?75:Math.min(20,n.wallet/80))+p.thrift*.55,'Нужно распорядиться деньгами',()=>venueTask(n,'bankVisit'));
  if(now>=(n.civicNext||0)&&minutes>=540+(n.id*37)%360&&n.id%4===day%4)add('civicVisit',42+(n.civicFile?85:0)+p.thrift*.4,'Нужно получить городскую услугу',()=>civicVisit(n));
@@ -102,7 +102,7 @@ function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow
    const resumed=resumeLeisure(n,t);if(resumed)return resumed;
    const visit=sharedBench(n);if(visit)return visit;
   }
- }if(!shift){const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
+ }if(!shift){const smart=smartSelect(n,t,shift,night,recent);if(smart)return smart;}if(!shift&&n.energy>25&&n.food>15){if(n.id%4===day%4&&minutes>=540+(n.id*37)%360&&!(L.failed.civicVisit>speechClock)){const c=civicVisit(n);if(c&&gateAvailable(n,c))return c;}if(n.food<80&&n.wallet>=85&&now>=(brainOf(n).nextShawarma||0)&&n.id%3===day%3){const s=shawarmaVisit(n);if(s&&gateAvailable(n,s))return s;}const visit=selectVenueTask(n,t);if(visit)return visit;}if(!shift&&t>460&&t<1280&&n.energy>24&&n.food>30&&speechClock>=(n.nextPublic||0)){
  const due=mode=>!(L.failed[mode]>speechClock),outside=!buildingAt(n)&&!onRoad(n.x,n.z),group=n.id%5;
  const modes=(n.waste>0&&outside)?['trash','bench','buswait']:group===0?['buswait','bench']:group===1||group===2?['bench','buswait']:group===3&&n.waste>0?['trash','bench']:['bench','buswait'];
  for(const mode of modes){if(!due(mode))continue;const a=leisureTask(n,mode,t);if(a&&dist(n,a.point)<(outside?35:48)&&gateAvailable(n,a)){return a;}}
@@ -112,7 +112,7 @@ function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow
  if(!n.shoppingIntent&&money&&stock&&t>420&&t<1280&&now>=L.nextShop&&(!shift||n.food<35)&&(pantry<2||pantry<5&&t>=960||pantry<3&&n.food<60)){n.shoppingIntent={until:speechClock+260,announced:false};}
  if(n.shoppingIntent&&money&&stock&&!(L.failed.shop>speechClock)&&!(L.failed.selectgoods>speechClock)){const a=shopTask(n);if(a&&gateAvailable(n,a))return a;}
  if(n.shoppingIntent&&(!money||!stock)){n.shoppingIntent=null;L.shopPhase=null;L.shopId=null;L.nextShop=now+40;groceryAudit.postponed++;}
- if(shift){const mid=(n.shiftStart+n.shiftEnd)/2;const breakDue=t>=mid-8&&t<=mid+40&&atWork&&!(L.failed.workbreak>speechClock)&&(L.breakDay!==day||L.breakShift!==n.shiftStart);if(breakDue){return leisureTask(n,'workbreak',t);}if(n.food<35&&pantry>0)return homeTask(n,'eat');return work();}
+ if(shift&&n.work.building.shawarma&&n.food>=35&&n.energy>=24&&n.hygiene>=26){return work();}if(shift){const mid=(n.shiftStart+n.shiftEnd)/2;const breakDue=t>=mid-8&&t<=mid+40&&atWork&&!(L.failed.workbreak>speechClock)&&(L.breakDay!==day||L.breakShift!==n.shiftStart);if(breakDue){return leisureTask(n,'workbreak',t);}if(n.food<35&&pantry>0)return homeTask(n,'eat');return work();}
  // Score personal choices, with cooldown, distance bias, and deterministic small variation.
  const opts=[];const offer=(mode,score)=>{if(recent(mode,mode==='shop'?75:mode==='eat'?23:32))score-=70;if(n.lastMode===mode)score-=36;if((L.failed[mode]||0)>speechClock)return;const val=((n.id*17+Math.floor(now/10)*13+mode.length*7)%19)-9;opts.push({mode,score:score+val+(brainOf(n).habit[mode]||0)*.65});};
  offer('eat',(78-n.food)*1.7+(pantry>0?18:-45));offer('wash',(82-n.hygiene)*1.25);offer('shower',(75-n.hygiene)*1.45);offer('rest',(85-n.energy)*1.45+p.home);offer('quiet',(82-n.energy)*1.3+p.home);offer('breakfast',t<610&&pantry>0?48+(65-n.food)*.5:-30);offer('tea',(n.groceries?.tea||n.groceries?.water)?23+p.home*.35:-35);offer('dishes',33+(n.lastMode==='eat'?20:0));offer('cleanroom',(100-L.clean)*1.5+p.home*.5);offer('laundry',25+p.home*.4);offer('mealprep',pantry>0?34:4);offer('checklist',pantry<4?34:6);offer('journal',22+p.study*.65);offer('stretch',20+p.fitness);offer('tv',22+p.home);offer('readhome',22+p.study);offer('phone',22+(90-n.social)*.24);offer('plants',18+p.home*.5);offer('dress',t<650?35:13);offer('tidy',18+p.home*.6);

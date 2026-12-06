@@ -53,8 +53,9 @@ while(pharmacyStaff.length<4&&pharmacyPool.length){const n=pharmacyPool.pop();n.
 while(pharmacyStaff.length>4){const n=pharmacyStaff.pop(),b=buildings.filter(b=>b.kiosk).sort((a,b)=>npcs.filter(n=>n.work.building===a).length-npcs.filter(n=>n.work.building===b).length)[0];if(b){n.work=b.place;n.workFloor=0;n.job='Продавец';n.workAction='Обслуживает покупателей';}}
 for(const [i,n] of pharmacyStaff.entries()){n.workFloor=0;n.desk=null;n.pharmacyStation=podorozhnyk.staffPoints[i%2];n.job='Фармацевт';n.workAction='Обслуживает покупателей в аптеке';}
  // Existing residents are assigned to the new kitchens, with staggered shifts.
-const shawarmaStaff=[],shawarmaPool=npcs.filter(n=>!n.flexible&&!n.mayor&&n.work.type==='cafe'&&!n.work.building.mcd);
-for(const b of shawarmaKiosks){for(let i=0;i<2;i++){const n=shawarmaPool.shift();if(!n)break;n.work=b.place;n.workFloor=0;n.desk=null;n.job='Повар шаурмичной';n.workAction='Готовит и выдаёт шаурму';shawarmaStaff.push(n);}}
+const shawarmaStaff=[],shawarmaPool=npcs.filter(n=>!n.flexible&&!n.mayor&&n.work.type==='cafe'&&!n.work.building.mcd&&!n.work.building.shawarma);
+const shawarmaReserve=npcs.filter(n=>n.flexible&&n.job==='самозанятый').slice(0,12);
+for(const b of shawarmaKiosks){for(let i=0;i<2;i++){const n=shawarmaPool.shift()||shawarmaReserve.shift();if(!n)break;n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job='Повар шаурмичной';n.workAction='Готовит и выдаёт шаурму';shawarmaStaff.push(n);}}
  // Civic employees work during overlapping public opening hours, with reserved desks.
 const civicStaff=npcs.filter(n=>n.work.building===cityHall),civicSeats=cityHall.floors.flatMap(f=>f.workstations.filter(s=>s.approaches.length).map(seat=>({seat,f:f.f})));
 const civicJobs=[['секретарь','Секретариат','Регистрирует обращения'],['администратор','Ресепшен','Принимает посетителей'],['специалист','Отдел справок','Готовит справки'],['юрист','Юридический отдел','Проверяет документы'],['бухгалтер','Финансовый отдел','Проверяет бюджет'],['кадровик','Кадровый отдел','Обновляет кадровые записи'],['помощник мера','Приёмная','Ведёт запись на приём'],['сотрудник','Открытый офис','Обрабатывает заявления']];
@@ -126,7 +127,7 @@ for(const [i,n] of mcdStaff.entries()){const h=mcdonalds.business,late=i>=6,mid=
 const phHours=podorozhnyk.business,phMid=Math.floor((phHours.open+phHours.close)/2);
 for(const [i,n] of pharmacyStaff.entries()){n.shiftStart=i<2?phHours.open:phMid;n.shiftEnd=pharmacyStaff.length<=2?phHours.close:i<2&&pharmacyStaff.length>i+2?phMid:phHours.close;n.keyholder=true;}
 phHours.keeper=pharmacyStaff[0]||phHours.keeper;
-for(const b of shawarmaKiosks){const h=b.business;h.open=540;h.close=1320;const workers=shawarmaStaff.filter(n=>n.work.building===b),mid=Math.floor((h.open+h.close)/2);for(const [i,n] of workers.entries()){n.shiftStart=i===0?h.open:mid;n.shiftEnd=i===0&&workers.length>1?mid:h.close;n.keyholder=true;}h.keeper=workers[0]||null;}
+for(const b of shawarmaKiosks){const h=b.business;h.open=480;h.close=1320;const workers=shawarmaStaff.filter(n=>n.work.building===b),mid=Math.floor((h.open+h.close)/2);for(const [i,n] of workers.entries()){n.shiftStart=i===0?h.open:mid;n.shiftEnd=i===0&&workers.length>1?mid:h.close;n.keyholder=true;}h.keeper=workers[0]||null;}
  // Counter shifts overlap through the handover. Sales still require a cashier at the counter.
 const auroraHours=auroraMarket.business;
 const auroraHandover=Math.floor((auroraHours.open+auroraHours.close)/2);
