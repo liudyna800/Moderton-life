@@ -287,13 +287,8 @@ function trafficPedestrianBlock(n,p){
 }
 function trafficPedWait(n,p){return Boolean(trafficPedestrianBlock(n,p));}
 // When there is no marked crossing nearby the normal collision checks still guard the road.
-const trafficCrossingList=[];
+const trafficCrossingList=cityCrossings.slice();
 let trafficCrossingIndex=null;
-for(const x of roads)for(const z of roads)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
- const cx=x+dx*6.25,cz=z+dz*6.25;
- if(mainRoadAt(cx,cz))trafficCrossingList.push({x:cx,z:cz,axis:dx?'x':'z'});
-}
-trafficCrossingList.push(...civicCrossings,...suburbCrossings);
 const trafficCrossingNodes=new Map(),trafficCrossingsByNode=new Map();
 for(const crossing of trafficCrossingList){
  const node=trafficNearNode(crossing);

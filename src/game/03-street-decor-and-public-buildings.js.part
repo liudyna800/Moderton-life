@@ -337,10 +337,7 @@ const cityHall=buildings[buildings.length-1];
  // Markings terminate before the corners and crossings.
  for(const z of [-45,0])for(const x of [102.5,107.5,119,124])streetDecalQuad(x,z,2.5,.11,col.yellow,roadY+.012);
  for(const z of [-34,-29,-15,-10])streetDecalQuad(135,z,.11,2.5,col.yellow,roadY+.012);
- for(const c of civicCrossings)for(let i=-3;i<=3;i++){
-  const q=c.axis==='x'?{x:c.x,z:c.z+i*1.2,w:1.7,d:.55}:{x:c.x+i*1.2,z:c.z,w:.55,d:1.7};
-  streetDecalQuad(q.x,q.z,q.w,q.d,col.white,roadY+.017);crossingRecords.push(q);
- }
+ // Eastern stripes are generated once after street extensions.
 }
 for(let u=0;u<5;u++)for(let v=0;v<3;v++)streetDecalQuad(103.5+u*4.5,-13.8+v*3.0,4.43,2.93,rgb((u+v)%2?'b1b5b2':'b9bcb7'),paveY+.002);
 for(const x of [100.2,124.8]){tree(x,-34.5);tree(x,-20);bench(x,-10.4);}

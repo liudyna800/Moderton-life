@@ -27,8 +27,7 @@ seed=skylineSeed;
 // Completely new restaurant, no geometry reused from v66.
 const mcdSeed=seed;
 const mcdRoad={x:115,z:45,w:30,d:10};civicRoadRects.push(mcdRoad);roadRect(mcdRoad.x,mcdRoad.z,mcdRoad.w,mcdRoad.d);
-const mcdCross={axis:'x',x:113,z:45};civicCrossings.push(mcdCross);
-for(let i=-3;i<=3;i++){const q={x:113,z:45+i*1.2,w:2.3,d:.57};crossingRecords.push(q);streetDecalQuad(q.x,q.z,q.w,q.d,col.white,roadY+.017);}
+// Restaurant crossings follow the common junction layout.
 for(const a of [100,105,121,126])streetDecalQuad(a,45,2.3,.11,col.yellow,roadY+.012);
 const restaurantAudit={meshes:[],fixtures:[],apertures:[],lights:[]};
 function buildMcDonalds(){
@@ -363,8 +362,7 @@ function buildAurora(){
 const auroraMarket=buildAurora();
 const auroraRoad={x:147.5,z:45,w:35,d:10};civicRoadRects.push(auroraRoad);roadRect(auroraRoad.x,auroraRoad.z,auroraRoad.w,auroraRoad.d);
 for(const a of [134,139,155,160])streetDecalQuad(a,45,2.5,.11,col.yellow,roadY+.012);
-const auroraCross={axis:'x',x:147.5,z:45};civicCrossings.push(auroraCross);
-for(let i=-3;i<=3;i++){const q={x:auroraCross.x,z:auroraCross.z+i*1.2,w:2.3,d:.57};crossingRecords.push(q);streetDecalQuad(q.x,q.z,q.w,q.d,col.white,roadY+.017);}
+// Aurora crossings follow the common junction layout.
 {const b=auroraMarket,a=b.x-b.w/2,c=b.x+b.w/2,l=b.z-b.d/2,r=b.z+b.d/2;const p=(x0,x1,z0,z1)=>box((x0+x1)/2,paveY-.12,(z0+z1)/2,x1-x0,.24,z1-z0,col.walk);p(130,a,50,85);p(c,165,50,85);p(a,c,50,l);p(a,c,r,85);p(130,165,37,40);}
 for(const x of [136.5,158.5]){tree(x,79.5);bench(x,54.3);lamp(x,51.2,0,-1,45,'x');}
 for(const z of [61,74])lamp(131.5,z,-1,0,90,'z');
@@ -607,7 +605,7 @@ for(const e of suburbEdges){
  for(const side of [-1,1]){const x=(e.x+e.X)/2-dz*side*6.5,z=(e.z+e.Z)/2+dx*side*6.5;
  if(suburbAt(x,z)&&!suburbRoadAt(x,z)&&!mainRoadAt(x,z)&&!civicRoadAt(x,z)&&!buildings.some(b=>Math.abs(x-b.x)<b.w/2+1&&Math.abs(z-b.z)<b.d/2+1))lamp(x,z,dz*side,-dx*side,dx?e.z:e.x,dx?'x':'z');}
 }
-for(const c of suburbCrossings)for(let i=-3;i<=3;i++){const p={x:c.x+(c.axis==='z'?i*1.2:0),z:c.z+(c.axis==='x'?i*1.2:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7};streetDecalQuad(p.x,p.z,p.w,p.d,col.white,roadY+.017);crossingRecords.push(p);}
+for(const c of cityCrossings)if(!mainRoadAt(c.x,c.z))drawCityCrossing(c);
 function buildPrivateHouse(x,z,index,region){
  const streetStart=S.length;
  const w=9.8,d=9,hw=w/2,hd=d/2,y=base,front=1,mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[];

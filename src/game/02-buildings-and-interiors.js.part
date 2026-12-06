@@ -339,13 +339,8 @@ for(const r of roads){
  }
 }
 const crossingRecords=[];
-for(const x of roads)for(const z of roads)for(const side of [-1,1])for(let i=-3;i<=3;i++){
- const a=i*1.2,k=side*6.25;
- for(const q of [{x:x+a,z:z+k,w:.55,d:1.7},{x:x+k,z:z+a,w:1.7,d:.55}]){
-  if(![-1,1].every(sx=>[-1,1].every(sz=>mainRoadAt(q.x+sx*q.w/2,q.z+sz*q.d/2))))continue;
-  box(q.x,roadY+.017,q.z,q.w,.018,q.d,col.white);crossingRecords.push(q);
- }
-}
+function drawCityCrossing(c){for(const q of crossingStripes(c)){streetDecalQuad(q.x,q.z,q.w,q.d,col.white,roadY+.017);crossingRecords.push(q);}}
+for(const c of cityCrossings)if(mainRoadAt(c.x,c.z))drawCityCrossing(c);
 streetLamps();
 function pavement(x,z){box(x,paveY-.12,z,35,.24,35,col.walk);}
 

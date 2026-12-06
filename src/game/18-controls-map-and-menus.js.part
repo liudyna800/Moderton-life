@@ -368,7 +368,11 @@ function streetMapLayer(){
  c.strokeStyle='#b5c4bc70';c.lineWidth=.20;c.setLineDash([2.1,2.7]);
  for(const p of streets){if(Math.max(p.w,p.d)<16)continue;c.beginPath();if(p.w>p.d){c.moveTo(p.x-p.w/2+2,p.z);c.lineTo(p.x+p.w/2-2,p.z);}else{c.moveTo(p.x,p.z-p.d/2+2);c.lineTo(p.x,p.z+p.d/2-2);}c.stroke();}
  c.setLineDash([]);
- for(const p of crossingRecords)rect(p.x,p.z,p.w,p.d,'#adbabe');
+ // Clear the dashed centerline under each zebra, and draw the same stripes as the world.
+ for(const p of cityCrossings){
+  rect(p.x,p.z,p.axis==='x'?1.9:9.7,p.axis==='x'?9.7:1.9,'#4b5d68');
+  for(const q of crossingStripes(p))rect(q.x,q.z,q.w,q.d,'#d3dfe1');
+ }
  for(const b of buildings){
   const home=b.type==='residence'||b.type==='home',meta=cityMapTypes[cityMapData().find(p=>p.building===b)?.type];
   rect(b.x+.45,b.z+.55,b.w,b.d,'#15242c');

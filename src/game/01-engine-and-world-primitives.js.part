@@ -177,7 +177,7 @@ const civicRoadRects=[{x:120,z:-45,w:40,d:10},{x:120,z:0,w:40,d:10},{x:135,z:-22
 // Continuous pedestrian connection between the bank apron and the north sidewalk of McDonald’s.
 const bankSouthLink={x:112.5,z:33.5,w:35,d:7};
 const civicPaveRects=[{x:112.5,z:-22.5,w:35,d:35},{x:141.5,z:-22.5,w:3,d:61},{x:117.5,z:-51.5,w:45,d:3},{x:117.5,z:6.5,w:45,d:3},bankSouthLink];
-const civicCrossings=[{axis:'x',x:113,z:-45},{axis:'x',x:113,z:0},{axis:'z',x:135,z:-22}];
+// Crossings are derived from the completed road graph below.
 function inSurface(x,z,r){return Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2;}
 function civicRoadAt(x,z){return civicRoadRects.some(r=>inSurface(x,z,r));}
 const bankPave={x:112.5,z:19,w:35,d:22},officePave={x:112.5,z:-66,w:35,d:26},mcdPave={x:112.5,z:67.5,w:35,d:35},mcdNorthWalk={x:112.5,z:38.5,w:35,d:3},auroraPave={x:147.5,z:67.5,w:35,d:35},auroraNorthWalk={x:147.5,z:38.5,w:35,d:3};
@@ -212,8 +212,8 @@ for(const [x,z,dx,dz] of [[135,-45,-1,0],[135,-45,0,1],[135,0,-1,0],[135,0,0,-1]
 }
 for(const n of suburbJunctions){
  if(!(Math.abs(n.x)<=90&&Math.abs(n.z)<=90)&&!civicRoadAt(n.x,n.z)&&!(n.x===160&&n.z===45))suburbRoadRects.push({x:n.x,z:n.z,w:10,d:10});
- for(const [dx,dz] of n.arms){const x=n.x+dx*6.25,z=n.z+dz*6.25;if(!mainRoadAt(x,z)&&!civicRoadAt(x,z))suburbCrossings.push({x,z,axis:dx?'x':'z'});}
 }
+
 // Cut pavement rectangles at the road edges instead of laying roads beneath
 // a higher sidewalk. Rectangles tile the remaining land without overlapping.
 function subtractSurface(a,b){
@@ -246,6 +246,25 @@ function makeSurfaceIndex(rects,size=16){
 const EMPTY_SURFACE=[];
 const suburbRoadIndex=makeSurfaceIndex(suburbRoadRects),suburbAreaIndex=makeSurfaceIndex(suburbAreas);
 const suburbRoadAt=(x,z)=>suburbRoadIndex(x,z).some(p=>inSurface(x,z,p));
+// One shared crossing layout. A straight-through graph subdivision is not a junction.
+function makeCityCrossings(){
+ const nodes=new Map(),get=(x,z)=>{const key=suburbKey(x,z);if(!nodes.has(key))nodes.set(key,{x,z,arms:new Map()});return nodes.get(key);};
+ function connect(x,z,X,Z){const dx=Math.sign(X-x),dz=Math.sign(Z-z);get(x,z).arms.set(dx+','+dz,[dx,dz]);get(X,Z).arms.set(-dx+','+-dz,[-dx,-dz]);}
+ for(const x of roads)for(const z of roads){if(x<90)connect(x,z,x+45,z);if(z<90)connect(x,z,x,z+45);}
+ for(const e of [[90,-45,135,-45],[135,-45,135,0],[135,0,90,0],[90,45,160,45]])connect(...e);
+ for(const e of suburbEdges)connect(e.x,e.z,e.X,e.Z);
+ const out=[];
+ for(const n of nodes.values()){
+  const arms=[...n.arms.values()];
+  if(arms.length<2||(arms.length===2&&arms[0][0]+arms[1][0]===0&&arms[0][1]+arms[1][1]===0))continue;
+  for(const [dx,dz] of arms)out.push({x:n.x+dx*6.25,z:n.z+dz*6.25,axis:dx?'x':'z',junctionX:n.x,junctionZ:n.z});
+ }
+ return out;
+}
+const cityCrossings=makeCityCrossings();
+const crossingStripes=c=>Array.from({length:9},(_,i)=>({x:c.x+(c.axis==='z'?(i-4)*1.05:0),z:c.z+(c.axis==='x'?(i-4)*1.05:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7}));
+const civicCrossings=cityCrossings.filter(c=>c.x>90&&c.x<180&&Math.abs(c.z)<90);
+suburbCrossings.push(...cityCrossings.filter(c=>!mainRoadAt(c.x,c.z)));
 const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreaIndex(x,z).some(p=>inSurface(x,z,p));
 function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
