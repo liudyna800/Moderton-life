@@ -57,7 +57,7 @@ function residentSavePosition(n){
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
 }
-const residentPlacementVersion=2;
+const residentPlacementVersion=3;
 let residentSpawnPositions=null;
 function restoreResidentPositions(data){
  const initialLoad=residentSpawnPositions===null;
