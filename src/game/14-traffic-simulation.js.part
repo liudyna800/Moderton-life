@@ -607,9 +607,10 @@ function crossingFlowTick(n,dt){
   const p=crossingFlowPoint(c,axis,-sign*(5.28+Math.min(ahead,8)*.68),lane);
   f.admit=green&&ahead===0;
   if(f.admit){target=exit;if(n.trafficWait)crossingFlowAudit.greenReleased++;clearCrossingWait(n);n.state='Переходит по зебре';}
-  else{target=p;if(blocked(p.x,p.z,n,true)||onRoad(p.x,p.z))target={x:n.x,z:n.z};n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};n.state=green?'Продвигается в очереди':blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
+  else{target=p;if(blocked(p.x,p.z,n,true)||onRoad(p.x,p.z)){const opts=[];for(const shift of [0,.55,-.55,1.05,-1.05])for(const depth of [0,.5,1]){const q=crossingFlowPoint(c,axis,-sign*(5.28+Math.min(ahead,8)*.68+depth),lane+shift);if(!onRoad(q.x,q.z)&&!buildingAt(q)&&!blocked(q.x,q.z,n,true)&&freeOfActors(n,q.x,q.z,0,.54))opts.push(q);}opts.sort((a,b)=>dist(n,a)-dist(n,b));target=opts[0]||{x:n.x,z:n.z};}n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};n.state=green?'Продвигается в очереди':blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
  }
  const moved=crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
+ if(!f.entered&&!f.admit&&moved<.008)pedestrianWaitFacing(n,c,edge,sign);else n.waitFacing=null;
  if(moved>.002){f.lastProgress=speechClock;if(!f.entered)crossingFlowAudit.queueMoves++;}else crossingFlowAudit.physicalWait++;
  if(!f.entered&&onRoad(n.x,n.z)){f.entered=true;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};clearCrossingWait(n);crossingFlowAudit.entered++;citizenAudit.crossings++;}
  if(f.entered&&speechClock-f.lastProgress>4&&onRoad(n.x,n.z)){n.crossingFlow=null;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,recovering:true};n.crossingStall=2;return false;}
@@ -618,8 +619,18 @@ function crossingFlowTick(n,dt){
 }
 
 function clearCrossingWait(n){
- n.trafficWait=0;n.trafficWaitPoint=null;
+ n.trafficWait=0;n.trafficWaitPoint=null;n.waitFacing=null;
 }
+
+// Face the actual crossing direction. Body turns smoothly in humanPose; the head can scan traffic.
+function pedestrianWaitFacing(n,c,entry,sign=0){
+ if(!c)return;
+ const axis=c.axis==='x'?'z':'x';
+ const direction=sign||-Math.sign(n[axis]-c[axis])||Math.sign((entry?.[axis]??c[axis])-n[axis])||1;
+ n.angle=axis==='x'?(direction>0?Math.PI/2:-Math.PI/2):(direction>0?0:Math.PI);
+ n.waitFacing=n.angle;
+}
+
 function waitAtCrossing(n,goal,dt){
  if(n.floor||n.liftRide||buildingAt(n)||onRoad(n.x,n.z)){
   clearCrossingWait(n);return false;
@@ -645,7 +656,7 @@ function waitAtCrossing(n,goal,dt){
  if(!wait){clearCrossingWait(n);return false;}
  n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint=wait;
  n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.stuck=n.gridlock=n.crowdWaitAge=0;
- n.state=wait.reason==='red'?'Ожидает зелёный свет':'Пропускает машины';
+ pedestrianWaitFacing(n,wait.crossing,wait.entry);n.state=wait.reason==='red'?'Ожидает зелёный свет':'Пропускает машины';
  citizenAudit.trafficWaits++;
  return true;
 }

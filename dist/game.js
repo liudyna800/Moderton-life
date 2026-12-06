@@ -2088,7 +2088,7 @@ function resetResidentNavigation(n){
  releaseGates(n);clearCrossingWait(n);
  Object.assign(n,{
   path:[],task:null,goal:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,
-  crossingExit:null,crossingFlow:null,exitYield:null,pedestrianRescue:null,motionWatch:null,rescueRetryAt:0,crossingRetryAt:0,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
+  crossingExit:null,crossingFlow:null,exitYield:null,pedestrianRescue:null,motionWatch:null,waitFacing:null,idleLookSlot:null,idleLookYaw:null,rescueRetryAt:0,crossingRetryAt:0,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
   crowdYieldUntil:0,pocketWaitUntil:0,streetYieldUntil:0,crowdWaitAge:0,walkVelocity:0,badCrowdPoint:null,
   streetGesture:null,idleGesture:null,phoneTask:null,socialGesture:null,gateCooldown:null,
   gateWait:0,gridlock:0,stuck:0,idleFor:0,standWait:0,speech:null,chat:0,yielding:false,
@@ -3154,6 +3154,21 @@ function selectLifeTask(n,t,shift,night,recent){const L=n.life,p=L.p,now=lifeNow
  offer('eat',(78-n.food)*1.7+(pantry>0?18:-45));offer('wash',(82-n.hygiene)*1.25);offer('shower',(75-n.hygiene)*1.45);offer('rest',(85-n.energy)*1.45+p.home);offer('quiet',(82-n.energy)*1.3+p.home);offer('breakfast',t<610&&pantry>0?48+(65-n.food)*.5:-30);offer('tea',(n.groceries?.tea||n.groceries?.water)?23+p.home*.35:-35);offer('dishes',33+(n.lastMode==='eat'?20:0));offer('cleanroom',(100-L.clean)*1.5+p.home*.5);offer('laundry',25+p.home*.4);offer('mealprep',pantry>0?34:4);offer('checklist',pantry<4?34:6);offer('journal',22+p.study*.65);offer('stretch',20+p.fitness);offer('tv',22+p.home);offer('readhome',22+p.study);offer('phone',22+(90-n.social)*.24);offer('plants',18+p.home*.5);offer('dress',t<650?35:13);offer('tidy',18+p.home*.6);
  if(t>460&&t<1260){offer('park',18+p.out+(90-n.social)*.7);offer('walklong',18+p.out+p.fitness*.6);offer('observe',16+p.out);offer('bench',30+p.out+(85-n.energy)*.40);offer('buswait',24+p.out+(82-n.energy)*.24);if(n.waste>0)offer('trash',44+p.home*.3);if(!buildingAt(n)&&n.id%13===0&&!recent('spit',130))offer('spit',10+p.out*.35);offer('garden',17+p.out);offer('fountain',18+p.out);offer('picnic',pantry>0?18+p.social:5);offer('read',18+p.study);offer('research',16+p.study);offer('study',20+p.study);offer('exercise',15+p.fitness+(n.energy>65?12:-35));if(n.wallet>=35)offer('coffee',20+p.social);if(n.wallet>=12&&stock&&now>=L.nextShop)offer('shop',pantry<3?68:pantry<6?26+p.thrift*.35:-50);}
  opts.sort((a,b)=>b.score-a.score);let mode=opts[0]?.mode;for(const o of opts){const task=leisureTask(n,o.mode,t);if(task&&gateAvailable(n,task)){mode=o.mode;L.lastChoice={mode,score:Math.round(o.score)};lifeAudit.preferences++;return task;}}return homeTask(n,'rest');}
+
+function idleSidewalkPlan(n){
+ if(n.floor||n.liftRide||buildingAt(n)||onRoad(n.x,n.z)||n.trafficWait||n.crossingFlow||n.crossingExit||n.pedestrianRescue||n.exitYield)return false;
+ const people=crowdPeers(n,n.x,n.z,0,6),opts=[];
+ for(const radius of [1.2,2.1,3.3,4.5])for(let k=0;k<12;k++){
+  const a=(k* Math.PI/6+n.id*2.39996323+(n.homeCycle||0)*.77),p={x:n.x+Math.sin(a)*radius,z:n.z+Math.cos(a)*radius};
+  if(!cityBounds(p.x,p.z)||buildingAt(p)||onRoad(p.x,p.z)||trafficCrossingFor(p,1.8)||blocked(p.x,p.z,n)||!freeOfActors(n,p.x,p.z,0,.78))continue;
+  let clear=true;for(let j=1;j<=Math.ceil(radius/.2);j++){const t=j/Math.ceil(radius/.2),q={x:n.x+(p.x-n.x)*t,z:n.z+(p.z-n.z)*t};if(onRoad(q.x,q.z)||buildingAt(q)||blocked(q.x,q.z,n)||people.some(o=>!modertonCrowdGap(dist(n,crowdBody(o)),dist(q,crowdBody(o)),o===player?.58:BODY_SPACE))){clear=false;break;}}
+  if(clear)opts.push({p,score:Math.min(2,...people.map(o=>dist(p,o)))-radius*.11});
+ }
+ opts.sort((a,b)=>b.score-a.score);
+ if(!opts.length)return false;
+ n.path=[opts[0].p];n.task=null;n.arrived=false;n.think=1+n.id%5*.2;n.state='Прогуливается, выбирает занятие';n.crowdWatch=n.crowdPass=null;n.stuck=n.gridlock=0;return true;
+}
+
 function choose(n){if(n.path.length||n.liftRide)return;const t=(minutes+n.offset)%1440,shift=minutes>=n.shiftStart-commuteLead(n)&&minutes<n.shiftEnd&&businessPlan(n.work.building,n),night=t<360||t>1370;let task;const L=n.life,current=n.task,wasSeated=!!n.seated,done=current&&n.arrived&&n.activity>=current.duration;
  if(done){const success=current.mode==='shawarmaVisit'?!!current.served:current.mode==='pharmacyVisit'?!!current.served:current.mode==='auroraVisit'?!!current.bought:current.mode==='mcdOrder'?!!current.served&&!!n.mcdPending:current.mode==='shop'?!!current.purchased:true;if(!current.queue&&!current.retryCheckout)smartLearn(n,current,success);if(['bench','buswait','trash'].includes(current.mode))n.nextPublic=speechClock+55+n.id%45;n.lastMode=current.mode;n.homeCycle=(n.homeCycle||0)+1;n.lastDone=lifeNow();n.doneAt=n.doneAt||{};n.doneAt[current.mode]=n.lastDone;n.task=null;n.arrived=false;n.seated=null;n.lying=null;n.activity=0;activityAudit.finished++;lifeAudit.completed++;lifeAudit.byMode[current.mode]=(lifeAudit.byMode[current.mode]||0)+1;if(current.mode==='workbreak'){L.breakDay=day;L.breakShift=n.shiftStart;lifeAudit.workBreaks++;}if(current.mode==='unpack'){L.returnHome=false;lifeAudit.homeReturns++;recordLife(n,'Разобрал продукты дома');}if(current.mode==='cleanroom'||current.mode==='tidy')L.clean=clamp(L.clean+27,0,100);if(L.follow?.mode===current.mode)L.follow=null;if(['eat','breakfast'].includes(current.mode)&&current.mealPaid&&current.id.startsWith('home:'))L.follow={mode:'dishes',until:lifeNow()+40};if(current.mode==='mealprep'&&groceryCount(n)>0)L.follow={mode:'eat',until:lifeNow()+40};if(current.mode==='wash'&&t<630)L.follow={mode:'dress',until:lifeNow()+35};if(current.mode==='walklong'&&L.walkRemaining>0){L.follow={mode:'walklong',until:lifeNow()+35};}else if(current.mode==='walklong'){L.walkRemaining=0;}}
  const now=lifeNow();if(n.shoppingIntent&&speechClock>n.shoppingIntent.until){n.shoppingIntent=null;L.shopPhase=null;L.shopId=null;L.shoppingList=[];L.nextShop=now+35;groceryAudit.postponed++;speak(n,'Покупки отложу: пока не получилось.',4);}const recent=(mode,delta)=>now-(n.doneAt?.[mode]??-1e6)<delta;
@@ -3164,7 +3179,7 @@ function choose(n){if(n.path.length||n.liftRide)return;const t=(minutes+n.offset
  tryPoints(task,points);
  if(!path&&task.id==='work'&&!task.b.civic&&!task.b.mcd&&!task.b.bank){const old=task;for(let k=1;k<old.b.levels;k++){const f=(old.f+k)%old.b.levels,point=roomTarget(old.b,f,null,jobPattern[n.work.type]);if(!point)continue;const alt={...old,f,point},opts=taskSpots(n,alt);if(tryPoints(alt,opts)){n.workFloor=f;break;}}}
  if(!path&&task.id.startsWith('home:')&&task.mode!=='sleep'){for(const mode of ['rest','tidy','wash','dress','eat']){if(mode===task.mode||recent(mode,10))continue;const alt=homeTask(n,mode),opts=taskSpots(n,alt);if(tryPoints(alt,opts))break;}}
- if(!path){smartLearn(n,task,false);if(task.meeting){const meeting=smartMeetings.get(task.meeting);if(meeting)smartEndMeeting(meeting,false);}L.failed[task.mode]=speechClock+12+n.id%7;citizenAudit.failedPlans++;crowdAudit.noStation=(crowdAudit.noStation||0)+Number(!points.length);crowdAudit.noRoute=(crowdAudit.noRoute||0)+Number(!!points.length);n.planFailures=points.length?(n.planFailures||0)+1:0;if(n.planFailures>=3&&buildingAt(n)&&recoverCitizen(n)){n.planFailures=0;return;}n.think=Math.min(12,3+(n.id%19)*.19+(n.noSpotStreak||0)*.8);n.noSpotStreak=(n.noSpotStreak||0)+1;stabilityAudit.failedStationRetries++;n.state='Ищет свободное место';n.arrived=false;n.task=null;n.seated=null;n.lying=null;n.homeCycle=(n.homeCycle||0)+1;return;}
+ if(!path){smartLearn(n,task,false);if(task.meeting){const meeting=smartMeetings.get(task.meeting);if(meeting)smartEndMeeting(meeting,false);}L.failed[task.mode]=speechClock+12+n.id%7;citizenAudit.failedPlans++;crowdAudit.noStation=(crowdAudit.noStation||0)+Number(!points.length);crowdAudit.noRoute=(crowdAudit.noRoute||0)+Number(!!points.length);n.planFailures=points.length?(n.planFailures||0)+1:0;if(n.planFailures>=3&&buildingAt(n)&&recoverCitizen(n)){n.planFailures=0;return;}n.think=Math.min(12,3+(n.id%19)*.19+(n.noSpotStreak||0)*.8);n.noSpotStreak=(n.noSpotStreak||0)+1;stabilityAudit.failedStationRetries++;n.state='Ищет свободное место';n.arrived=false;n.task=null;n.seated=null;n.lying=null;n.homeCycle=(n.homeCycle||0)+1;idleSidewalkPlan(n);return;}
  if(task.brainReason)brainOf(n).reason=task.brainReason;if(task.resuming){recordLife(n,'Вернулся к отложенному занятию: '+leisureNames[task.mode]);n.postponed=null;}n.planFailures=0;n.noSpotStreak=0;if(['bench','buswait','trash'].includes(task.mode))n.nextPublic=speechClock+70+n.id%40;if(task.mode==='walklong'){if(L.follow?.mode!=='walklong')L.walkRemaining=2+n.id%2;else L.walkRemaining=Math.max(0,L.walkRemaining-1);}if(wasSeated)n.standWait=.72;if(task.queue&&task.serviceKind)serviceTicket(n,task.b,task.serviceKind);else if(n.serviceTicket&&(task.b!==n.serviceTicket.b||!task.serviceKind))n.serviceTicket=null;if(serviceConversationBlocked({...n,task})&&n.conversation)endConversation(n.conversation);n.task=task;n.goal=task.place;n.path=path;n.state=task.state;n.arrived=false;n.changeStation=false;n.activity=0;n.seated=null;n.lying=null;updateCrowdCell(n);citizenAudit.plans++;crowdAudit.reservations++;activityAudit.changes++;for(const p of path)if(p.kind==='gateEnd'){const k=p.direction==='in'?'peakIncoming':'peakOutgoing';gateAudit[k]=Math.max(gateAudit[k],1+gateTrips(p.gate,p.direction,n).length);}if(['shop','selectgoods'].includes(task.mode)){activityAudit.errands++;L.shopId=task.b.id;L.shopPhase=task.mode==='shop'?'checkout':'browse';if(!n.shoppingIntent)n.shoppingIntent={until:speechClock+260,announced:false};if(!n.shoppingIntent.announced){n.shoppingIntent.announced=true;groceryAudit.committed++;lifeAudit.shoppingTrips++;speak(n,'Иду за продуктами в «'+task.b.name+'».',5);}}else if(task.mode==='unpack'){speak(n,'Несу покупки домой.',3.5);}else if(task.mode==='workbreak'){speak(n,'Время рабочего перерыва.',3);} 
 }
 
@@ -3469,10 +3484,11 @@ function citizenFidget(n,dt){
  if(walkPhoneDue)n.nextWalkPhone=speechClock+8+n.id%5;
  const walking=walkPhoneDue&&canWalkWithPhone(n);
  if(!phoneDue&&!walking&&speechClock<(n.nextFidget??2+n.id%31))return;
- n.nextFidget=speechClock+12+(n.id*7+Math.floor(speechClock))%26;
- if(!phoneDue&&!n.path.length&&!n.seated||!n.floor&&onRoad(n.x,n.z))return;
- const choice=(n.id+Math.floor(speechClock/7))%4;
- const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair'][choice];
+ n.nextFidget=speechClock+(!n.path.length||n.trafficWait?4+(n.id*7+Math.floor(speechClock))%9:12+(n.id*7+Math.floor(speechClock))%26);
+ if(!n.floor&&onRoad(n.x,n.z))return;
+ if(n.trafficWait&&n.id%3===0&&n.idleGesture?.kind==='phone')return;
+ const choice=(n.id*7+Math.floor(speechClock/5))%6;
+ const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair','collar','nose'][choice];
  if(phoneDue)n.phoneTask=n.task;
  if(walking)n.nextWalkPhone=speechClock+27+n.id%23;
  const leftHand=n.id%3===0||n.life.returnHome||n.mcdPending?.collected;
@@ -4173,9 +4189,10 @@ function crossingFlowTick(n,dt){
   const p=crossingFlowPoint(c,axis,-sign*(5.28+Math.min(ahead,8)*.68),lane);
   f.admit=green&&ahead===0;
   if(f.admit){target=exit;if(n.trafficWait)crossingFlowAudit.greenReleased++;clearCrossingWait(n);n.state='Переходит по зебре';}
-  else{target=p;if(blocked(p.x,p.z,n,true)||onRoad(p.x,p.z))target={x:n.x,z:n.z};n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};n.state=green?'Продвигается в очереди':blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
+  else{target=p;if(blocked(p.x,p.z,n,true)||onRoad(p.x,p.z)){const opts=[];for(const shift of [0,.55,-.55,1.05,-1.05])for(const depth of [0,.5,1]){const q=crossingFlowPoint(c,axis,-sign*(5.28+Math.min(ahead,8)*.68+depth),lane+shift);if(!onRoad(q.x,q.z)&&!buildingAt(q)&&!blocked(q.x,q.z,n,true)&&freeOfActors(n,q.x,q.z,0,.54))opts.push(q);}opts.sort((a,b)=>dist(n,a)-dist(n,b));target=opts[0]||{x:n.x,z:n.z};}n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:green?'queue':blockedEntry?.reason||'red'};n.state=green?'Продвигается в очереди':blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';if(!green)crossingFlowAudit.signalWait++;}
  }
  const moved=crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
+ if(!f.entered&&!f.admit&&moved<.008)pedestrianWaitFacing(n,c,edge,sign);else n.waitFacing=null;
  if(moved>.002){f.lastProgress=speechClock;if(!f.entered)crossingFlowAudit.queueMoves++;}else crossingFlowAudit.physicalWait++;
  if(!f.entered&&onRoad(n.x,n.z)){f.entered=true;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};clearCrossingWait(n);crossingFlowAudit.entered++;citizenAudit.crossings++;}
  if(f.entered&&speechClock-f.lastProgress>4&&onRoad(n.x,n.z)){n.crossingFlow=null;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,recovering:true};n.crossingStall=2;return false;}
@@ -4184,8 +4201,18 @@ function crossingFlowTick(n,dt){
 }
 
 function clearCrossingWait(n){
- n.trafficWait=0;n.trafficWaitPoint=null;
+ n.trafficWait=0;n.trafficWaitPoint=null;n.waitFacing=null;
 }
+
+// Face the actual crossing direction. Body turns smoothly in humanPose; the head can scan traffic.
+function pedestrianWaitFacing(n,c,entry,sign=0){
+ if(!c)return;
+ const axis=c.axis==='x'?'z':'x';
+ const direction=sign||-Math.sign(n[axis]-c[axis])||Math.sign((entry?.[axis]??c[axis])-n[axis])||1;
+ n.angle=axis==='x'?(direction>0?Math.PI/2:-Math.PI/2):(direction>0?0:Math.PI);
+ n.waitFacing=n.angle;
+}
+
 function waitAtCrossing(n,goal,dt){
  if(n.floor||n.liftRide||buildingAt(n)||onRoad(n.x,n.z)){
   clearCrossingWait(n);return false;
@@ -4211,7 +4238,7 @@ function waitAtCrossing(n,goal,dt){
  if(!wait){clearCrossingWait(n);return false;}
  n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint=wait;
  n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.stuck=n.gridlock=n.crowdWaitAge=0;
- n.state=wait.reason==='red'?'Ожидает зелёный свет':'Пропускает машины';
+ pedestrianWaitFacing(n,wait.crossing,wait.entry);n.state=wait.reason==='red'?'Ожидает зелёный свет':'Пропускает машины';
  citizenAudit.trafficWaits++;
  return true;
 }
@@ -4794,6 +4821,29 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
  return Object.fromEntries(Object.entries({body,head,upperArm,lowerArm,hand,upperLeg,lowerLeg,shoe}).map(([k,v])=>[k,new Float32Array(v)]));}
 for(let i=0;i<npcs.length;i++){const n=npcs[i];n.waste=i%4===0?1:0;n.nextPublic=i%5===4?90+i%35:6+(i*7)%45;n.nextHabit=4+(i*11)%45;n.appearance=citizenProfile(n,i);n.civilianAppearance=n.appearance;n.inUniform=false;if(uniformStaff.includes(n))n.workAppearance=uniformProfile(n);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};citizenModels.set(n,[[],[]]);}syncUniforms();
 function getHuman(n,lod){syncUniform(n);const arr=citizenModels.get(n)[n.inUniform?1:0];if(!arr[lod]){arr[lod]=makeHuman(n.appearance,lod);if(n.workAppearance)uniformAudit.cpuModels++;}return arr[lod];}
+
+function citizenIdleStance(n,p,t){
+ const weight=(1-p.walk)*(1-p.walk)*(1-(p.sit||0))*(p.lying||n.streetGesture?0:1);
+ const seed=n.id*2.399963229728653,slow=Math.sin(t*.53+seed),shift=Math.sin(t*.31+seed*1.7);
+ return {weight,hip:weight*(.025*shift+.012*slow),drop:weight*(.009+.008*Math.abs(shift)),twist:weight*(.038*Math.sin(t*.42+seed)),roll:weight*.028*Math.sin(t*.66+seed),pitch:weight*.032*Math.sin(t*.48+seed),stance:weight*(.035+.025*shift),arm:weight*(.045+.035*Math.sin(t*.85+seed)),breathe:weight*Math.sin(t*1.6+seed)*.008};
+}
+function citizenIdleHeading(n,p,t){
+ if(n.waitFacing!=null)return n.waitFacing;
+ if(n.path?.length||n.task||n.seated||n.lying||n.conversation||activeTalk?.n===n||n.streetGesture||n.crossingFlow||n.pedestrianRescue)return n.angle;
+ const slot=Math.floor((t+n.id*.83)/5.5);
+ if(n.idleLookSlot!==slot||!Number.isFinite(n.idleLookYaw)){
+  n.idleLookSlot=slot;const base=n.angle,options=[];
+  for(const off of [0,.55,-.55,1.15,-1.15,2.1,-2.1,Math.PI]){
+   const yaw=base+off,q={x:n.x+Math.sin(yaw)*1.5,z:n.z+Math.cos(yaw)*1.5};
+   if(buildingAt(q)!==buildingAt(n)||blocked(q.x,q.z,n,true)||onRoad(q.x,q.z))continue;
+   const preference=Math.sin((n.id+1)*2.39996+slot*1.17+yaw)*.65-Math.abs(off)*.08;
+   options.push({yaw,preference});
+  }
+  options.sort((a,b)=>b.preference-a.preference);n.idleLookYaw=options[0]?.yaw??base;
+ }
+ return n.idleLookYaw;
+}
+
 function humanPose(n,dt,ground=actorGround(n)){
  const p=n.pose,H=n.appearance.height,W=n.appearance.build;
  const stairs=n.stairActive?buildingAt(n)?.stair:null;
@@ -4808,7 +4858,7 @@ function humanPose(n,dt,ground=actorGround(n)){
  if(!paused&&dt>0){
   const speed=Math.min(3,travel/dt);
   p.walk+=(clamp((speed-.045)/1.36,0,1)-p.walk)*(1-Math.exp(-dt*(speed>.08?8:12)));
-  const diff=Math.atan2(Math.sin(n.angle-p.heading),Math.cos(n.angle-p.heading));
+  const desired=citizenIdleHeading(n,p,speechClock);const diff=Math.atan2(Math.sin(desired-p.heading),Math.cos(desired-p.heading));
   p.turn=(p.turn||0)+(clamp(diff,-.8,.8)-(p.turn||0))*(1-Math.exp(-dt*8));
   p.heading+=diff*(1-Math.exp(-dt*(4+9*p.walk)));
   // The stance leg travels backwards at the same speed as the body advances.
@@ -4983,14 +5033,14 @@ function citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe){
   [side*(.029+.010*movement),1.553+.008*movement,.128];
  reachCitizenHand(shoulder,elbow,wrist,target,side,weight);
 }
-function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
+function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p),idle=citizenIdleStance(n,p,speechClock);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
  function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
- const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?.kind??(n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null),t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.75,1.42,2.05):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit);
+ const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?.kind??(n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null),t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.75,1.42,2.05):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath-idle.drop+idle.breathe,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit)+idle.twist;
  const crouch=action==='laces'?gesture(.98,3.62,4.42):0,frontShoe=n.id%2?1:-1;
  const lean=crouch*1.04,lc=Math.cos(lean),ls=Math.sin(lean);
  const tc=Math.cos(turn),ts=Math.sin(turn),pivot=.882,crouchDrop=.46*crouch,hipZ=-.11*crouch;
- const bodyX=(p.pelvisX||0)*(1-sit);
+ const bodyX=(p.pelvisX||0)*(1-sit)+idle.hip;
  const body=[bodyX-pivot*ts*ls,by-crouchDrop+pivot*(1-lc),hipZ-pivot*tc*ls];
  const torsoY=[ts*ls,lc,tc*ls];
  bone(body,[tc,0,-ts],torsoY,[ts*lc,-ls,tc*lc]);
@@ -4998,8 +5048,8 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
  const nodTime=agree?clamp((speechClock-n.socialGesture.since)/.50,0,1):0;
  const walkHead=walk*(1-sit)*(p.lying?0:1);
  const phoneTilt=.33*(p.phoneTilt??phoneAttention(n));
- const pitch=nod+lean*.83+phoneTilt+.09*Math.sin(Math.PI*nodTime)**2*(1-walkHead)+.019*Math.sin(2*phase+.25)*walkHead;
- const roll=-.017*Math.sin(phase-.3)*walkHead;
+ const pitch=nod+lean*.83+phoneTilt+idle.pitch+.09*Math.sin(Math.PI*nodTime)**2*(1-walkHead)+.019*Math.sin(2*phase+.25)*walkHead;
+ const roll=-.017*Math.sin(phase-.3)*walkHead+idle.roll;
  const yaw=(p.gaze||0)+turn*.30;
  const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
  const sr=Math.sin(roll),cr=Math.cos(roll);
@@ -5017,19 +5067,20 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
   step.z+=(front?.218:-.13)*crouch;step.lift=step.lift*(1-crouch)+.062*(into+out);
   step.pitch*=1-crouch;
  }
- const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob-crouchDrop,p.pelvisX||0,(p.slope||0)*W/H,hipZ);
+ step.z+=side*idle.stance;const {hip,knee,ankle}=citizenWalkingLeg(side,step,.882+bob-crouchDrop-idle.drop,(p.pelvisX||0)+idle.hip,(p.slope||0)*W/H,hipZ);
  hip[1]-=drop;hip[2]=mix(hip[2],-.035);
  for(let i=0;i<3;i++){knee[i]=mix(knee[i],[side*.09,(seatHip-.03)/H,.31/W][i]);ankle[i]=mix(ankle[i],[side*.09,.105/H,.38/W][i]);}
  segment(knee,hip);segment(ankle,knee);
  const footPitch=step.pitch*(1-sit),fc=Math.cos(footPitch),fs=Math.sin(footPitch);
  bone([ankle[0],mix(ankle[1]-.103*fc,0),mix(ankle[2]-.103*fs,.36/W)],[1,0,0],[0,fc,fs],[0,-fs,fc]);
- let swing=-swingPhase*walk*(.72+(n.id%11)*.025),elbowFlex=(.075+.23*Math.max(0,swing))*walk;
+ let swing=-swingPhase*walk*(.72+(n.id%11)*.025),elbowFlex=(.075+.23*Math.max(0,swing))*walk+idle.arm;
  let shoulder=[side*.19+(p.pelvisX||0)*.35,1.337+bob,-side*turn*.19],
  elbow=[side*.208,shoulder[1]-.278*Math.cos(swing*.40),shoulder[2]+.278*Math.sin(swing*.40)],
  wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.42,2.05);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}if(crouch){
   const height=1.337-pivot;
   shoulder[1]=by+pivot-crouchDrop+height*lc;shoulder[2]=hipZ+height*ls;
  }
+ if(!kind&&!active&&!crouch&&idle.weight>.01){shoulder[0]+=idle.hip*.45;elbow[2]+=idle.arm*.24*(side===1?1:-1);wrist[2]+=idle.arm*.45*(side===1?1:-1);wrist[0]+=side*idle.arm*.15;}
  cityArms(n,p,side,shoulder,elbow,wrist,kind);
  citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe);
  if(nearDetail)handProp(n,p,side,wrist,kind);segment(elbow,shoulder);segment(wrist,elbow);bone(wrist,...((kind==='type'||kind==='organ')&&sit>.85?[[1,0,0],[0,0,-1],[0,1,0]]:citizenWristAxes(elbow,wrist)));}return boneData;
@@ -5062,12 +5113,12 @@ function citizenExpression(n,t,out){
  const speechFade=spoken?Math.min(1,age*9,(line.until-t)*6):0;
  const expression=spoken?line.expression:0;
  const phase=n.appearance.phase||0;
- const blinkTime=(t+phase*.76)%(3.45+phase*.22);
+ const blinkTime=(t+n.id*.613+phase*.76)%(3.1+(n.id%9)*.19);
  const blink=Math.max(0,1-Math.abs(blinkTime-.17)/.095);
- const smile=clamp((mood-64)/29+(n.conversation?.23:0)+
+ const subtle=.10*Math.sin(t*.48+n.id*2.39996)+.06*Math.sin(t*.83+n.id*.77);const smile=clamp((mood-61)/33+subtle+(n.conversation?.23:0)+
   (line?.expression===1&&spoken?.70*speechFade:0)+
   (spoken&&expression===0&&mood>70?.20*speechFade:0),0,1);
- const concern=clamp((55-mood)/33+tired*.21+(expression===-1?.64*speechFade:0),0,1);
+ const concern=clamp((55-mood)/33+tired*.21+(n.trafficWait?Math.min(.22,n.trafficWait*.012):0)+Math.max(0,-subtle)*.6+(expression===-1?.64*speechFade:0),0,1);
  const phrase=spoken?.72+.28*Math.sin(age*3.4+phase):0;
  const syllable=.5+.5*Math.sin(age*23.3+Math.sin(age*9.1)*.8+phase);
  const mouth=spoken?speechFade*phrase*(.13+.87*Math.pow(syllable,1.35)):0;
@@ -5084,7 +5135,7 @@ function humanDraw(n,lod,distance){
   citizenShadowBones.set(bones,citizenShadowActors.length*168);
   citizenShadowActors.push({n,indoor});
  }
- if(lod<2&&distance<16)citizenExpression(n,speechClock,citizenFaceUniform);
+ if(lod<2&&distance<24)citizenExpression(n,speechClock,citizenFaceUniform);
  else citizenFaceUniform.fill(0);
  gl.uniform4fv(loc.uFace,citizenFaceUniform);
  gl.uniform2f(loc.uEyeMotion,lod<2?n.pose.eyeX||0:0,lod<2?n.pose.eyeY||0:0);

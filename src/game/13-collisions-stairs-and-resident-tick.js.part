@@ -299,10 +299,11 @@ function citizenFidget(n,dt){
  if(walkPhoneDue)n.nextWalkPhone=speechClock+8+n.id%5;
  const walking=walkPhoneDue&&canWalkWithPhone(n);
  if(!phoneDue&&!walking&&speechClock<(n.nextFidget??2+n.id%31))return;
- n.nextFidget=speechClock+12+(n.id*7+Math.floor(speechClock))%26;
- if(!phoneDue&&!n.path.length&&!n.seated||!n.floor&&onRoad(n.x,n.z))return;
- const choice=(n.id+Math.floor(speechClock/7))%4;
- const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair'][choice];
+ n.nextFidget=speechClock+(!n.path.length||n.trafficWait?4+(n.id*7+Math.floor(speechClock))%9:12+(n.id*7+Math.floor(speechClock))%26);
+ if(!n.floor&&onRoad(n.x,n.z))return;
+ if(n.trafficWait&&n.id%3===0&&n.idleGesture?.kind==='phone')return;
+ const choice=(n.id*7+Math.floor(speechClock/5))%6;
+ const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair','collar','nose'][choice];
  if(phoneDue)n.phoneTask=n.task;
  if(walking)n.nextWalkPhone=speechClock+27+n.id%23;
  const leftHand=n.id%3===0||n.life.returnHome||n.mcdPending?.collected;
