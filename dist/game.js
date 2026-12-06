@@ -182,8 +182,14 @@ function inSurface(x,z,r){return Math.abs(x-r.x)<=r.w/2&&Math.abs(z-r.z)<=r.d/2;
 function civicRoadAt(x,z){return civicRoadRects.some(r=>inSurface(x,z,r));}
 const bankPave={x:112.5,z:19,w:35,d:22},officePave={x:112.5,z:-66,w:35,d:26},mcdPave={x:112.5,z:67.5,w:35,d:35},mcdNorthWalk={x:112.5,z:38.5,w:35,d:3},auroraPave={x:147.5,z:67.5,w:35,d:35},auroraNorthWalk={x:147.5,z:38.5,w:35,d:3};
 function civicPaveAt(x,z){return civicPaveRects.some(r=>inSurface(x,z,r))||inSurface(x,z,bankPave)||inSurface(x,z,officePave)||inSurface(x,z,mcdPave)||inSurface(x,z,mcdNorthWalk)||inSurface(x,z,auroraPave)||inSurface(x,z,auroraNorthWalk);}
-function cityBounds(x,z){return (Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
-function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z))return roadY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
+
+// Four residential outskirts, at the same height as the existing sidewalks.
+// Shared residential lanes are pedestrian surfaces; existing motor traffic graph is unchanged.
+const suburbAreas=[{x:-119,z:0,w:48,d:190},{x:0,z:-119,w:190,d:48},{x:0,z:119,w:190,d:48},{x:185.5,z:0,w:41,d:190},{x:130,z:-87.5,w:70,d:15},{x:130,z:90,w:70,d:10},{x:153.5,z:-59,w:23,d:42},{x:154,z:-22.5,w:22,d:35}];
+const suburbAt=(x,z)=>suburbAreas.some(p=>inSurface(x,z,p));
+
+function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
+function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z))return roadY;if(suburbAt(x,z))return paveY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
 let pharmacyGround=null;
 function actorGround(a){const b=buildingAt(a);if(b?.mcd&&a.stairActive){const st=b.stair,t=clamp((a.z-st.z0)/(st.z1-st.z0),0,1);return base+.044+floorH*(a===player?t:(t<=0?0:Math.min(st.steps,Math.floor(t*st.steps)+1)/st.steps));}if(b?.pharmacy)return b.floors[0].y+.044;const p=pharmacyGround;if(!b&&p&&Math.abs(a.x-p.x)<p.half&&a.z>=p.z&&a.z<=p.edge){const j=clamp(Math.floor((a.z-p.z-p.landing)/p.run),0,p.steps-1);return base+p.rise-j*p.rise/p.steps+.044;}return b?base+(a.floor||0)*floorH+.044:groundHeight(a.x,a.z);}
 const groundAudit=[];
@@ -1689,6 +1695,160 @@ const shawarmaZones=[[[0,0],[1,0],[0,1],[1,1]],[[3,0],[2,0],[2,1],[3,2]],[[0,3],
 for(let i=0;i<3;i++){const site=findShawarmaSite(shawarmaZones[i])||findShawarmaSite(shawarmaZones.flat());if(site){const b=buildShawarmaKiosk(site,i);shawarmaKiosks.push(b);shawarmaSiteAudit.push({name:b.name,x:b.x,z:b.z});}}
 
 
+
+// Build 208 — 32 individual one-storey homes, four distinct districts.
+const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:0,windows:0,doors:0,fixtures:0};
+function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
+for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,rgb('a9aba4'));
+function sharedLane(x,z,w,d){
+ suburbLanes.push({x,z,w,d});
+ streetDecalQuad(x,z,w,d,rgb('626b6b'),paveY+.006);
+ const along=w>d,span=along?w:d;
+ for(const s of [-1,1])streetDecalQuad(x+(along?0:s*(w/2-.13)),z+(along?s*(d/2-.13):0),along?w:.09,along?.09:d,rgb('b8b9ae'),paveY+.008);
+ for(let k=-span/2+3;k<span/2-2;k+=6)streetDecalQuad(x+(along?k:0),z+(along?0:k),along?2.1:.09,along?.09:2.1,rgb('a6a59b'),paveY+.009);
+}
+for(const z of [-103,-135,103,135])sharedLane(0,z,188,5.5);
+for(const x of [-103,-135,171,200])sharedLane(x,0,5.5,188);
+function buildPrivateHouse(x,z,index,region){
+ const w=9.8,d=9,hw=w/2,hd=d/2,y=base,front=1,mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[];
+ const level={f:0,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[{number:1,side:1}],doors:[],windows:[],opaqueBoxes:[],workstations:[]};
+ const b={id:buildings.length,x,z,w,d,front,type:'home',privateHouse:true,name:'Частный дом · '+region+' '+(index%8+1),levels:1,floors:[level],entryZ:z+hd};
+ buildings.push(b);privateHouses.push(b);colliders.push({x,z,w:hw,d:hd,building:b});
+ b.place={x,z:b.entryZ+.85,type:'home',name:b.name,front,building:b};places.push(b.place);
+ const palette=[['d7c7b1','7b4138','eae0ce'],['a8b7ae','3c5052','f2eee2'],['c39b80','454c54','ebddd1'],['c8c9bf','785846','e9e5dc'],['d3bda2','4f5554','f4e9d7'],['b4a59c','8a4e43','e7d9d2']];
+ const [wall,roof,paint]=palette[(index*5+Math.floor(index/8))%palette.length].map(rgb);
+ const white=rgb('f0eee4'),dark=rgb('3d4548'),wood=rgb('af8c68'),steel=rgb('9ba5a5'),cloth=rgb(['788e8d','a1a281','8b899e','ba987e'][index%4]),tile=rgb('d3d7d3');
+ function q(a,h,c,W,H,D,col,solid=false,kind='detail',glow=0){
+  if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid house geometry');
+  box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
+  const p={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};
+  level.opaqueBoxes.push(p);
+  if(kind==='wall')registerOccludingWall(b,level,p.x,p.y,p.z,W,H,D);
+  if(solid){solids.push({x:p.x,z:p.z,w:p.w,d:p.d});shapes.push({...p,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}
+ }
+ const wallH=2.75,th=.18;
+ function facade(axis,side,openings){
+  const length=axis==='x'?w+th:d-th,fixed=side*(axis==='x'?hd:hw);
+  function piece(a,c,lo,hi,solid=true){if(c-a<.002||hi-lo<.002)return;const m=(a+c)/2,h=(lo+hi)/2;if(axis==='x')q(m,h,fixed,c-a,hi-lo,th,wall,solid,'wall');else q(fixed,h,m,th,hi-lo,c-a,wall,solid,'wall');}
+  let cursor=-length/2;
+  for(const o of openings){piece(cursor,o.a,0,wallH);
+   if(o.door){piece(o.a,o.b,2.22,wallH,false);const dr=registerDoor(b,level,axis,x,z+fixed,o.b-o.a-.02,'Входная дверь',true);dr.panelTop=2.20;dr.panelBottom=.044;}
+   else{
+    piece(o.a,o.b,0,.91);piece(o.a,o.b,2.16,wallH,false);
+    emitBuildingWindow(level,axis,side,axis==='x'?x:x+fixed,axis==='x'?z+fixed:z,y,o.a,o.b,.91,2.16,th,.055,white,white,rgb('a8ced7'),false);
+    solids.push(axis==='x'?{x:x+(o.a+o.b)/2,z:z+fixed,w:(o.b-o.a)/2,d:th/2}:{x:x+fixed,z:z+(o.a+o.b)/2,w:th/2,d:(o.b-o.a)/2});
+    suburbAudit.windows++;
+   }
+   cursor=o.b;
+  }
+  piece(cursor,length/2,0,wallH);
+ }
+ const win=(a,b)=>({a,b});
+ facade('x',1,[win(-3.65,-2.05),{a:-.84,b:.84,door:true},win(2.05,3.65)]);
+ facade('x',-1,[win(-3.65,-2.05),win(2.05,3.65)]);
+ for(const s of [-1,1])facade('z',s,[win(-3.05,-1.50),win(1.50,3.05)]);
+ q(0,-.105,0,w,.21,d,rgb('8a8880'));
+ q(0,.022,0,w-.18,.044,d-.18,wood);
+ q(0,2.765,0,w-.16,.10,d-.16,white);
+ // Solid gable roof with overhangs, fascia and individual standing seams.
+ const e=hw+.36,l=hd+.38,low=2.85,ridge=3.78+(index%3)*.25;
+ const P=(a,h,c)=>[x+a,y+h,z+c],normal=norm([ridge-low,e,0]);
+ quad(P(-e,low,-l),P(-e,low,l),P(0,ridge,l),P(0,ridge,-l),[-normal[0],normal[1],0],roof,0,mesh);
+ quad(P(0,ridge,-l),P(0,ridge,l),P(e,low,l),P(e,low,-l),normal,roof,0,mesh);
+ for(const s of [-1,1]){
+  tri(P(-hw,wallH,s*hd),P(hw,wallH,s*hd),P(0,ridge,s*hd),[0,0,s],wall,0,mesh);
+  q(s*e,low-.035,0,.085,.14,2*l,white);
+  q(s*(hw+.23),low-.13,0,.13,.12,2*l,steel);
+  q(s*(hw-.22),1.30,s*(hd+.13),.105,2.60,.105,steel);
+ }
+ for(let j=0;j<=12;j++){const zz=-l+j*2*l/12;for(const s of [-1,1]){
+  const A=P(0,ridge+.017,zz),B=P(s*e,low+.017,zz),C=P(s*e,low+.017,zz+.035),D=P(0,ridge+.017,zz+.035);
+  quad(A,B,C,D,[s*normal[0],normal[1],0],roof.map(v=>v*.76),0,mesh);
+ }}
+ q(1.68,3.72,-1.6,.49,1.10,.60,rgb('8e8176'));q(1.68,4.31,-1.6,.65,.12,.75,dark);
+ // Entry step, porch and rain canopy.
+ q(0,-.025,hd+.52,2.15,.14,1.04,tile);
+ q(0,2.35,hd+.46,2.35,.12,1.03,roof);
+ for(const s of [-1,1])q(s*.98,1.20,hd+.85,.10,2.28,.10,white);
+ q(.99,1.55,hd+.11,.13,.24,.08,dark,false,'detail',.7);
+ level.shellEnd=mesh.length;
+ // Four real rooms opening into a continuous central hall.
+ const inner=1.03,roomX=(inner+hw-.12)/2,roomW=(hw-.12-inner)/2,roomD=hd/2-.07;
+ const definitions=[['Гостиная',-1,1],['Кухня',1,1],['Спальня',-1,-1],['Ванная',1,-1]];
+ for(const s of [-1,1]){
+  q(s*(inner+hw)/2,1.37,0,hw-inner,2.74,.13,paint,true,'wall');
+  for(const zc of [-hd/2,hd/2]){
+   const half=hd/2,door=.66,seg=half-door;
+   for(const k of [-1,1])q(s*inner,1.37,zc+k*(door+seg/2),.13,2.74,seg,paint,true,'wall');
+   q(s*inner,2.49,zc,.13,.50,door*2,paint,false,'wall');
+   registerDoor(b,level,'z',x+s*inner,z+zc,door*2-.025,'Межкомнатная дверь');
+  }
+ }
+ function fixture(r,name,a,c,W,D,H,actions,model,fx){
+  q(a,H/2,c,W,H,D,wood,true,'furniture');if(model)model(a,c,W,D,H);
+  const m={name,x:x+a,z:z+c,w:W/2,d:D/2,width:D,depth:W,h:H,fx,fz:0,room:r};
+  r.furniture.push(m);
+  const p={name,x:x+a+fx*(W/2+.46),z:z+c,building:b,f:0,room:r,actions,description:name+' · частный дом'};
+  objects.push(p);roomObjects.push(p);suburbAudit.fixtures++;
+ }
+ for(const [name,s,k] of definitions){
+  const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
+  q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,name==='Ванная'||name==='Кухня'?tile:wood.map(v=>v*.92));
+  const a=s*3.94,fx=-s;
+  if(name==='Гостиная'){
+   fixture(r,'Диван',a,c,1.05,2.05,.43,[['Отдохнуть',0,25,{energy:15,mood:5}]],(a,c,W,D,H)=>{q(a+s*.40,.68,c,.20,.57,D,cloth);q(a,.48,c,W-.12,.10,D-.18,cloth);for(const t of [-1,1])q(a,.63,c+t*.91,W,.26,.20,cloth);},fx);
+   q(s*1.48,.91,c+.95,.15,.62,1.02,dark);q(s*1.39,.91,c+.95,.018,.52,.89,rgb('7796a8'),false,'detail',.12);
+   q(s*2.55,.031,c,1.6,.016,1.45,cloth);
+  }else if(name==='Кухня'){
+   fixture(r,'Кухонная плита',a,c-.85,.72,.76,.87,[['Приготовить еду',20,30,{food:45}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,white);for(const u of [-.18,.18])for(const v of [-.18,.18])q(a+u,H+.057,c+v,.20,.017,.20,dark);q(a-s*.37,.43,c,.026,.52,.60,dark);},fx);
+   fixture(r,'Кухонная мойка',a,c+.22,.72,.90,.87,[['Помыть посуду',0,10,{mood:3}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,steel);q(a,H+.053,c,.48,.014,.56,dark);q(a+s*.22,1.03,c,.05,.31,.05,steel);q(a+s*.08,1.16,c,.32,.045,.045,steel);},fx);
+   q(a,1.01,c+1.42,.75,2.02,.71,white,true,'furniture');q(a-s*.39,1.25,c+1.42,.04,.28,.04,steel);
+  }else if(name==='Спальня'){
+   fixture(r,'Кровать',s*3.72,c-.46,1.70,2.03,.39,[['Спать до утра',0,-1,{energy:100}]],(a,c,W,D,H)=>{q(a,.46,c,W-.06,.14,D-.08,white);q(a,.55,c+.30,W-.08,.09,1.24,cloth);q(a,.57,c-.72,W-.24,.13,.42,white);q(a,.68,c-.98,W,.72,.12,wood);},fx);
+   fixture(r,'Шкаф',s*4.07,c+1.43,.61,.86,1.96,[['Переодеться',0,5,{mood:2}]],(a,c,W,D,H)=>{q(a-s*.32,.98,c,.022,H-.15,D-.10,white);q(a-s*.35,.93,c,.05,.24,.04,steel);},fx);
+  }else{
+   fixture(r,'Ванна',a,c-.67,.78,1.50,.54,[['Принять ванну',0,20,{hygiene:75}]],(a,c,W,D,H)=>{q(a,.56,c,W+.04,.06,D+.04,white);q(a,.595,c,W-.14,.015,D-.15,rgb('a7c5c8'));q(a+s*.26,.78,c-.48,.045,.32,.045,steel);},fx);
+   fixture(r,'Раковина',a,c+.63,.52,.65,.84,[['Умыться',0,5,{hygiene:25}]],(a,c,W,D,H)=>{q(a,.865,c,W+.06,.05,D+.06,white);q(a,.898,c,.30,.012,.38,rgb('9ba9ab'));q(a+s*.12,1.02,c,.04,.23,.04,steel);q(a+s*.28,1.51,c,.04,.53,.60,steel);},fx);
+   q(s*2.80,.22,c+1.30,.43,.44,.63,white,true,'furniture');q(s*2.80,.51,c+1.53,.43,.53,.20,white);
+  }
+  q(s*roomX,2.68,c,.65,.035,.35,white,false,'detail',1.8);
+ }
+ rooms.push({name:'Прихожая',apartment:1,x,z,w:inner-.07,d:hd-.12,f:0,furniture:[]});
+ q(0,2.68,1.9,.65,.035,.35,white,false,'detail',1.6);
+ q(0,2.68,-1.9,.65,.035,.35,white,false,'detail',1.6);
+ level.shellTail=mesh.length;
+ // Fenced plot. Front opening is wider than both existing gate waiting slots.
+ const lot={x,z,w:15.4,d:16,house:b};suburbLots.push(lot);
+ streetDecalQuad(x,z,lot.w,lot.d,rgb('6d8b5e'),paveY+.012);
+ streetDecalQuad(x,z+6.20,3.15,3.65,rgb('c4b8a5'),paveY+.018);
+ for(let i=0;i<6;i++)streetDecalQuad(x,z+4.67+i*.57,3.03,.035,rgb('9b9388'),paveY+.020);
+ function fence(a,c,W,D){
+  box(x+a,paveY+.54,z+c,W,1.08,D,rgb('787b72'));streetSolids.push({x:x+a,z:z+c,w:W/2,d:D/2});
+  box(x+a,paveY+1.10,z+c,W+.025,.055,D+.025,rgb('484f4d'));
+ }
+ for(const s of [-1,1]){fence(s*7.50,0,.13,15.6);fence(s*5.35,7.8,4.30,.13);}
+ fence(0,-7.8,15,.13);
+ for(const a of [-7.50,-3.19,3.19,7.50]){box(x+a,paveY+.62,z+7.8,.28,1.24,.28,wall);box(x+a,paveY+1.27,z+7.8,.36,.06,.36,white);}
+ box(x+3.23,paveY+1.01,z+7.63,.32,.24,.19,dark);box(x+3.23,paveY+1.06,z+7.52,.21,.028,.013,steel);
+ // Low garden beds, stepping stones and a small lawn tree outside the main walking aisle.
+ for(const s of [-1,1]){
+  streetDecalQuad(x+s*5.95,z+3.8,1.38,2.00,rgb('846c51'),paveY+.020);
+  for(let j=0;j<4;j++)for(let i=0;i<2;i++){
+   const xx=x+s*5.95+(i-.5)*.55,zz=z+3.12+j*.45;
+   box(xx,paveY+.12,zz,.07,.24,.07,rgb('56764b'));
+   box(xx,paveY+.27,zz,.21,.12,.21,rgb(['d9b4bb','e9d380','a6a6cf','e1e4d4'][(i+j+index)%4]));
+  }
+ }
+ tree(x-6.03,z-5.82);
+ suburbAudit.houses++;suburbAudit.rooms+=rooms.length;suburbAudit.doors+=level.doors.length;
+ return b;
+}
+for(const [region,axis,fixed] of [['Северный','z',-119],['Южный','z',119],['Западный','x',-119],['Восточный','x',185.5]]){
+ for(let i=0;i<8;i++){const t=-66.5+i*19;buildPrivateHouse(axis==='x'?fixed:t,axis==='z'?fixed:t,privateHouses.length,region);}
+}
+for(const z of [-103,-135,103,135])for(const x of [-76,-38,0,38,76])lamp(x,z+3.7,0,-1,z,'x');
+for(const x of [-103,-135,171,200])for(const z of [-76,-38,0,38,76])lamp(x+3.7,z,-1,0,x,'z');
+
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.
@@ -2126,7 +2286,7 @@ function residentName(index){
 const jobs=['дизайнер','курьер','программист','студент','бариста','архитектор','продавец','библиотекарь'];const personalities=['общительный','спокойный','любознательный','деловой'];const clothes=['547b9e','ba805d','657e5c','9e6b8c','8a8b9a','c8b580','394d63'];const npcs=[];
 function onRoad(x,z){if(civicRoadAt(x,z))return true;if(civicPaveAt(x,z))return false;return mainRoadAt(x,z);}
 function crosswalkAt(x,z,tolerance=.85){if(civicCrossings.some(c=>c.axis==='x'?Math.abs(x-c.x)<=tolerance&&Math.abs(z-c.z)<=5.05:Math.abs(z-c.z)<=tolerance&&Math.abs(x-c.x)<=5.05))return true;return mainRoadAt(x,z)&&(roads.some(r=>Math.abs(x-r)<=5.05&&roads.some(q=>Math.abs(Math.abs(z-q)-6.25)<=tolerance&&mainRoadAt(r,z)))||roads.some(r=>Math.abs(z-r)<=5.05&&roads.some(q=>Math.abs(Math.abs(x-q)-6.25)<=tolerance&&mainRoadAt(x,r))));}
-const navN=264,navMin=-98,navGrid=new Uint8Array(navN*navN);for(let iz=0;iz<navN;iz++)for(let ix=0;ix<navN;ix++){const x=ix+navMin,z=iz+navMin;navGrid[iz*navN+ix]=!cityBounds(x,z)||(onRoad(x,z)&&!crosswalkAt(x,z,.50))||buildings.some(b=>Math.abs(x-b.x)<b.w/2+.45&&Math.abs(z-b.z)<b.d/2+.45)||streetSolids.some(o=>hitRect(x,z,o,.35))?1:0;}
+const navN=353,navMin=-146,navGrid=new Uint8Array(navN*navN);for(let iz=0;iz<navN;iz++)for(let ix=0;ix<navN;ix++){const x=ix+navMin,z=iz+navMin;navGrid[iz*navN+ix]=!cityBounds(x,z)||(onRoad(x,z)&&!crosswalkAt(x,z,.50))||spatialCandidates(buildings,x,z,.5,.45).some(b=>Math.abs(x-b.x)<b.w/2+.45&&Math.abs(z-b.z)<b.d/2+.45)||spatialCandidates(streetSolids,x,z,1,.35).some(o=>hitRect(x,z,o,.35))?1:0;}
 const routeCache=new Map();function route(a,b){if(dist(a,b)<1.8){let clear=true;for(let i=0;i<=12;i++){let x=a.x+(b.x-a.x)*i/12,z=a.z+(b.z-a.z)*i/12;if(blocked(x,z,{x:a.x,z:a.z,floor:0},true)||onRoad(x,z)&&!crosswalkAt(x,z,.80)){clear=false;break;}}if(clear)return [{x:b.x,z:b.z}];}const key=[a.x,a.z,b.x,b.z].map(v=>v.toFixed(2)).join(",");if(routeCache.has(key))return routeCache.get(key).map(p=>({...p}));const p=computeRoute(a,b);if(p.length){if(routeCache.size>=300)routeCache.delete(routeCache.keys().next().value);routeCache.set(key,p);}return p.map(q=>({...q}));}
 const outdoorParent=new Int32Array(navGrid.length),outdoorCost=new Float32Array(navGrid.length);
 function computeRoute(a,b){const idx=(x,z)=>clamp(Math.round(z-navMin),0,navN-1)*navN+clamp(Math.round(x-navMin),0,navN-1),pt=i=>({x:i%navN+navMin,z:Math.floor(i/navN)+navMin});function snap(p){let k=idx(p.x,p.z);if(!navGrid[k])return k;let best=-1,score=Infinity;for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){let x=pt(k).x+i,z=pt(k).z+j,q=idx(x,z),d=Math.hypot(x-p.x,z-p.z);if(!navGrid[q]&&d<score){best=q;score=d;}}return best;}const start=snap(a),end=snap(b);if(start<0||end<0)return [];const parent=outdoorParent,cost=outdoorCost,heap=[];parent.fill(-1);cost.fill(Infinity);const goal=pt(end),h=i=>{return Math.abs(i%navN+navMin-goal.x)+Math.abs(Math.floor(i/navN)+navMin-goal.z)};function push(i,v){let n=heap.length;heap.push([i,v]);while(n>0){let p=(n-1)>>1;if(heap[p][1]<=v)break;heap[n]=heap[p];n=p;heap[n]=[i,v];}}function pop(){let top=heap[0],tail=heap.pop();if(heap.length){let n=0;heap[0]=tail;while(true){let l=n*2+1,r=l+1;if(l>=heap.length)break;let k=r<heap.length&&heap[r][1]<heap[l][1]?r:l;if(heap[k][1]>=tail[1])break;heap[n]=heap[k];n=k;heap[n]=tail;}}return top;}cost[start]=0;push(start,h(start));while(heap.length){let [i,v]=pop();if(v>cost[i]+h(i)+.01)continue;if(i===end)break;let col=i%navN,row=Math.floor(i/navN);for(let d=0;d<4;d++){const j=d===0?(col>0?i-1:-1):d===1?(col<navN-1?i+1:-1):d===2?(row>0?i-navN:-1):(row<navN-1?i+navN:-1);if(j<0||navGrid[j]||cost[i]+1>=cost[j])continue;cost[j]=cost[i]+1;parent[j]=i;push(j,cost[j]+h(j));}}if(!Number.isFinite(cost[end]))return [];let points=[];for(let k=end;k!==start&&k>=0;k=parent[k])points.push(pt(k));points.push(pt(start));points.reverse();const simplified=points.filter((p,i)=>i===0||i===points.length-1||(p.x-points[i-1].x!==points[i+1].x-p.x||p.z-points[i-1].z!==points[i+1].z-p.z));if(dist(simplified[simplified.length-1],b)>.03)simplified.push({x:b.x,z:b.z});return simplified;}
@@ -2254,7 +2414,8 @@ if(extraUnit&&!housingListings.some(h=>h.b===extraUnit.b&&h.f===extraUnit.f&&h.n
  if(door){const listing={...extraUnit,id:'h'+extraUnit.b.id+'-'+extraUnit.number,door,price:1650+housingListings.length*160,rent:150+housingListings.length*15};housingListings.push(listing);listedDoors.set(door,listing);(extraUnit.b.playerHousing??=[])[extraUnit.f]=listing;}
 }
 const listedHousingIds=new Set(housingListings.map(h=>h.b.id+':'+h.f+':'+h.number));
-const householdOrder=homes.filter(h=>!listedHousingIds.has(h.b.id+':'+h.f+':'+h.number))
+const suburbanHouseholds=homes.filter(h=>h.b.privateHouse);
+const householdOrder=homes.filter(h=>!h.b.privateHouse&&!listedHousingIds.has(h.b.id+':'+h.f+':'+h.number))
  .sort((a,b)=>a.f-b.f||a.b.id-b.b.id||a.number-b.number);
 const homeUse=new Map();
 function housingInside(unit,x,z){
@@ -2305,8 +2466,9 @@ for(let i=0;i<200;i++)spawnLegacyCitizen(i);
 // New residents share existing apartments, with balanced households and independent routines.
 const POPULATION=400;
 for(let i=201;i<POPULATION;i++){
- const preferred=householdOrder[(i*37+5)%householdOrder.length];
- const ranked=householdOrder.map((h,k)=>({h,k,load:homeUse.get(h)||0})).sort((a,b)=>a.load-b.load||Number(b.h===preferred)-Number(a.h===preferred)||((a.k+i*37)%householdOrder.length)-((b.k+i*37)%householdOrder.length));
+ const assignedSuburb=i>=POPULATION-suburbanHouseholds.length?suburbanHouseholds[i-(POPULATION-suburbanHouseholds.length)]:null;
+ const preferred=assignedSuburb||householdOrder[(i*37+5)%householdOrder.length];
+ const ranked=(assignedSuburb?[assignedSuburb,...householdOrder]:householdOrder).map((h,k)=>({h,k,load:homeUse.get(h)||0})) .sort((a,b)=>(assignedSuburb?Number(b.h===assignedSuburb)-Number(a.h===assignedSuburb):0)||a.load-b.load||Number(b.h===preferred)-Number(a.h===preferred)||((a.k+i*37)%householdOrder.length)-((b.k+i*37)%householdOrder.length));
  let h=null,slot=0,start=null;
  for(const entry of ranked){const candidate=entry.h,ss=entry.load;const p=homeSpot(candidate,['eat','wash','rest','dress','tidy'][i%5],ss);if(npcs.some(n=>n.floor===candidate.f&&dist(n,p)<.60)||candidate.b.floors[candidate.f].solids.some(o=>hitRect(p.x,p.z,o,.215)))continue;h=candidate;slot=ss;start=p;break;}
  if(!h)throw Error('No safe residential spawn for citizen '+i);
@@ -6486,7 +6648,7 @@ const cityMapTypes={
  civic:{label:'Администрация',color:'#f6e48e',glyph:'M3 21h18M5 21V11h14v10M3 11l9-6 9 6M12 5V2h5M9 21v-5h6v5'},
  bus:{label:'Остановки',color:'#a4c3e2',glyph:'M5 4h14v14H5zM5 11h14M8 18v3m8-3v3M8 15h1m6 0h1'}
 };
-const mapBounds={left:-106,top:-106,width:280,height:211};
+const mapBounds={left:-150,top:-150,width:365,height:300};
 const navigationIcons=new Map();
 let cityMapLayer=null,cityMapPlaces=null,mapPin=null;
 // Player navigation uses the same walkable grid as the city simulation.
@@ -6687,6 +6849,9 @@ function streetMapLayer(){
  const rect=(x,z,w,d,color)=>{c.fillStyle=color;c.fillRect(x-w/2,z-d/2,w,d);};
  rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#111e27');
  rect(0,0,198,198,'#293c46');
+ for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,'#3b5047');
+ for(const p of suburbLanes)rect(p.x,p.z,p.w,p.d,'#637479');
+ for(const p of suburbLots)rect(p.x,p.z,p.w,p.d,'#49634e');
  c.strokeStyle='#ffffff13';c.lineWidth=.24;
  for(let x=-99;x<=170;x+=10){c.beginPath();c.moveTo(x,-99);c.lineTo(x,99);c.stroke();}
  for(let z=-99;z<=99;z+=10){c.beginPath();c.moveTo(-99,z);c.lineTo(170,z);c.stroke();}
@@ -8148,5 +8313,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })();

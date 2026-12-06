@@ -152,7 +152,7 @@ const cityMapTypes={
  civic:{label:'Администрация',color:'#f6e48e',glyph:'M3 21h18M5 21V11h14v10M3 11l9-6 9 6M12 5V2h5M9 21v-5h6v5'},
  bus:{label:'Остановки',color:'#a4c3e2',glyph:'M5 4h14v14H5zM5 11h14M8 18v3m8-3v3M8 15h1m6 0h1'}
 };
-const mapBounds={left:-106,top:-106,width:280,height:211};
+const mapBounds={left:-150,top:-150,width:365,height:300};
 const navigationIcons=new Map();
 let cityMapLayer=null,cityMapPlaces=null,mapPin=null;
 // Player navigation uses the same walkable grid as the city simulation.
@@ -353,6 +353,9 @@ function streetMapLayer(){
  const rect=(x,z,w,d,color)=>{c.fillStyle=color;c.fillRect(x-w/2,z-d/2,w,d);};
  rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#111e27');
  rect(0,0,198,198,'#293c46');
+ for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,'#3b5047');
+ for(const p of suburbLanes)rect(p.x,p.z,p.w,p.d,'#637479');
+ for(const p of suburbLots)rect(p.x,p.z,p.w,p.d,'#49634e');
  c.strokeStyle='#ffffff13';c.lineWidth=.24;
  for(let x=-99;x<=170;x+=10){c.beginPath();c.moveTo(x,-99);c.lineTo(x,99);c.stroke();}
  for(let z=-99;z<=99;z+=10){c.beginPath();c.moveTo(-99,z);c.lineTo(170,z);c.stroke();}

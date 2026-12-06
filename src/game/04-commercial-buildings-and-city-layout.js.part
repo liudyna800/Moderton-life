@@ -571,6 +571,160 @@ const shawarmaZones=[[[0,0],[1,0],[0,1],[1,1]],[[3,0],[2,0],[2,1],[3,2]],[[0,3],
 for(let i=0;i<3;i++){const site=findShawarmaSite(shawarmaZones[i])||findShawarmaSite(shawarmaZones.flat());if(site){const b=buildShawarmaKiosk(site,i);shawarmaKiosks.push(b);shawarmaSiteAudit.push({name:b.name,x:b.x,z:b.z});}}
 
 
+
+// Build 208 — 32 individual one-storey homes, four distinct districts.
+const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:0,windows:0,doors:0,fixtures:0};
+function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
+for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,rgb('a9aba4'));
+function sharedLane(x,z,w,d){
+ suburbLanes.push({x,z,w,d});
+ streetDecalQuad(x,z,w,d,rgb('626b6b'),paveY+.006);
+ const along=w>d,span=along?w:d;
+ for(const s of [-1,1])streetDecalQuad(x+(along?0:s*(w/2-.13)),z+(along?s*(d/2-.13):0),along?w:.09,along?.09:d,rgb('b8b9ae'),paveY+.008);
+ for(let k=-span/2+3;k<span/2-2;k+=6)streetDecalQuad(x+(along?k:0),z+(along?0:k),along?2.1:.09,along?.09:2.1,rgb('a6a59b'),paveY+.009);
+}
+for(const z of [-103,-135,103,135])sharedLane(0,z,188,5.5);
+for(const x of [-103,-135,171,200])sharedLane(x,0,5.5,188);
+function buildPrivateHouse(x,z,index,region){
+ const w=9.8,d=9,hw=w/2,hd=d/2,y=base,front=1,mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[];
+ const level={f:0,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[{number:1,side:1}],doors:[],windows:[],opaqueBoxes:[],workstations:[]};
+ const b={id:buildings.length,x,z,w,d,front,type:'home',privateHouse:true,name:'Частный дом · '+region+' '+(index%8+1),levels:1,floors:[level],entryZ:z+hd};
+ buildings.push(b);privateHouses.push(b);colliders.push({x,z,w:hw,d:hd,building:b});
+ b.place={x,z:b.entryZ+.85,type:'home',name:b.name,front,building:b};places.push(b.place);
+ const palette=[['d7c7b1','7b4138','eae0ce'],['a8b7ae','3c5052','f2eee2'],['c39b80','454c54','ebddd1'],['c8c9bf','785846','e9e5dc'],['d3bda2','4f5554','f4e9d7'],['b4a59c','8a4e43','e7d9d2']];
+ const [wall,roof,paint]=palette[(index*5+Math.floor(index/8))%palette.length].map(rgb);
+ const white=rgb('f0eee4'),dark=rgb('3d4548'),wood=rgb('af8c68'),steel=rgb('9ba5a5'),cloth=rgb(['788e8d','a1a281','8b899e','ba987e'][index%4]),tile=rgb('d3d7d3');
+ function q(a,h,c,W,H,D,col,solid=false,kind='detail',glow=0){
+  if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid house geometry');
+  box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
+  const p={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};
+  level.opaqueBoxes.push(p);
+  if(kind==='wall')registerOccludingWall(b,level,p.x,p.y,p.z,W,H,D);
+  if(solid){solids.push({x:p.x,z:p.z,w:p.w,d:p.d});shapes.push({...p,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}
+ }
+ const wallH=2.75,th=.18;
+ function facade(axis,side,openings){
+  const length=axis==='x'?w+th:d-th,fixed=side*(axis==='x'?hd:hw);
+  function piece(a,c,lo,hi,solid=true){if(c-a<.002||hi-lo<.002)return;const m=(a+c)/2,h=(lo+hi)/2;if(axis==='x')q(m,h,fixed,c-a,hi-lo,th,wall,solid,'wall');else q(fixed,h,m,th,hi-lo,c-a,wall,solid,'wall');}
+  let cursor=-length/2;
+  for(const o of openings){piece(cursor,o.a,0,wallH);
+   if(o.door){piece(o.a,o.b,2.22,wallH,false);const dr=registerDoor(b,level,axis,x,z+fixed,o.b-o.a-.02,'Входная дверь',true);dr.panelTop=2.20;dr.panelBottom=.044;}
+   else{
+    piece(o.a,o.b,0,.91);piece(o.a,o.b,2.16,wallH,false);
+    emitBuildingWindow(level,axis,side,axis==='x'?x:x+fixed,axis==='x'?z+fixed:z,y,o.a,o.b,.91,2.16,th,.055,white,white,rgb('a8ced7'),false);
+    solids.push(axis==='x'?{x:x+(o.a+o.b)/2,z:z+fixed,w:(o.b-o.a)/2,d:th/2}:{x:x+fixed,z:z+(o.a+o.b)/2,w:th/2,d:(o.b-o.a)/2});
+    suburbAudit.windows++;
+   }
+   cursor=o.b;
+  }
+  piece(cursor,length/2,0,wallH);
+ }
+ const win=(a,b)=>({a,b});
+ facade('x',1,[win(-3.65,-2.05),{a:-.84,b:.84,door:true},win(2.05,3.65)]);
+ facade('x',-1,[win(-3.65,-2.05),win(2.05,3.65)]);
+ for(const s of [-1,1])facade('z',s,[win(-3.05,-1.50),win(1.50,3.05)]);
+ q(0,-.105,0,w,.21,d,rgb('8a8880'));
+ q(0,.022,0,w-.18,.044,d-.18,wood);
+ q(0,2.765,0,w-.16,.10,d-.16,white);
+ // Solid gable roof with overhangs, fascia and individual standing seams.
+ const e=hw+.36,l=hd+.38,low=2.85,ridge=3.78+(index%3)*.25;
+ const P=(a,h,c)=>[x+a,y+h,z+c],normal=norm([ridge-low,e,0]);
+ quad(P(-e,low,-l),P(-e,low,l),P(0,ridge,l),P(0,ridge,-l),[-normal[0],normal[1],0],roof,0,mesh);
+ quad(P(0,ridge,-l),P(0,ridge,l),P(e,low,l),P(e,low,-l),normal,roof,0,mesh);
+ for(const s of [-1,1]){
+  tri(P(-hw,wallH,s*hd),P(hw,wallH,s*hd),P(0,ridge,s*hd),[0,0,s],wall,0,mesh);
+  q(s*e,low-.035,0,.085,.14,2*l,white);
+  q(s*(hw+.23),low-.13,0,.13,.12,2*l,steel);
+  q(s*(hw-.22),1.30,s*(hd+.13),.105,2.60,.105,steel);
+ }
+ for(let j=0;j<=12;j++){const zz=-l+j*2*l/12;for(const s of [-1,1]){
+  const A=P(0,ridge+.017,zz),B=P(s*e,low+.017,zz),C=P(s*e,low+.017,zz+.035),D=P(0,ridge+.017,zz+.035);
+  quad(A,B,C,D,[s*normal[0],normal[1],0],roof.map(v=>v*.76),0,mesh);
+ }}
+ q(1.68,3.72,-1.6,.49,1.10,.60,rgb('8e8176'));q(1.68,4.31,-1.6,.65,.12,.75,dark);
+ // Entry step, porch and rain canopy.
+ q(0,-.025,hd+.52,2.15,.14,1.04,tile);
+ q(0,2.35,hd+.46,2.35,.12,1.03,roof);
+ for(const s of [-1,1])q(s*.98,1.20,hd+.85,.10,2.28,.10,white);
+ q(.99,1.55,hd+.11,.13,.24,.08,dark,false,'detail',.7);
+ level.shellEnd=mesh.length;
+ // Four real rooms opening into a continuous central hall.
+ const inner=1.03,roomX=(inner+hw-.12)/2,roomW=(hw-.12-inner)/2,roomD=hd/2-.07;
+ const definitions=[['Гостиная',-1,1],['Кухня',1,1],['Спальня',-1,-1],['Ванная',1,-1]];
+ for(const s of [-1,1]){
+  q(s*(inner+hw)/2,1.37,0,hw-inner,2.74,.13,paint,true,'wall');
+  for(const zc of [-hd/2,hd/2]){
+   const half=hd/2,door=.66,seg=half-door;
+   for(const k of [-1,1])q(s*inner,1.37,zc+k*(door+seg/2),.13,2.74,seg,paint,true,'wall');
+   q(s*inner,2.49,zc,.13,.50,door*2,paint,false,'wall');
+   registerDoor(b,level,'z',x+s*inner,z+zc,door*2-.025,'Межкомнатная дверь');
+  }
+ }
+ function fixture(r,name,a,c,W,D,H,actions,model,fx){
+  q(a,H/2,c,W,H,D,wood,true,'furniture');if(model)model(a,c,W,D,H);
+  const m={name,x:x+a,z:z+c,w:W/2,d:D/2,width:D,depth:W,h:H,fx,fz:0,room:r};
+  r.furniture.push(m);
+  const p={name,x:x+a+fx*(W/2+.46),z:z+c,building:b,f:0,room:r,actions,description:name+' · частный дом'};
+  objects.push(p);roomObjects.push(p);suburbAudit.fixtures++;
+ }
+ for(const [name,s,k] of definitions){
+  const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
+  q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,name==='Ванная'||name==='Кухня'?tile:wood.map(v=>v*.92));
+  const a=s*3.94,fx=-s;
+  if(name==='Гостиная'){
+   fixture(r,'Диван',a,c,1.05,2.05,.43,[['Отдохнуть',0,25,{energy:15,mood:5}]],(a,c,W,D,H)=>{q(a+s*.40,.68,c,.20,.57,D,cloth);q(a,.48,c,W-.12,.10,D-.18,cloth);for(const t of [-1,1])q(a,.63,c+t*.91,W,.26,.20,cloth);},fx);
+   q(s*1.48,.91,c+.95,.15,.62,1.02,dark);q(s*1.39,.91,c+.95,.018,.52,.89,rgb('7796a8'),false,'detail',.12);
+   q(s*2.55,.031,c,1.6,.016,1.45,cloth);
+  }else if(name==='Кухня'){
+   fixture(r,'Кухонная плита',a,c-.85,.72,.76,.87,[['Приготовить еду',20,30,{food:45}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,white);for(const u of [-.18,.18])for(const v of [-.18,.18])q(a+u,H+.057,c+v,.20,.017,.20,dark);q(a-s*.37,.43,c,.026,.52,.60,dark);},fx);
+   fixture(r,'Кухонная мойка',a,c+.22,.72,.90,.87,[['Помыть посуду',0,10,{mood:3}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,steel);q(a,H+.053,c,.48,.014,.56,dark);q(a+s*.22,1.03,c,.05,.31,.05,steel);q(a+s*.08,1.16,c,.32,.045,.045,steel);},fx);
+   q(a,1.01,c+1.42,.75,2.02,.71,white,true,'furniture');q(a-s*.39,1.25,c+1.42,.04,.28,.04,steel);
+  }else if(name==='Спальня'){
+   fixture(r,'Кровать',s*3.72,c-.46,1.70,2.03,.39,[['Спать до утра',0,-1,{energy:100}]],(a,c,W,D,H)=>{q(a,.46,c,W-.06,.14,D-.08,white);q(a,.55,c+.30,W-.08,.09,1.24,cloth);q(a,.57,c-.72,W-.24,.13,.42,white);q(a,.68,c-.98,W,.72,.12,wood);},fx);
+   fixture(r,'Шкаф',s*4.07,c+1.43,.61,.86,1.96,[['Переодеться',0,5,{mood:2}]],(a,c,W,D,H)=>{q(a-s*.32,.98,c,.022,H-.15,D-.10,white);q(a-s*.35,.93,c,.05,.24,.04,steel);},fx);
+  }else{
+   fixture(r,'Ванна',a,c-.67,.78,1.50,.54,[['Принять ванну',0,20,{hygiene:75}]],(a,c,W,D,H)=>{q(a,.56,c,W+.04,.06,D+.04,white);q(a,.595,c,W-.14,.015,D-.15,rgb('a7c5c8'));q(a+s*.26,.78,c-.48,.045,.32,.045,steel);},fx);
+   fixture(r,'Раковина',a,c+.63,.52,.65,.84,[['Умыться',0,5,{hygiene:25}]],(a,c,W,D,H)=>{q(a,.865,c,W+.06,.05,D+.06,white);q(a,.898,c,.30,.012,.38,rgb('9ba9ab'));q(a+s*.12,1.02,c,.04,.23,.04,steel);q(a+s*.28,1.51,c,.04,.53,.60,steel);},fx);
+   q(s*2.80,.22,c+1.30,.43,.44,.63,white,true,'furniture');q(s*2.80,.51,c+1.53,.43,.53,.20,white);
+  }
+  q(s*roomX,2.68,c,.65,.035,.35,white,false,'detail',1.8);
+ }
+ rooms.push({name:'Прихожая',apartment:1,x,z,w:inner-.07,d:hd-.12,f:0,furniture:[]});
+ q(0,2.68,1.9,.65,.035,.35,white,false,'detail',1.6);
+ q(0,2.68,-1.9,.65,.035,.35,white,false,'detail',1.6);
+ level.shellTail=mesh.length;
+ // Fenced plot. Front opening is wider than both existing gate waiting slots.
+ const lot={x,z,w:15.4,d:16,house:b};suburbLots.push(lot);
+ streetDecalQuad(x,z,lot.w,lot.d,rgb('6d8b5e'),paveY+.012);
+ streetDecalQuad(x,z+6.20,3.15,3.65,rgb('c4b8a5'),paveY+.018);
+ for(let i=0;i<6;i++)streetDecalQuad(x,z+4.67+i*.57,3.03,.035,rgb('9b9388'),paveY+.020);
+ function fence(a,c,W,D){
+  box(x+a,paveY+.54,z+c,W,1.08,D,rgb('787b72'));streetSolids.push({x:x+a,z:z+c,w:W/2,d:D/2});
+  box(x+a,paveY+1.10,z+c,W+.025,.055,D+.025,rgb('484f4d'));
+ }
+ for(const s of [-1,1]){fence(s*7.50,0,.13,15.6);fence(s*5.35,7.8,4.30,.13);}
+ fence(0,-7.8,15,.13);
+ for(const a of [-7.50,-3.19,3.19,7.50]){box(x+a,paveY+.62,z+7.8,.28,1.24,.28,wall);box(x+a,paveY+1.27,z+7.8,.36,.06,.36,white);}
+ box(x+3.23,paveY+1.01,z+7.63,.32,.24,.19,dark);box(x+3.23,paveY+1.06,z+7.52,.21,.028,.013,steel);
+ // Low garden beds, stepping stones and a small lawn tree outside the main walking aisle.
+ for(const s of [-1,1]){
+  streetDecalQuad(x+s*5.95,z+3.8,1.38,2.00,rgb('846c51'),paveY+.020);
+  for(let j=0;j<4;j++)for(let i=0;i<2;i++){
+   const xx=x+s*5.95+(i-.5)*.55,zz=z+3.12+j*.45;
+   box(xx,paveY+.12,zz,.07,.24,.07,rgb('56764b'));
+   box(xx,paveY+.27,zz,.21,.12,.21,rgb(['d9b4bb','e9d380','a6a6cf','e1e4d4'][(i+j+index)%4]));
+  }
+ }
+ tree(x-6.03,z-5.82);
+ suburbAudit.houses++;suburbAudit.rooms+=rooms.length;suburbAudit.doors+=level.doors.length;
+ return b;
+}
+for(const [region,axis,fixed] of [['Северный','z',-119],['Южный','z',119],['Западный','x',-119],['Восточный','x',185.5]]){
+ for(let i=0;i<8;i++){const t=-66.5+i*19;buildPrivateHouse(axis==='x'?fixed:t,axis==='z'?fixed:t,privateHouses.length,region);}
+}
+for(const z of [-103,-135,103,135])for(const x of [-76,-38,0,38,76])lamp(x,z+3.7,0,-1,z,'x');
+for(const x of [-103,-135,171,200])for(const z of [-76,-38,0,38,76])lamp(x+3.7,z,-1,0,x,'z');
+
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.
