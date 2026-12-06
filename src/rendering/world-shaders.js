@@ -140,9 +140,13 @@ if(uGlass>.5){
   float sunStreak=pow(max(dot(ray,sun),0.),36.)*uDirect;
   reflection=mix(uSkyTint*.80,uFog,horizon)+uSunTint*sunStreak*.52;
  }
+ // Window tags are base 10/12/14 + light [0,1]. Classify at the midpoint
+ // of the empty gaps, never at the exact base: GPU interpolation of even
+ // constant varyings can differ by several ULPs. This previously made an
+ // unlit house pane become fully lit storefront glass on random fragments.
  // Separate residential house panes from shop glass and from surface relief.
- float privatePane=step(14.,vGlow);
- float storefront=step(12.,vGlow)*(1.-privatePane);
+ float privatePane=step(13.5,vGlow);
+ float storefront=step(11.5,vGlow)*(1.-privatePane);
  float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*outsidePane;
  vec3 glass=mix(reflection,vec3(1.,.77,.45),lit*mix(.88,.37,storefront));
  float opacity=mix(.07+.32*fres,.82,lit);
@@ -159,9 +163,9 @@ if(uGlass>.5){
  gl_FragColor=vec4(glass,opacity);return;
 }
 // The low-detail facade uses the same window brightness as the transparent glass.
-if(vGlow>=10.){
- float privatePane=step(14.,vGlow);
- float storefront=step(12.,vGlow)*(1.-privatePane);
+if(vGlow>9.5){
+ float privatePane=step(13.5,vGlow);
+ float storefront=step(11.5,vGlow)*(1.-privatePane);
  float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*step(.003,dot(n,uEye-vPos));
  vec3 cold=baseColor*(.30+.70*uDay);vec3 warm=vec3(.86,.65,.38);
  if(privatePane>.5){
