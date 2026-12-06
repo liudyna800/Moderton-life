@@ -244,7 +244,7 @@ function trafficPedestrianBlock(n,p){
  const node=crossing?trafficCrossingNodes.get(crossing):trafficNearNode(p);
  if(node){
   const signal=trafficCrossingSignal(node,crossing);
-  if(signal.axis!=='ped'||signal.left<3)return {reason:signal.hold==='vehicle'?'vehicle':'red',node};
+  if(signal.axis!=='ped'||signal.left<1.2)return {reason:signal.hold==='vehicle'?'vehicle':'red',node};
  }
  // A car stopped behind the line is clear of the zebra.
  const occupied=cars.some(c=>{
@@ -332,6 +332,119 @@ function crossingAhead(n,goal){
  }
  return null;
 }
+
+// Build 198: independent lane-based pedestrian movement through marked crossings.
+// No inherited red flags, single shared target, arbitrary teleportation or car collision bypass.
+const crossingFlowAudit={joined:0,entered:0,completed:0,greenReleased:0,physicalWait:0,signalWait:0,rejoined:0,abandoned:0};
+function crossingFlowPoint(c,axis,u,v){const along=axis==='z'?'x':'z';return {...c,[axis]:c[axis]+u,[along]:c[along]+v};}
+function crossingFlowIntent(n){
+ if(!n.path?.length||n.floor||n.liftRide||buildingAt(n)||onRoad(n.x,n.z))return null;
+ const c=trafficCrossingFor(n,5.5);if(!c)return null;
+ const axis=c.axis==='x'?'z':'x',along=axis==='z'?'x':'z',offset=n[axis]-c[axis],sign=-Math.sign(offset);
+ if(!sign||Math.abs(offset)<4.95||Math.abs(offset)>9.2||Math.abs(n[along]-c[along])>2.4)return null;
+ // Inspect the actual route, not merely a neighboring resident's wait flag.
+ let from=n,look=0,entry=null,exitIndex=-1;
+ for(let i=0;i<Math.min(24,n.path.length);i++){
+  const p=n.path[i];if(p.kind)break;const len=dist(from,p);
+  if(look+len>26)break;
+  const steps=Math.max(1,Math.ceil(len/.35));
+  for(let j=1;j<=steps;j++){const t=j/steps,q={x:from.x+(p.x-from.x)*t,z:from.z+(p.z-from.z)*t};
+   if(!entry&&onRoad(q.x,q.z)){if(trafficCrossingFor(q)!==c||sign*(q[axis]-n[axis])<=0)return null;entry=q;}
+   if(entry&&sign*(q[axis]-c[axis])>=5.05&&!onRoad(q.x,q.z)){exitIndex=i;break;}
+  }
+  if(exitIndex>=0)break;
+  look+=len;from=p;
+ }
+ if(!entry||exitIndex<0||dist(n,entry)>5.5)return null;
+ return {c,axis,along,sign,exitIndex,entry};
+}
+function crossingFlowStart(n,intent){
+ const {c,axis,along,sign}=intent,side=axis==='z'?sign:-sign;
+ const peers=crowdPeers(n,n.x,n.z,0,8);
+ const choices=[.34,.94].map(v=>side*v).map(lane=>{
+  const p=crossingFlowPoint(c,axis,-sign*5.18,lane),exit=crossingFlowPoint(c,axis,sign*5.65,lane);
+  const edge=crossingFlowPoint(c,axis,-sign*4.92,lane);
+  if(onRoad(p.x,p.z)||onRoad(exit.x,exit.z)||!crosswalkAt(edge.x,edge.z,.83)||blocked(p.x,p.z,n,true)||blocked(exit.x,exit.z,n,true)||blocked(edge.x,edge.z,n,true))return null;
+  const count=peers.filter(o=>o.crossingFlow?.c===c&&o.crossingFlow.sign===sign&&Math.abs(o.crossingFlow.lane-lane)<.2).length;
+  return {lane,p,exit,score:count*1.1+Math.abs(n[along]-p[along])*.55+(n.id%2===0?Math.abs(lane):1-Math.abs(lane))*.03};
+ }).filter(Boolean).sort((a,b)=>a.score-b.score);
+ if(!choices.length)return false;
+ const q=choices[0],f={...intent,...q,path:n.path,startedAt:speechClock,lastProgress:speechClock,entered:false};
+ n.crossingFlow=f;crossingFlowAudit.joined++;
+ if(n.conversation)endConversation(n.conversation);
+ n.streetGesture=null;n.idleGesture=null;n.pocketWaitUntil=n.crowdYieldUntil=n.streetYieldUntil=0;n.crowdPass=n.crowdWatch=null;n.stuck=n.gridlock=0;
+ return true;
+}
+function crossingFlowStep(n,f,goal,dt){
+ const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz);if(len<.02)return 0;
+ const length=Math.min(len,dt*Math.max(1.32,n.speed||1.45)),a=Math.atan2(dx,dz),near=crowdPeers(n,n.x,n.z,0,1.8);
+ // Strict live-body distance: unlike projected collision prediction, stopped neighbors do not create an infinite invisible barrier.
+ const bodies=near.map(o=>({p:crowdBody(o),gap:o===player?.58:BODY_SPACE,before:dist(n,crowdBody(o))}));
+ const options=f.entered?[0,.24,-.24,.48,-.48,.85,-.85]:[0,.35,-.35,.70,-.70,1.05,-1.05,1.45,-1.45];
+ let best=null;
+ for(const angle of options)for(const scale of [1,.5]){
+  const h=a+angle,m=length*scale,X=n.x+Math.sin(h)*m,Z=n.z+Math.cos(h)*m,road=onRoad(X,Z);
+  if(blocked(X,Z,n)||trafficWalkBlocked(X,Z,n)||road&&(!crosswalkAt(X,Z,.83)||trafficPedWait(n,{x:X,z:Z})))continue;
+  if(f.entered&&Math.abs(X-f.c.x)>8&&Math.abs(Z-f.c.z)>8)continue;
+  if(f.entered&&Math.abs((f.along==='x'?X:Z)-f.c[f.along])>1.18&&road)continue;
+  if(bodies.some(o=>!modertonCrowdGap(o.before,Math.hypot(X-o.p.x,Z-o.p.z),o.gap)))continue;
+  const progress=len-Math.hypot(X-goal.x,Z-goal.z),score=progress/Math.max(length,.001)-Math.abs(angle)*.09;
+  if(score>.005&&(!best||score>best.score))best={x:X,z:Z,angle:h,score};
+ }
+ if(!best)return 0;
+ const moved=dist(n,best);n.x=best.x;n.z=best.z;n.angle=n.crowdHeading=best.angle;updateCrowdCell(n);return moved;
+}
+function crossingFlowTick(n,dt){
+ let f=n.crossingFlow;
+ if(n.floor||n.liftRide||buildingAt(n)||!n.path?.length){n.crossingFlow=null;return false;}
+ if(f&&f.path!==n.path&&!f.entered){n.crossingFlow=null;f=null;}
+ if(!f){const intent=crossingFlowIntent(n);if(!intent||!crossingFlowStart(n,intent))return false;f=n.crossingFlow;}
+ const {c,axis,along,sign,lane}=f,node=trafficCrossingNodes.get(c);
+ if(activeTalk?.n===n&&!f.entered){n.crossingFlow=null;return false;}
+ if(n.conversation)endConversation(n.conversation);
+ n.pocketWaitUntil=n.crowdYieldUntil=n.streetYieldUntil=0;n.crowdPass=n.crowdWatch=null;n.stuck=n.gridlock=n.crowdWaitAge=0;
+ const road=onRoad(n.x,n.z);
+ if(road&&!f.entered){f.entered=true;crossingFlowAudit.entered++;citizenAudit.crossings++;}
+ if(f.entered)n.crossingExit={crossing:c,node,x:f.exit.x,z:f.exit.z,flow:true};
+ const edge=crossingFlowPoint(c,axis,-sign*4.92,lane);
+ const signal=node?trafficCrossingSignal(node,c):null;
+ const blockedEntry=trafficPedestrianBlock(n,edge);
+ const green=(!signal||signal.axis==='ped'&&signal.left>=1.2)&&!blockedEntry;
+ const nearEntry=sign*(n[axis]-f.p[axis])>=-.18&&Math.abs(n[along]-f.p[along])<.20;
+ let target;
+ if(f.entered){target=f.exit;clearCrossingWait(n);n.state='Переходит по зебре';}
+ else if(green&&nearEntry){
+  if(n.trafficWait)crossingFlowAudit.greenReleased++;
+  clearCrossingWait(n);target=f.exit;n.state='Переходит по зебре';
+ }else{
+  target=f.p;
+  if(!green&&nearEntry){n.trafficWait=(n.trafficWait||0)+dt;n.trafficWaitPoint={crossing:c,node,entry:edge,reason:blockedEntry?.reason||'red'};n.state=blockedEntry?.reason==='vehicle'?'Пропускает машины':'Ожидает зелёный свет';n.walkVelocity=0;crossingFlowAudit.signalWait++;return true;}
+  clearCrossingWait(n);n.state=green?'Идёт к переходу':'Подходит к переходу';
+ }
+ const before=dist(n,target),moved=crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
+ if(moved>.008){f.lastProgress=speechClock;}else crossingFlowAudit.physicalWait++;
+ if(!f.entered&&onRoad(n.x,n.z)){f.entered=true;n.crossingExit={crossing:c,node,x:f.exit.x,z:f.exit.z,flow:true};crossingFlowAudit.entered++;citizenAudit.crossings++;}
+ if(f.entered&&!onRoad(n.x,n.z)&&sign*(n[axis]-c[axis])>5.04){
+  // Keep the first original destination on the far sidewalk and all subsequent tasks.
+  const idx=Math.min(f.exitIndex,n.path.length-1);
+  if(idx>0)n.path.splice(0,idx);
+  while(n.path.length&&!n.path[0].kind&&dist(n,n.path[0])<.75)n.path.shift();
+  if(n.path[0]&&!n.path[0].kind){const q=n.path[0];if(sign*(q[axis]-c[axis])>4.9){const join=route(n,q);if(join.length){n.path.splice(0,1,...join);crossingFlowAudit.rejoined++;}}}
+  n.crossingFlow=null;n.crossingExit=null;n.crossingStall=0;clearCrossingWait(n);crossingFlowAudit.completed++;trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;return true;
+ }
+ if(f.entered&&speechClock-f.lastProgress>2.5&&onRoad(n.x,n.z)){
+  // Reuse the existing physical road-clearance recovery only when truly blocked in the roadway.
+  n.crossingFlow=null;n.crossingExit={crossing:c,node,x:f.exit.x,z:f.exit.z,recovering:true};n.crossingStall=2;return false;
+ }
+ if(!f.entered&&speechClock-f.lastProgress>4&&green){
+  // Recompute an approach on the other lane if the current entrance is physically blocked.
+  const alternate=(Math.abs(lane)<.6?.94:.34)*Math.sign(lane),p=crossingFlowPoint(c,axis,-sign*5.18,alternate),exit=crossingFlowPoint(c,axis,sign*5.65,alternate);
+  if(!blocked(p.x,p.z,n,true)&&!blocked(exit.x,exit.z,n,true)){f.lane=alternate;f.p=p;f.exit=exit;}
+  f.lastProgress=speechClock;
+ }
+ return true;
+}
+
 function clearCrossingWait(n){
  n.trafficWait=0;n.trafficWaitPoint=null;
 }
@@ -352,7 +465,7 @@ function waitAtCrossing(n,goal,dt){
     if(!queued?.entry||queued.crossing!==crossing||!other.trafficWait)continue;
     const x=other.x-n.x,z=other.z-n.z;
     if((x*dx+z*dz)/len<=.23||Math.abs(x*dz-z*dx)/len>=.58)continue;
-    const stillBlocked=block||trafficPedestrianBlock(n,queued.entry);
+    const stillBlocked=trafficPedestrianBlock(n,queued.entry);
     if(stillBlocked){wait={...stillBlocked,crossing,entry:ahead?.p||queued.entry};break;}
    }
   }
@@ -489,7 +602,7 @@ function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='o
 function beginTrafficVisit(c){if(!publicHours(mcdonalds)){c.returnReady=true;return;}const n=trafficGuest(c);c.visitor=n;trafficVisitors.push(n);updateCrowdCell(n);trafficGuestPlan(n,'order');}
 function endTrafficVisit(n){const c=n.car;if(n.paid&&!n.ate)c.driverWallet+=citizenMenu[n.dish]?.price||0;releaseGates(n);const idx=trafficVisitors.indexOf(n);if(idx>=0)trafficVisitors.splice(idx,1);n.liftRide=true;updateCrowdCell(n);const cache=gpuCitizens.get(n);if(cache)for(const models of cache)for(const m of models)if(m)releaseCitizenMesh(m);gpuCitizens.delete(n);citizenModels.delete(n);c.visitor=null;c.returnReady=true;c.parkWait=1;}
 function trafficVisitorTick(n,dt){
- if(trafficFinishCrossing(n,dt)||holdCitizenForTalk(n)||waitForCrowdPass(n))return;
+ if(crossingFlowTick(n,dt)||trafficFinishCrossing(n,dt)||holdCitizenForTalk(n)||waitForCrowdPass(n))return;
  if(n.stage==='return'){
   const last=n.returnProgress;
   if(!last||dist(n,last)>.75)n.returnProgress={x:n.x,z:n.z,at:trafficClock};
