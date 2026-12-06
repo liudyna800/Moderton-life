@@ -353,7 +353,8 @@ function streetMapLayer(){
  const rect=(x,z,w,d,color)=>{c.fillStyle=color;c.fillRect(x-w/2,z-d/2,w,d);};
  rect(r.left+r.width/2,r.top+r.height/2,r.width,r.height,'#13222b');
  rect(0,0,198,198,'#253741');
- for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,'#293f3b');
+ for(const p of suburbAreas)rect(p.x,p.z,p.w,p.d,eastVacantPlots.includes(p)?'#39484c':'#293f3b');
+ for(const p of eastFutureSites){rect(p.x,p.z,p.w,p.d,'#52685a');c.strokeStyle='#83998a';c.lineWidth=.25;c.strokeRect(p.x-p.w/2,p.z-p.d/2,p.w,p.d);}
  for(const p of suburbLots){rect(p.x,p.z,p.w,p.d,'#314a40');c.strokeStyle='#567264';c.lineWidth=.19;c.strokeRect(p.x-p.w/2,p.z-p.d/2,p.w,p.d);}
  for(const p of [...civicPaveRects,bankPave,officePave,mcdPave,mcdNorthWalk,auroraPave,auroraNorthWalk])rect(p.x,p.z,p.w,p.d,'#34434a');
  for(const p of parks){

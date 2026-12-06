@@ -202,11 +202,39 @@ for(let z=-180;z<180;z+=45)for(let x=-180;x<270;x+=45){
  suburbBlocks.push({x:x+22.5,z:z+22.5,w:35,d:35,ring:x===-180||x===225||z===-180||z===135?2:1});
  suburbEdge(x,z,x+45,z);suburbEdge(x,z+45,x+45,z+45);suburbEdge(x,z,x,z+45);suburbEdge(x+45,z,x+45,z+45);
 }
+// Eastern civic infill. Append edges to preserve every existing traffic edge ID.
+const eastInfillEdges=[[135,-90,135,-45],[135,-45,180,-45],[135,0,180,0],[160,45,180,45]];
+for(const e of eastInfillEdges)suburbEdge(...e);
+// Existing civic links participate in signal placement, without duplicating
+// their geometry or their already registered traffic links.
+for(const [x,z,dx,dz] of [[135,-45,-1,0],[135,-45,0,1],[135,0,-1,0],[135,0,0,-1],[160,45,-1,0]]){
+ const n=suburbNode(x,z);if(!n.arms.some(a=>a[0]===dx&&a[1]===dz))n.arms.push([dx,dz]);
+}
 for(const n of suburbJunctions){
- if(!(Math.abs(n.x)<=90&&Math.abs(n.z)<=90))suburbRoadRects.push({x:n.x,z:n.z,w:10,d:10});
+ if(!(Math.abs(n.x)<=90&&Math.abs(n.z)<=90)&&!civicRoadAt(n.x,n.z)&&!(n.x===160&&n.z===45))suburbRoadRects.push({x:n.x,z:n.z,w:10,d:10});
  for(const [dx,dz] of n.arms){const x=n.x+dx*6.25,z=n.z+dz*6.25;if(!mainRoadAt(x,z)&&!civicRoadAt(x,z))suburbCrossings.push({x,z,axis:dx?'x':'z'});}
 }
-const suburbAreas=[...suburbBlocks,{x:45,z:-186.5,w:460,d:3},{x:45,z:186.5,w:460,d:3},{x:-186.5,z:0,w:3,d:376},{x:276.5,z:0,w:3,d:376},{x:135,z:-83,w:80,d:4},{x:172.5,z:0,w:5,d:170},{x:167.5,z:82.5,w:5,d:5}];
+// Cut pavement rectangles at the road edges instead of laying roads beneath
+// a higher sidewalk. Rectangles tile the remaining land without overlapping.
+function subtractSurface(a,b){
+ const l=a.x-a.w/2,r=a.x+a.w/2,t=a.z-a.d/2,d=a.z+a.d/2,L=Math.max(l,b.x-b.w/2),R=Math.min(r,b.x+b.w/2),T=Math.max(t,b.z-b.d/2),D=Math.min(d,b.z+b.d/2);
+ if(R-L<1e-7||D-T<1e-7)return [a];
+ const out=[];function add(x0,x1,z0,z1){if(x1-x0>1e-7&&z1-z0>1e-7)out.push({x:(x0+x1)/2,z:(z0+z1)/2,w:x1-x0,d:z1-z0});}
+ add(l,L,t,d);add(R,r,t,d);add(L,R,t,T);add(L,R,D,d);return out;
+}
+function subtractSurfaces(areas,cuts){for(const cut of cuts)areas=areas.flatMap(a=>subtractSurface(a,cut));return areas;}
+const eastInfillRoads=eastInfillEdges.map(([x,z,X,Z])=>({x:(x+X)/2,z:(z+Z)/2,w:x===X?10:Math.abs(X-x)-10,d:z===Z?10:Math.abs(Z-z)-10}));
+const eastOldSidewalks=civicPaveRects.slice(1);
+civicPaveRects.splice(1,civicPaveRects.length-1,...subtractSurfaces(eastOldSidewalks,eastInfillRoads));
+const outerWalks=[{x:45,z:-186.5,w:460,d:3},{x:45,z:186.5,w:460,d:3},{x:-186.5,z:0,w:3,d:376},{x:276.5,z:0,w:3,d:376}];
+const oldEastWalks=subtractSurfaces([{x:135,z:-83,w:80,d:4},{x:172.5,z:0,w:5,d:170},{x:167.5,z:82.5,w:5,d:5}],eastInfillRoads);
+// Reserve the complete existing plots; the four new streets connect to them,
+// and no new building or household is created.
+const eastOccupied=[...civicRoadRects,...civicPaveRects,...oldEastWalks,
+ {x:112.5,z:-66,w:35,d:26},{x:112.5,z:22.4,w:35,d:29.2},{x:147.5,z:22.4,w:35,d:29.2},
+ {x:130,z:45,w:70,d:10},{x:130,z:38.5,w:70,d:3},{x:130,z:67.5,w:70,d:35}];
+const eastVacantPlots=subtractSurfaces([{x:135,z:0,w:80,d:170}],[...eastOccupied,...eastInfillRoads]);
+const suburbAreas=[...suburbBlocks,...outerWalks,...oldEastWalks,...eastVacantPlots];
 // Static geometry index: exact rectangle tests, with no coordinate rounding of the result.
 function makeSurfaceIndex(rects,size=16){
  const bins=new Map(),key=(i,j)=>i*65536+j;
@@ -222,7 +250,7 @@ const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreaIndex(x,z).some(p=>inSurface(
 function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
 function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
-function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z)||suburbRoadAt(x,z))return roadY;if(suburbAt(x,z))return paveY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
+function groundHeight(x,z){if(trafficBay(x,z))return roadY;if(civicRoadAt(x,z)||eastInfillRoads.some(r=>inSurface(x,z,r)))return roadY;if(civicPaveAt(x,z))return paveY;if(mainRoadAt(x,z)||suburbRoadAt(x,z))return roadY;if(suburbAt(x,z))return paveY;const i=Math.floor((x+90)/45),j=Math.floor((z+90)/45);if(i<0||i>3||j<0||j>3)return -.04;const a=x-(roads[i]+22.5),b=z-(roads[j]+22.5);if(((i===0&&j===2)||(i===3&&j===1))&&Math.abs(a)<=14.5&&Math.abs(b)<=14.5){if(parkPath(a,b))return pathY;return parkY;}return paveY;}
 let pharmacyGround=null;
 function actorGround(a){const b=buildingAt(a);if(b?.mcd&&a.stairActive){const st=b.stair,t=clamp((a.z-st.z0)/(st.z1-st.z0),0,1);return base+.044+floorH*(a===player?t:(t<=0?0:Math.min(st.steps,Math.floor(t*st.steps)+1)/st.steps));}if(b?.pharmacy)return b.floors[0].y+.044;const p=pharmacyGround;if(!b&&p&&Math.abs(a.x-p.x)<p.half&&a.z>=p.z&&a.z<=p.edge){const j=clamp(Math.floor((a.z-p.z-p.landing)/p.run),0,p.steps-1);return base+p.rise-j*p.rise/p.steps+.044;}return b?base+(a.floor||0)*floorH+.044:groundHeight(a.x,a.z);}
 const groundAudit=[];

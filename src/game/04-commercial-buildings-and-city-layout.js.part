@@ -589,7 +589,17 @@ function packHouseFloor(b,f){
 }
 
 function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
-for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,rgb('a9aba4'));
+for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,eastVacantPlots.includes(a)?col.walk:rgb('a9aba4'));
+// Low, flat vacant lots within the new blocks. Their surrounding sidewalks
+// remain continuous, and no collisions or buildings are added.
+const eastFutureSites=[];
+for(const [x,z,w,d] of [[112.5,-82,25,4],[157.5,-67.5,25,25],[157.5,-22.5,25,25],[170,22.5,6,25],[170,67.5,6,25]]){
+ if(w<10||d<10)continue;
+ const area={x,z,w,d};
+ if(!eastInfillRoads.some(r=>Math.abs(x-r.x)<(w+r.w)/2&&Math.abs(z-r.z)<(d+r.d)/2)&&!buildings.some(b=>Math.abs(x-b.x)<(w+b.w)/2+1&&Math.abs(z-b.z)<(d+b.d)/2+1)){
+  eastFutureSites.push(area);streetDecalQuad(x,z,w,d,rgb('737f70'),paveY+.003);
+ }
+}
 for(const p of suburbRoadRects){roadRect(p.x,p.z,p.w,p.d);suburbLanes.push(p);}
 for(const e of suburbEdges){
  const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),len=Math.hypot(e.X-e.x,e.Z-e.z);
