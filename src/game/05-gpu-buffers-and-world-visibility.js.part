@@ -51,7 +51,7 @@ function buildCityLightAtlas(initial=true){
   if(y<4) splat(windowSpill,w.x+dx*.72,w.z+dz*.72,2.8,power*1.2,dx,dz);
  }
  // Each pane gets the same light as its own window, including distant opaque LOD.
- if(initial)for(const w of f.windows){for(let j=w.glassStart+9;j<w.glassEnd;j+=10)f.glassMesh[j]=(b.mcd||b.aurora?12:10)+w.light;lightAudit.windowQuads+=(w.glassEnd-w.glassStart)/60;}}
+ if(initial)for(const w of f.windows){for(let j=w.glassStart+9;j<w.glassEnd;j+=10)f.glassMesh[j]=(b.privateHouse?14:b.mcd||b.aurora?12:10)+w.light;lightAudit.windowQuads+=(w.glassEnd-w.glassStart)/60;}}
 
  const bytes=new Uint8Array(street.length*4);for(let k=0;k<street.length;k++){bytes[k*4]=Math.round(clamp(street[k]/2,0,1)*255);bytes[k*4+1]=Math.round(clamp(windows[k]/2,0,1)*255);bytes[k*4+2]=Math.round(clamp(cores[k]/2,0,1)*255);bytes[k*4+3]=Math.round(clamp(windowSpill[k]/2,0,1)*255);}
  return bytes;

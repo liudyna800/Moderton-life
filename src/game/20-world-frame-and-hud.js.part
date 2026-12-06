@@ -179,7 +179,21 @@ for(const b of buildings){
 interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(m);renderTrafficSignals(planes);worldCpuMs=worldCpuMs*.9+(performance.now()-worldStart)*.1;const actorStart=performance.now();renderHumans(dt,m,planes,occluders,eye);actorCpuMs=actorCpuMs*.9+(performance.now()-actorStart)*.1;interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();drawSky(atm);renderFountainSurface(atm,m,eye,bloomActive,planes);
 // Only nearby contact shadows, blended after opaque objects.
 const shadowStart=performance.now();shadeMesh.length=0;if(!fastMode){if(!(ultraMode&&sunShadow?.matrix))treeShadows(atm,planes);humanShadows(atm);}shadowCpuMs=shadowCpuMs*.9+(performance.now()-shadowStart)*.1;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(shadeMesh.length){uploadDynamic(shadowBuffer,shadeMesh);draw(shadowBuffer,shadeMesh.length);}
-gl.uniform1f(loc.uGlass,1);const order=visibleFloors.sort((a,b)=>b.distance-a.distance||Math.abs(b.f.y-eye[1])-Math.abs(a.f.y-eye[1]));for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);}interiorLight(null);renderVehicleGlass();renderVehicleEffects(atm);gl.depthMask(true);gl.disable(gl.BLEND);gl.uniform1f(loc.uGlass,0);
+gl.uniform1f(loc.uGlass,1);const order=visibleFloors.sort((a,b)=>b.distance-a.distance||Math.abs(b.f.y-eye[1])-Math.abs(a.f.y-eye[1]));
+for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);}
+interiorLight(null);renderVehicleGlass();renderVehicleEffects(atm);
+gl.depthMask(true);gl.disable(gl.BLEND);
+// The exterior depth-aware postprocessor must see the actual residential pane,
+// not a mixture of depths from furniture, opposite walls and the sky behind it.
+// Write only depth AFTER transparency, preserving all already blended colors.
+// Far LOD panes already wrote depth in the opaque shell pass and are excluded.
+if(bloomActive&&megaMode&&!inside){
+ gl.colorMask(false,false,false,false);
+ gl.uniform1f(loc.uGlass,1);
+ try{for(const {b,f} of order)if(b.privateHouse&&f.glassCount){interiorLight(b);draw(f.glassBuffer,f.glassCount);}}
+ finally{gl.colorMask(true,true,true,true);interiorLight(null);gl.uniform1f(loc.uGlass,0);}
+}
+gl.uniform1f(loc.uGlass,0);
 }if(bloomActive)finishBloom(atm,m,inside);if(fallback)fallbackRender(sunlight);ui+=dt;if(ui>(mobile?.22:.13)){ui=0;updateUI(m)}else if(speechVisible.length)positionSpeech(m);cityLife?.phoneFrame();trimCitizenMeshes();return true;}
 function initializeVenuePopulation(){
  updateBusinesses(0,true);rebuildCrowd();

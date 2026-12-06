@@ -140,11 +140,18 @@ if(uGlass>.5){
   float sunStreak=pow(max(dot(ray,sun),0.),36.)*uDirect;
   reflection=mix(uSkyTint*.80,uFog,horizon)+uSunTint*sunStreak*.52;
  }
- float storefront=step(12.,vGlow);
- float lit=clamp(vGlow-10.-2.*storefront,0.,1.)*night*uBuildingPower*outsidePane;
+ // Separate residential house panes from shop glass and from surface relief.
+ float privatePane=step(14.,vGlow);
+ float storefront=step(12.,vGlow)*(1.-privatePane);
+ float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*outsidePane;
  vec3 glass=mix(reflection,vec3(1.,.77,.45),lit*mix(.88,.37,storefront));
  float opacity=mix(.07+.32*fres,.82,lit);
  opacity=mix(opacity,.055+.16*fres+.09*lit,storefront);
+ if(privatePane>.5&&outsidePane>.5){
+  // A subtle blue reflection remains visible even when the room is unlit.
+  glass=mix(glass,vec3(.28,.43,.54),.18*(1.-lit));
+  opacity=max(opacity,.15+.24*fres);
+ }
  if(outsidePane<.5){
   glass=mix(uFog,vec3(.30,.43,.56),.38);
   opacity=.028+.10*fres;
@@ -152,7 +159,18 @@ if(uGlass>.5){
  gl_FragColor=vec4(glass,opacity);return;
 }
 // The low-detail facade uses the same window brightness as the transparent glass.
-if(vGlow>=10.){float lit=clamp(vGlow-10.-2.*step(12.,vGlow),0.,1.)*night*uBuildingPower*step(.003,dot(n,uEye-vPos));vec3 cold=baseColor*(.30+.70*uDay);vec3 warm=vec3(.86,.65,.38);
+if(vGlow>=10.){
+ float privatePane=step(14.,vGlow);
+ float storefront=step(12.,vGlow)*(1.-privatePane);
+ float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*step(.003,dot(n,uEye-vPos));
+ vec3 cold=baseColor*(.30+.70*uDay);vec3 warm=vec3(.86,.65,.38);
+ if(privatePane>.5){
+  vec3 ray=reflect(normalize(vPos-uEye),n);
+  float horizon=pow(1.-clamp(ray.y,0.,1.),3.);
+  float fres=pow(1.-abs(dot(n,normalize(uEye-vPos))),3.);
+  vec3 sky=mix(uSkyTint*.80,uFog,horizon);
+  cold=mix(vec3(.12,.19,.25)*(.65+.35*uDay),sky,.38+.36*fres);
+ }
  if(drawingWaterMirror()){
   cold=mix(vec3(.205,.27,.32),uFog,.34)*(.45+.55*uDay);
   warm=vec3(.64,.53,.36);
