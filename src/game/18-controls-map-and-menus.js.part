@@ -375,8 +375,10 @@ function streetMapLayer(){
   for(const q of crossingStripes(p))rect(q.x,q.z,q.w,q.d,'#d3dfe1');
  }
  if(railStation){
-  for(const p of railStation.platforms){rect(p.x,p.z,p.w,p.d,'#a1a49e');rect(p.x,p.z+(p.number===1?-railStation.building.front:railStation.building.front)*(p.d/2-.18),p.w,.22,'#dec272');}
-  for(const t of railStation.tracks){rect(t.x,t.z,t.w,t.d,'#575b59');for(let a=t.x-t.w/2+.32;a<t.x+t.w/2;a+=.62)rect(a,t.z,.20,2.2,'#959a98');for(const d of [-.76,.76])rect(t.x,t.z+d,t.w,.13,'#d0d6d5');}
+  for(const p of railStation.platforms){rect(p.x,p.z,p.w,p.d,'#a1a49e');rect(p.x+(p.number===1?-railStation.building.front:railStation.building.front)*(p.w/2-.18),p.z,.22,p.d,'#dec272');}
+  for(const t of railStation.tracks){rect(t.x,t.z,t.w,t.d,'#575b59');const step=railStation.compact?.62*.46:.62;for(let a=t.z-t.d/2+.32*step/.62;a<t.z+t.d/2;a+=step)rect(t.x,a,2.2,.20*step/.62,'#959a98');for(const d of [-.76,.76])rect(t.x+d,t.z,.13,t.d,'#d0d6d5');}
+  for(const p of railStation.walkways)rect(p.x,p.z,p.w,p.d,'#aebbb9');
+  for(const p of railStation.fences)rect(p.x,p.z,Math.max(.13,p.w),Math.max(.13,p.d),'#263b45');
  }
  for(const b of buildings){
   const home=b.type==='residence'||b.type==='home',meta=cityMapTypes[cityMapData().find(p=>p.building===b)?.type];

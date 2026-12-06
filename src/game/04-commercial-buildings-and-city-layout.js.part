@@ -1215,6 +1215,21 @@ for(let i=5;i<7;i++){
  if(!site)for(const [w,d] of [[10,9],[8,7]]){site=locateRetail(w,d,null,true);if(site)break;}
  if(site){const b=buildCentralRetail(site,i);centralRetailShops.push(b);centralRetailAudit.sites.push({name:b.name,x:b.x,z:b.z,w:b.w,d:b.d});}else centralRetailAudit.skipped++;
 }
+function orientStationNorthSouth(b,level,audit,layout,streetStart,solidStart,lampStart){
+ const {blockX,blockZ,compact}=layout,scale=compact?.46:1,shift=compact?-9.1:0;
+ const tx=z=>blockX+z-blockZ,tz=x=>blockZ+shift-(x-blockX)*scale;
+ const rotateMesh=(data,start=0)=>{for(let i=start;i<data.length;i+=10){const x=data[i],z=data[i+2],nx=data[i+3],ny=data[i+4],nz=data[i+5],L=Math.hypot(nz,ny,nx/scale)||1;data[i]=tx(z);data[i+2]=tz(x);data[i+3]=nz/L;data[i+4]=ny/L;data[i+5]=-nx/scale/L;}};
+ const visited=new Set();
+ const point=o=>{if(!o||visited.has(o))return;visited.add(o);const x=o.x,z=o.z;o.x=tx(z);o.z=tz(x);if(Number.isFinite(o.w)&&Number.isFinite(o.d)){const w=o.w;o.w=o.d;o.d=w*scale;}};
+ const oldEntry=b.entryZ,oldCenterX=b.x;
+ rotateMesh(level.mesh);rotateMesh(level.glassMesh);rotateMesh(S,streetStart);
+ for(const o of [b,b.place,...level.solids,...level.shapes,...level.opaqueBoxes,...level.rooms,...level.objects,...colliders.filter(c=>c.building===b),...streetSolids.slice(solidStart),...audit.tracks,...audit.platforms,...audit.fences,...audit.walkways])point(o);
+ for(const d of level.doors){point(d);d.axis='z';d.width*=scale;}
+ for(const w of level.windows){point(w);w.axis='z';w.width*=scale;}
+ for(const wall of b.occludingWalls||[]){const {axis,center,minU,maxU}=wall;if(axis===0){wall.axis=2;wall.center=tz(center);wall.minU=tx(minU);wall.maxU=tx(maxU);wall.depth*=scale;}else{wall.axis=0;wall.center=tx(center);wall.minU=tz(maxU);wall.maxU=tz(minU);}}
+ for(const l of lampRecords.slice(lampStart)){const hx=l.headX,hz=l.headZ;point(l);l.headX=tx(hz);l.headZ=tz(hx);}
+ b.entryAxis='x';b.entryX=tx(oldEntry);b.entryZ=tz(oldCenterX);b.place.x=b.entryX+b.front*1.95;b.place.z=b.entryZ;audit.vertical=true;
+}
 function buildRailStation(layout){
  const {x,z,w,d,front,blockX,blockZ,compact}=layout,hw=w/2,hd=d/2,y=base,th=.19,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[],retailRenderSpans:[]};
  const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Модертон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
@@ -1341,8 +1356,8 @@ function buildRailStation(layout){
  // All railway elements are static, batched with street chunks. The tracks
  // terminate inside the block, leaving existing roads completely unchanged.
  const railLength=29,trackOffsets=compact?[6.8,10.1]:[13.3,18.1],platformOffsets=compact?[4.6,12.2]:[8.5,22.6];
- const tracks=trackOffsets.map(v=>z-front*v),platforms=platformOffsets.map(v=>z-front*v),platformWidths=compact?[1.35,1.45]:[3.35,2.8],stationAudit={tracks:[],platforms:[],sleepers:0,relocated:layout.relocated,compact};
- const g=paveY,streetStart=S.length;
+ const tracks=trackOffsets.map(v=>z-front*v),platforms=platformOffsets.map(v=>z-front*v),platformWidths=compact?[1.35,1.45]:[3.35,2.8],stationAudit={tracks:[],platforms:[],fences:[],walkways:[],sleepers:0,relocated:layout.relocated,compact};
+ const g=paveY,streetStart=S.length,solidStart=streetSolids.length,lampStart=lampRecords.length;
  const B=(a,h,c,W,H,D,col,glow=0)=>box(blockX+a,g+h,c,W,H,D,col,glow);
  const ground=(a,c,W,D,col,offset=.007)=>streetDecalQuad(blockX+a,c,W,D,col,g+offset);
  // Actual individual textured ballast pieces, concrete sleepers and two
@@ -1369,6 +1384,15 @@ function buildRailStation(layout){
   }
   streetSolids.push({x:blockX,z:zz,w:railLength/2+.15,d:bedW/2});
   stationAudit.tracks.push({x:blockX,z:zz,w:railLength,d:bedW,gauge:1.52});
+  // Separate rail enclosures leave both public platforms and end paths open.
+  const fenceColor=rgb('53636a'),topColor=rgb('89979a'),half=railLength/2+.18,edge=bedW/2+.055;
+  function fence(a0,c0,a1,c1){
+   const W=Math.abs(a1-a0),D=Math.abs(c1-c0),L=Math.hypot(W,D),ax=(a0+a1)/2,cz=(c0+c1)/2;
+   for(const h of [.17,.91,1.12])B(ax,h,cz,Math.max(.065,W),.052,Math.max(.065,D),h===1.12?topColor:fenceColor);
+   const steps=Math.ceil(L/.24);for(let k=0;k<=steps;k++){const u=k/steps,a=a0+(a1-a0)*u,c=c0+(c1-c0)*u,post=k===0||k===steps||k%10===0;B(a,.60,c,post?.085:.027,1.12,post?.085:.027,fenceColor);}
+   const r={x:blockX+ax,z:cz,w:Math.max(.045,W/2),d:Math.max(.045,D/2)};streetSolids.push(r);stationAudit.fences.push({...r,w:r.w*2,d:r.d*2});
+  }
+  for(const sign of [-1,1]){fence(-half,zz+sign*edge,half,zz+sign*edge);fence(sign*half,zz-edge,sign*half,zz+edge);}
  }
  for(let i=0;i<2;i++){
   const zz=platforms[i],pw=platformWidths[i],length=31.3;
@@ -1413,12 +1437,22 @@ function buildRailStation(layout){
  }
  // Both end walkways connect the platforms without crossing track geometry.
  const minZ=Math.min(...platforms)-platformWidths[platforms.indexOf(Math.min(...platforms))]/2,maxZ=Math.max(...platforms)+platformWidths[platforms.indexOf(Math.max(...platforms))]/2;
- for(const s of [-1,1])ground(s*16.15,(minZ+maxZ)/2,1.45,maxZ-minZ+.1,C.tile,.016);
+ const rear=z-front*hd,far=front===1?minZ:maxZ,pathStart=rear-front*.20,pathEnd=far+front*.12;
+ for(const sign of [-1,1]){
+  const a=sign*16.0,ww=2.0,cz=(pathStart+pathEnd)/2,dd=Math.abs(pathStart-pathEnd);
+  ground(a,cz,ww,dd,C.tile,.033);stationAudit.walkways.push({x:blockX+a,z:cz,w:ww,d:dd});
+  for(const u of [-.87,.87])ground(a+u,cz,.035,dd,C.yellow,.036);
+ }
+ const apronEnd=platforms[0],apronCenter=(rear+apronEnd)/2,apronDepth=Math.abs(rear-apronEnd)+.4;
+ ground(0,apronCenter,4.5,apronDepth,C.tile,.034);stationAudit.walkways.push({x:blockX,z:apronCenter,w:4.5,d:apronDepth});
+ const nearEdge=platforms[0]+front*(platformWidths[0]/2-.23),crossWidth=compact?.72:1.20;
+ ground(0,nearEdge,33.5,crossWidth,C.tile,.034);stationAudit.walkways.push({x:blockX,z:nearEdge,w:33.5,d:crossWidth});
  if(!compact){
   ground(0,z+front*(hd+1.3),w+1.0,2.5,C.tile,.013);
   for(let a=-hw-.5;a<hw+.5;a+=1.0)ground(a,z+front*(hd+1.3),.016,2.48,C.plinth,.016);
   for(const s of [-1,1])ground(s*15.7,z-front*hd*.7,2.3,d+3.2,C.tile,.014);
  }
+ orientStationNorthSouth(b,level,stationAudit,layout,streetStart,solidStart,lampStart);
  packSuburbStreet(streetStart);
  return {building:b,...stationAudit};
 }

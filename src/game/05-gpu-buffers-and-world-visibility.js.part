@@ -186,7 +186,7 @@ function retailShellOnly(b,inside,eye,edgeDist){
  // All retail entrances and windows face +Z; the other three faces are solid.
  // Use the actual camera eye, not its heading or the player's body position.
  if(!b.station&&eye[2]<b.entryZ-.10)return true;
- if(b.station&&Math.abs(eye[2]-b.z)<b.d/2-.10&&Math.abs(eye[0]-b.x)>b.w/2+.10)return true;
+ if(b.station&&Math.abs(eye[0]-b.x)<b.w/2-.10&&Math.abs(eye[2]-b.z)>b.d/2+.10)return true;
  return edgeDist>retailDetailDistance();
 }
 function privateInteriorLimit(){return fastMode?20:48;}
