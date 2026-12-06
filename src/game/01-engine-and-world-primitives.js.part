@@ -238,7 +238,26 @@ function tree(x,z){const g=groundHeight(x,z);support('tree',x,z,g);streetSolids.
  clump(x+lean,g+H*.91,z,R*.76,H*.19,R*.75,greens[2]);
  // Separate little leaf clusters break the spherical silhouette.
  for(let j=0;j<105;j++){let a=rand()*Math.PI*2,h=rand()*2-1,rr=Math.sqrt(1-h*h),dx=Math.cos(a)*rr,dz=Math.sin(a)*rr;let cx=x+dx*R*(.77+rand()*.29),cy=g+H*.77+h*H*.22,cz=z+dz*R*(.77+rand()*.29);let n=norm([dx,.35+h,dz]),u=norm(cross(n,[0,1,0])),v=cross(n,u),sz=.10+rand()*.13,c=greens[Math.floor(rand()*greens.length)];let p=(a,b)=>[cx+u[0]*a+v[0]*b,cy+u[1]*a+v[1]*b,cz+u[2]*a+v[2]*b];quad(p(-sz,0),p(0,-sz*.58),p(sz,0),p(0,sz*.58),n,c,-2,S);}}
-const shadeMesh=[];function treeShadows(a){shadeMesh.length=0;for(const t of treeRecords){if(dist(t,player)>(highMode?62:38))continue;const len=a.direct>.05?Math.min(t.H*(maxMode?.68:highMode?.54:.35)/Math.max(highMode?.28:.4,a.sun[1]),maxMode?11:highMode?8:3):0,dx=-a.sun[0]*len,dz=-a.sun[2]*len;let cx=t.x+dx*(highMode?.74:.52),cz=t.z+dz*(highMode?.74:.52),rx=t.R*.84+Math.abs(dx)*.28,rz=t.R*.84+Math.abs(dz)*.28;const p=(ang,k)=>{let x=cx+Math.cos(ang)*rx*k,z=cz+Math.sin(ang)*rz*k;return [x,groundHeight(x,z)+.003,z];};const center=[cx,groundHeight(cx,cz)+.003,cz],normal=[0,1,0];const steps=maxMode?36:highMode?28:16;for(let i=0;i<steps;i++){let a=i*2*Math.PI/steps,b=(i+1)*2*Math.PI/steps;for(const [pt,alpha] of [[center,.8],[p(a,.60),.5],[p(b,.60),.5],[p(a,.60),.5],[p(a,1),0],[p(b,1),0],[p(a,.60),.5],[p(b,1),0],[p(b,.60),.5]])shadeMesh.push(...pt,...normal,alpha,0,0,-3);}}}
+const shadeMesh=[];function treeShadows(a,planes=null){
+ shadeMesh.length=0;
+ const steps=maxMode?36:highMode?28:16,range=highMode?62:38;
+ for(const t of treeRecords){
+  if(dist(t,player)>range)continue;
+  const len=a.direct>.05?Math.min(t.H*(maxMode?.68:highMode?.54:.35)/Math.max(highMode?.28:.4,a.sun[1]),maxMode?11:highMode?8:3):0,dx=-a.sun[0]*len,dz=-a.sun[2]*len;
+  const cx=t.x+dx*(highMode?.74:.52),cz=t.z+dz*(highMode?.74:.52),rx=t.R*.84+Math.abs(dx)*.28,rz=t.R*.84+Math.abs(dz)*.28;
+  // Bounds enclose the entire projected shadow, not merely the trunk.
+  if(planes&&!boxInFrustum(planes,cx-rx,-1,cz-rz,cx+rx,2,cz+rz))continue;
+  const center=[cx,groundHeight(cx,cz)+.003,cz],inner=[],outer=[];
+  const p=(ang,k)=>{const x=cx+Math.cos(ang)*rx*k,z=cz+Math.sin(ang)*rz*k;return [x,groundHeight(x,z)+.003,z];};
+  // Shared ring vertices: identical output, but terrain is sampled once per vertex.
+  for(let i=0;i<=steps;i++){const angle=i*2*Math.PI/steps;inner.push(p(angle,.60));outer.push(p(angle,1));}
+  for(let i=0;i<steps;i++){
+   const A=inner[i],B=inner[i+1],C=outer[i],E=outer[i+1];
+   const v=(p,alpha)=>shadeMesh.push(p[0],p[1],p[2],0,1,0,alpha,0,0,-3);
+   v(center,.8);v(A,.5);v(B,.5);v(A,.5);v(C,0);v(E,0);v(A,.5);v(E,0);v(B,.5);
+  }
+ }
+}
 // Each street lamp is placed on a real pavement and points toward its own carriageway.
 const lampRecords=[],streetLampLens=3.65;
 function lamp(x,z,dx,dz,road,axis){

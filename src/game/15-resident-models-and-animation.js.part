@@ -679,11 +679,17 @@ function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
 }
-function renderHumans(dt,m,planes){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
+function renderHumans(dt,m,planes,occluders=[],eye=null){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
 // Conservative world-space bounds include limbs and the previous smoothed position.
 const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
 if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){
  n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;
 }
-humanPose(n,dt,gy);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
+// Cull residents fully hidden inside opaque walls before animation/mesh work.
+ // Include seated/lying offsets and shadow extent in the conservative bounds.
+ if(eye&&occluders.length&&buildingAt(n)&&!n.stairActive&&!n.stairWalk){
+  const bounds={a:[Math.min(n.x,px)-1.65,gy-.4,Math.min(n.z,pz)-1.65],b:[Math.max(n.x,px)+1.65,gy+2.8,Math.max(n.z,pz)+1.65]};
+  if(occluders.some(w=>wallHidesBounds(w,bounds,eye))){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}
+ }
+ humanPose(n,dt,gy);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
 

@@ -49,8 +49,8 @@ function humanShadows(a){
     citizenShadowBones[k+7]+citizenShadowBones[k+5]*y,
     citizenShadowBones[k+11]+citizenShadowBones[k+9]*y];
   };
-  function vertex(x,z,alpha){
-   shadeMesh.push(x,surface(x,z)+.010,z,0,1,0,alpha,0,0,-3.25);
+  function vertex(p){
+   shadeMesh.push(p[0],p[3]+.010,p[1],0,1,0,p[2],0,0,-3.25);
   }
   if(indoor){const f=indoor.floors[n.floor||0];if(f)modertonIndoorShadow(n,indoor,f,ground,world,(x,z,alpha)=>shadeMesh.push(x,ground+.006,z,0,1,0,alpha,0,0,-3.30),highMode);continue;}
   function strip(a,b,r,alpha){
@@ -63,15 +63,18 @@ function humanShadows(a){
     return [a[0]+along*ux-side*uz,a[1]+along*uz+side*ux,
      (band===1||band===2)&&t>0&&t<1?alpha:0];
    }
+   const rows=[];
+   for(let j=0;j<=count;j++){
+    const points=[];
+    for(let band=0;band<4;band++){const p=row(j/count,band);p[3]=surface(p[0],p[1]);points.push(p);}
+    rows.push(points);
+   }
    for(let j=0;j<count;j++){
-    const t0=j/count,t1=(j+1)/count;
-    const mid=row((t0+t1)*.5,1);
-    const edge0=row(t0,1),edge1=row(t1,1);
-    if(!indoor&&(buildingAt({x:mid[0],z:mid[1]})||
-      Math.abs(surface(edge0[0],edge0[1])-surface(edge1[0],edge1[1]))>.08))continue;
+    const t0=j/count,t1=(j+1)/count,mid=row((t0+t1)*.5,1),first=rows[j],second=rows[j+1];
+    if(!indoor&&(buildingAt({x:mid[0],z:mid[1]})||Math.abs(first[1][3]-second[1][3])>.08))continue;
     for(let band=0;band<3;band++){
-     const A=row(t0,band),B=row(t0,band+1),C=row(t1,band+1),D=row(t1,band);
-     vertex(...A);vertex(...B);vertex(...C);vertex(...A);vertex(...C);vertex(...D);
+     const A=first[band],B=first[band+1],C=second[band+1],D=second[band];
+     vertex(A);vertex(B);vertex(C);vertex(A);vertex(C);vertex(D);
     }
    }
   }
