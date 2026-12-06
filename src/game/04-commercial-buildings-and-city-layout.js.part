@@ -987,7 +987,7 @@ function buildCentralRetail(site,index){
   if(solid){const o={x:x+a,z:z+c,w:W/2,d:D/2};solids.push(o);shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});level.opaqueBoxes.push({...o,y:y+h,h:H/2,kind:'furniture'});}
  }
  const tint=(c,k)=>c.map(v=>Math.max(0,Math.min(1,v*k)));
- function revolve(a,c,h,rings,col,N=14){for(let j=1;j<rings.length;j++)tube(a,c,h+rings[j-1][0],h+rings[j][0],rings[j-1][1],rings[j][1],col,N);}
+ function revolve(a,c,h,rings,col,N=14){for(let j=1;j<rings.length;j++)tube(a,c,h+rings[j-1][0],h+rings[j][0],rings[j-1][1],rings[j][1],col,N,j===rings.length-1);}
  function beam(A,B,r,col,N=8){
   const v=B.map((k,i)=>k-A[i]),len=Math.hypot(...v);if(len<.001)return;
   const axis=v.map(k=>k/len),U=norm(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),V=cross(axis,U),P=(p,t)=>[x+p[0]+r*(U[0]*Math.cos(t)+V[0]*Math.sin(t)),y+p[1]+r*(U[1]*Math.cos(t)+V[1]*Math.sin(t)),z+p[2]+r*(U[2]*Math.cos(t)+V[2]*Math.sin(t))];
@@ -995,7 +995,7 @@ function buildCentralRetail(site,index){
  }
  function ellipsoid(a,h,c,R,H,D,col,N=12){
   const P=(t,p)=>[x+a+R*Math.cos(p)*Math.cos(t),y+h+H*Math.sin(p),z+c+D*Math.cos(p)*Math.sin(t)];
-  for(let j=0;j<6;j++){const p=-Math.PI/2+j*Math.PI/6,k=p+Math.PI/6;for(let i=0;i<N;i++){const t=i*2*Math.PI/N,u=(i+1)*2*Math.PI/N,m=(t+u)/2,l=(p+k)/2,n=norm([Math.cos(l)*Math.cos(m)/R,Math.sin(l)/H,Math.cos(l)*Math.sin(m)/D]);quad(P(t,p),P(u,p),P(u,k),P(t,k),n,col,0,mesh);}}
+  for(let j=0;j<6;j++){const p=-Math.PI/2+j*Math.PI/6,k=p+Math.PI/6;for(let i=0;i<N;i++){const t=i*2*Math.PI/N,u=(i+1)*2*Math.PI/N,m=(t+u)/2,l=(p+k)/2,n=norm([Math.cos(l)*Math.cos(m)/R,Math.sin(l)/H,Math.cos(l)*Math.sin(m)/D]);if(j===0)tri(P(t,p),P(u,k),P(t,k),n,col,0,mesh);else if(j===5)tri(P(t,p),P(u,p),P(u,k),n,col,0,mesh);else quad(P(t,p),P(u,p),P(u,k),P(t,k),n,col,0,mesh);}}
  }
  function glassPanel(a0,c0,a1,c1,lo,hi){const dx=a1-a0,dz=c1-c0,L=Math.hypot(dx,dz);if(!L)return;quad([x+a0,y+lo,z+c0],[x+a1,y+lo,z+c1],[x+a1,y+hi,z+c1],[x+a0,y+hi,z+c0],[dz/L,0,-dx/L],glass,.2,glassMesh);}
  function planter(a,c,h=0,r=.18){revolve(a,c,h,[[0,r*.70],[.06,r*.74],[.30,r],[.33,r*.96]],rgb('b78a6a'));tube(a,c,h+.30,h+.34,r*.90,r*.88,rgb('655044'));for(let i=0;i<7;i++){const t=i*2.39996,dx=Math.cos(t)*r*.70,dz=Math.sin(t)*r*.70;beam([a,h+.31,c],[a+dx,h+.63+(i%3)*.055,c+dz],.011,rgb('507844'));ellipsoid(a+dx,h+.64+(i%3)*.055,c+dz,r*.56,.095,r*.38,rgb(i%2?'719857':'527c4e'),8);}}
@@ -1003,9 +1003,9 @@ function buildCentralRetail(site,index){
  function roundTable(a,c,r=.39){tube(a,c,.045,.095,r*.68,r*.58,metal,18);tube(a,c,.09,.72,.045,.035,metal,12);tube(a,c,.72,.78,r,r,wood,24);solids.push({x:x+a,z:z+c,w:r,d:r});}
  function stool(a,c){tube(a,c,.045,.08,.18,.16,metal,14);tube(a,c,.08,.43,.035,.035,metal,10);rounded(a,.46,c,.39,.10,.39,accent,.05,true);}
 
- function tube(a,c,lo,hi,r0,r1,color,N=8){
+ function tube(a,c,lo,hi,r0,r1,color,N=8,cap=true){
   const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];
-  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);if(cap)tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
  }
  const cv=document.createElement('canvas');cv.width=300;cv.height=48;const ctx=cv.getContext('2d',{willReadFrequently:true});
  function sign(str,h,W,H){
@@ -1045,7 +1045,10 @@ function buildCentralRetail(site,index){
   }
  }
  q(0,2.955,0,w-.12,.06,d-.12,white);
- level.shellEnd=mesh.length;
+ level.shellEnd=mesh.length;level.exteriorGlassEnd=glassMesh.length;
+ // Record independent, contiguous furnishing regions without adding fake gameplay rooms.
+ level.retailRenderSpans=[];let detailStart=mesh.length;
+ function finishDetail(name){if(mesh.length>detailStart){level.retailRenderSpans.push({name,renderStart:detailStart,renderEnd:mesh.length});detailStart=mesh.length;}}
  rooms.push({name:'Торговый зал',x,z,w:hw-.10,d:hd-.10,f:0,furniture:[]});
  for(const a of [-hw*.55,hw*.55]){
   if(kind==='bakery'||kind==='flowers'||kind==='homeware')pendant(a,0);
@@ -1053,6 +1056,7 @@ function buildCentralRetail(site,index){
  }
  for(let i=Math.ceil(-hw+.25);i<hw-.2;i++)q(i,.045,0,.009,.002,d-.18,metal);
  for(let i=Math.ceil(-hd+.25);i<hd-.2;i++)q(0,.045,i,w-.18,.002,.009,metal);
+ finishDetail('lighting and floor');
  const counterA=-1.15,displayA=hw-.57;
  // Curved, layered counter with recessed toe kick, separate panels and readable terminal.
  rounded(counterA,.085,-.05,1.59,.08,.49,dark,.025);
@@ -1066,6 +1070,7 @@ function buildCentralRetail(site,index){
  for(const a of [-1.91,-.39])rounded(a,.49,-.35,.05,.58,.04,metal,.008);
 
  // Open shelf geometry, thin backboard and upright supports.
+ finishDetail('checkout');
  const backZ=-hd+.37,heights=[.25,.76,1.27,1.78],shelfW=w-.68;
  rounded(0,1.05,backZ-.15,shelfW,2.05,.09,tint(wallColor,.83),.02);
  const bays=Math.max(3,Math.round(shelfW/1.1));
@@ -1073,6 +1078,7 @@ function buildCentralRetail(site,index){
  solids.push({x,z:z+backZ,w:shelfW/2,d:.23});
  for(const h of heights){rounded(0,h,backZ,shelfW,.065,.42,wood,.018);q(0,h-.012,backZ+.205,shelfW-.06,.025,.012,metal);q(0,h+.025,backZ-.19,shelfW-.08,.009,.02,white,false,.35);}
  rounded(0,2.13,backZ,shelfW,.085,.43,accent,.025);
+ finishDetail('shelf frames');
  function product(a,c,h,k){
   const color=palette[k%palette.length];
   if(kind==='bakery'){
@@ -1099,7 +1105,11 @@ function buildCentralRetail(site,index){
   }
  }
  const shelfCount=Math.max(7,Math.floor((shelfW-.28)/.38));
- for(let j=0;j<heights.length;j++)for(let k=0;k<shelfCount;k++)product(-shelfW/2+.20+k*(shelfW-.40)/Math.max(1,shelfCount-1),backZ+.025,heights[j]+.0325,k+j);
+ // Spatially coherent groups; preserve every visible product and its silhouette.
+ for(let first=0;first<shelfCount;first+=4){
+  for(let k=first;k<Math.min(shelfCount,first+4);k++)for(let j=0;j<heights.length;j++)product(-shelfW/2+.20+k*(shelfW-.40)/Math.max(1,shelfCount-1),backZ+.025,heights[j]+.0325,k+j);
+  finishDetail('products '+first);
+ }
  // Separate rounded display bases and fixture geometry for each business.
  rounded(displayA,.10,.25,.60,.11,1.69,dark,.03);
  rounded(displayA,.43,.25,.69,.66,1.85,accent,.11,true);
@@ -1128,6 +1138,7 @@ function buildCentralRetail(site,index){
   for(let k=0;k<4;k++)product(displayA,-.43+k*.43,.865,k);
   beam([displayA,.87,-.55],[displayA,1.48,-.55],.022,metal);beam([displayA,.87,1.05],[displayA,1.48,1.05],.022,metal);rounded(displayA,1.48,.25,.60,.07,1.72,wood,.02);for(let k=0;k<4;k++)product(displayA,-.43+k*.43,1.515,k+1);
  }
+ finishDetail('display furniture');
  // Larger rooms get a separate furnishing zone, compact stores keep a clear passage.
  if(w>=6.0){
   const a=-hw+.66,c=.97;
@@ -1138,6 +1149,7 @@ function buildCentralRetail(site,index){
   }else if(kind==='flowers'){planter(a,c,.045,.25);solids.push({x:x+a,z:z+c,w:.29,d:.29});}
   else{roundTable(a,c,.39);for(let k=0;k<3;k++)product(a+(k-1)*.16,c,.78,k+1);}
  }
+ finishDetail('side furniture');
  if(d>=6.0){
   const c=-hd+.99;
   // Low island at back, away from the counter and entry aisle.
@@ -1145,6 +1157,7 @@ function buildCentralRetail(site,index){
   else if(d>=7.4){rounded(0,.47,-1.66,.90,.84,.69,accent,.10,true);rounded(0,.94,-1.66,.99,.075,.77,wood,.025);for(let k=0;k<3;k++)product((k-1)*.25,-1.66,.978,k);}
  }
  if(w>=6.0&&d>=6.0){planter(hw-.42,hd-.45,.045,.17);solids.push({x:x+hw-.42,z:z+hd-.45,w:.19,d:.19});}
+ finishDetail('rear furniture');
  const actions=items.map(([n,price,food])=>['Купить '+n,price,6,{food,mood:food?4:2}]);
  function obj(name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:0,actions,description};objects.push(o);roomObjects.push(o);return o;}
  b.staffPoint=obj('Рабочее место продавца',-1.15,-.91,[],'Касса и обслуживание посетителей.');
@@ -1152,6 +1165,7 @@ function buildCentralRetail(site,index){
  b.visitorPoints=[b.checkout,obj('Витрина · '+brand,displayA-.93,.25,actions,'Выберите товар.')];
  b.place={x,z:b.entryZ+.9,type:'shop',name:b.name,front:1,building:b,actions,description:subtitle};
  level.shellTail=mesh.length;
+ if(level.retailRenderSpans.some(p=>p.renderStart%30||p.renderEnd%30)||level.retailRenderSpans.reduce((n,p)=>n+p.renderEnd-p.renderStart,0)!==level.shellTail-level.shellEnd)throw Error('Invalid retail mesh partition');
  for(const p of [b.staffPoint,...b.visitorPoints])if(solids.some(o=>hitRect(p.x,p.z,o,.22)))throw Error('Retail station overlaps fixture: '+b.name);
  buildings.push(b);places.push(b.place);colliders.push({x,z,w:hw,d:hd,building:b});return b;
 }

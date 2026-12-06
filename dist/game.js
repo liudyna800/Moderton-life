@@ -2204,7 +2204,7 @@ function buildCentralRetail(site,index){
   if(solid){const o={x:x+a,z:z+c,w:W/2,d:D/2};solids.push(o);shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});level.opaqueBoxes.push({...o,y:y+h,h:H/2,kind:'furniture'});}
  }
  const tint=(c,k)=>c.map(v=>Math.max(0,Math.min(1,v*k)));
- function revolve(a,c,h,rings,col,N=14){for(let j=1;j<rings.length;j++)tube(a,c,h+rings[j-1][0],h+rings[j][0],rings[j-1][1],rings[j][1],col,N);}
+ function revolve(a,c,h,rings,col,N=14){for(let j=1;j<rings.length;j++)tube(a,c,h+rings[j-1][0],h+rings[j][0],rings[j-1][1],rings[j][1],col,N,j===rings.length-1);}
  function beam(A,B,r,col,N=8){
   const v=B.map((k,i)=>k-A[i]),len=Math.hypot(...v);if(len<.001)return;
   const axis=v.map(k=>k/len),U=norm(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),V=cross(axis,U),P=(p,t)=>[x+p[0]+r*(U[0]*Math.cos(t)+V[0]*Math.sin(t)),y+p[1]+r*(U[1]*Math.cos(t)+V[1]*Math.sin(t)),z+p[2]+r*(U[2]*Math.cos(t)+V[2]*Math.sin(t))];
@@ -2212,7 +2212,7 @@ function buildCentralRetail(site,index){
  }
  function ellipsoid(a,h,c,R,H,D,col,N=12){
   const P=(t,p)=>[x+a+R*Math.cos(p)*Math.cos(t),y+h+H*Math.sin(p),z+c+D*Math.cos(p)*Math.sin(t)];
-  for(let j=0;j<6;j++){const p=-Math.PI/2+j*Math.PI/6,k=p+Math.PI/6;for(let i=0;i<N;i++){const t=i*2*Math.PI/N,u=(i+1)*2*Math.PI/N,m=(t+u)/2,l=(p+k)/2,n=norm([Math.cos(l)*Math.cos(m)/R,Math.sin(l)/H,Math.cos(l)*Math.sin(m)/D]);quad(P(t,p),P(u,p),P(u,k),P(t,k),n,col,0,mesh);}}
+  for(let j=0;j<6;j++){const p=-Math.PI/2+j*Math.PI/6,k=p+Math.PI/6;for(let i=0;i<N;i++){const t=i*2*Math.PI/N,u=(i+1)*2*Math.PI/N,m=(t+u)/2,l=(p+k)/2,n=norm([Math.cos(l)*Math.cos(m)/R,Math.sin(l)/H,Math.cos(l)*Math.sin(m)/D]);if(j===0)tri(P(t,p),P(u,k),P(t,k),n,col,0,mesh);else if(j===5)tri(P(t,p),P(u,p),P(u,k),n,col,0,mesh);else quad(P(t,p),P(u,p),P(u,k),P(t,k),n,col,0,mesh);}}
  }
  function glassPanel(a0,c0,a1,c1,lo,hi){const dx=a1-a0,dz=c1-c0,L=Math.hypot(dx,dz);if(!L)return;quad([x+a0,y+lo,z+c0],[x+a1,y+lo,z+c1],[x+a1,y+hi,z+c1],[x+a0,y+hi,z+c0],[dz/L,0,-dx/L],glass,.2,glassMesh);}
  function planter(a,c,h=0,r=.18){revolve(a,c,h,[[0,r*.70],[.06,r*.74],[.30,r],[.33,r*.96]],rgb('b78a6a'));tube(a,c,h+.30,h+.34,r*.90,r*.88,rgb('655044'));for(let i=0;i<7;i++){const t=i*2.39996,dx=Math.cos(t)*r*.70,dz=Math.sin(t)*r*.70;beam([a,h+.31,c],[a+dx,h+.63+(i%3)*.055,c+dz],.011,rgb('507844'));ellipsoid(a+dx,h+.64+(i%3)*.055,c+dz,r*.56,.095,r*.38,rgb(i%2?'719857':'527c4e'),8);}}
@@ -2220,9 +2220,9 @@ function buildCentralRetail(site,index){
  function roundTable(a,c,r=.39){tube(a,c,.045,.095,r*.68,r*.58,metal,18);tube(a,c,.09,.72,.045,.035,metal,12);tube(a,c,.72,.78,r,r,wood,24);solids.push({x:x+a,z:z+c,w:r,d:r});}
  function stool(a,c){tube(a,c,.045,.08,.18,.16,metal,14);tube(a,c,.08,.43,.035,.035,metal,10);rounded(a,.46,c,.39,.10,.39,accent,.05,true);}
 
- function tube(a,c,lo,hi,r0,r1,color,N=8){
+ function tube(a,c,lo,hi,r0,r1,color,N=8,cap=true){
   const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];
-  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
+  for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,color,0,mesh);if(cap)tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],color,0,mesh);}
  }
  const cv=document.createElement('canvas');cv.width=300;cv.height=48;const ctx=cv.getContext('2d',{willReadFrequently:true});
  function sign(str,h,W,H){
@@ -2262,7 +2262,10 @@ function buildCentralRetail(site,index){
   }
  }
  q(0,2.955,0,w-.12,.06,d-.12,white);
- level.shellEnd=mesh.length;
+ level.shellEnd=mesh.length;level.exteriorGlassEnd=glassMesh.length;
+ // Record independent, contiguous furnishing regions without adding fake gameplay rooms.
+ level.retailRenderSpans=[];let detailStart=mesh.length;
+ function finishDetail(name){if(mesh.length>detailStart){level.retailRenderSpans.push({name,renderStart:detailStart,renderEnd:mesh.length});detailStart=mesh.length;}}
  rooms.push({name:'Торговый зал',x,z,w:hw-.10,d:hd-.10,f:0,furniture:[]});
  for(const a of [-hw*.55,hw*.55]){
   if(kind==='bakery'||kind==='flowers'||kind==='homeware')pendant(a,0);
@@ -2270,6 +2273,7 @@ function buildCentralRetail(site,index){
  }
  for(let i=Math.ceil(-hw+.25);i<hw-.2;i++)q(i,.045,0,.009,.002,d-.18,metal);
  for(let i=Math.ceil(-hd+.25);i<hd-.2;i++)q(0,.045,i,w-.18,.002,.009,metal);
+ finishDetail('lighting and floor');
  const counterA=-1.15,displayA=hw-.57;
  // Curved, layered counter with recessed toe kick, separate panels and readable terminal.
  rounded(counterA,.085,-.05,1.59,.08,.49,dark,.025);
@@ -2283,6 +2287,7 @@ function buildCentralRetail(site,index){
  for(const a of [-1.91,-.39])rounded(a,.49,-.35,.05,.58,.04,metal,.008);
 
  // Open shelf geometry, thin backboard and upright supports.
+ finishDetail('checkout');
  const backZ=-hd+.37,heights=[.25,.76,1.27,1.78],shelfW=w-.68;
  rounded(0,1.05,backZ-.15,shelfW,2.05,.09,tint(wallColor,.83),.02);
  const bays=Math.max(3,Math.round(shelfW/1.1));
@@ -2290,6 +2295,7 @@ function buildCentralRetail(site,index){
  solids.push({x,z:z+backZ,w:shelfW/2,d:.23});
  for(const h of heights){rounded(0,h,backZ,shelfW,.065,.42,wood,.018);q(0,h-.012,backZ+.205,shelfW-.06,.025,.012,metal);q(0,h+.025,backZ-.19,shelfW-.08,.009,.02,white,false,.35);}
  rounded(0,2.13,backZ,shelfW,.085,.43,accent,.025);
+ finishDetail('shelf frames');
  function product(a,c,h,k){
   const color=palette[k%palette.length];
   if(kind==='bakery'){
@@ -2316,7 +2322,11 @@ function buildCentralRetail(site,index){
   }
  }
  const shelfCount=Math.max(7,Math.floor((shelfW-.28)/.38));
- for(let j=0;j<heights.length;j++)for(let k=0;k<shelfCount;k++)product(-shelfW/2+.20+k*(shelfW-.40)/Math.max(1,shelfCount-1),backZ+.025,heights[j]+.0325,k+j);
+ // Spatially coherent groups; preserve every visible product and its silhouette.
+ for(let first=0;first<shelfCount;first+=4){
+  for(let k=first;k<Math.min(shelfCount,first+4);k++)for(let j=0;j<heights.length;j++)product(-shelfW/2+.20+k*(shelfW-.40)/Math.max(1,shelfCount-1),backZ+.025,heights[j]+.0325,k+j);
+  finishDetail('products '+first);
+ }
  // Separate rounded display bases and fixture geometry for each business.
  rounded(displayA,.10,.25,.60,.11,1.69,dark,.03);
  rounded(displayA,.43,.25,.69,.66,1.85,accent,.11,true);
@@ -2345,6 +2355,7 @@ function buildCentralRetail(site,index){
   for(let k=0;k<4;k++)product(displayA,-.43+k*.43,.865,k);
   beam([displayA,.87,-.55],[displayA,1.48,-.55],.022,metal);beam([displayA,.87,1.05],[displayA,1.48,1.05],.022,metal);rounded(displayA,1.48,.25,.60,.07,1.72,wood,.02);for(let k=0;k<4;k++)product(displayA,-.43+k*.43,1.515,k+1);
  }
+ finishDetail('display furniture');
  // Larger rooms get a separate furnishing zone, compact stores keep a clear passage.
  if(w>=6.0){
   const a=-hw+.66,c=.97;
@@ -2355,6 +2366,7 @@ function buildCentralRetail(site,index){
   }else if(kind==='flowers'){planter(a,c,.045,.25);solids.push({x:x+a,z:z+c,w:.29,d:.29});}
   else{roundTable(a,c,.39);for(let k=0;k<3;k++)product(a+(k-1)*.16,c,.78,k+1);}
  }
+ finishDetail('side furniture');
  if(d>=6.0){
   const c=-hd+.99;
   // Low island at back, away from the counter and entry aisle.
@@ -2362,6 +2374,7 @@ function buildCentralRetail(site,index){
   else if(d>=7.4){rounded(0,.47,-1.66,.90,.84,.69,accent,.10,true);rounded(0,.94,-1.66,.99,.075,.77,wood,.025);for(let k=0;k<3;k++)product((k-1)*.25,-1.66,.978,k);}
  }
  if(w>=6.0&&d>=6.0){planter(hw-.42,hd-.45,.045,.17);solids.push({x:x+hw-.42,z:z+hd-.45,w:.19,d:.19});}
+ finishDetail('rear furniture');
  const actions=items.map(([n,price,food])=>['Купить '+n,price,6,{food,mood:food?4:2}]);
  function obj(name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:0,actions,description};objects.push(o);roomObjects.push(o);return o;}
  b.staffPoint=obj('Рабочее место продавца',-1.15,-.91,[],'Касса и обслуживание посетителей.');
@@ -2369,6 +2382,7 @@ function buildCentralRetail(site,index){
  b.visitorPoints=[b.checkout,obj('Витрина · '+brand,displayA-.93,.25,actions,'Выберите товар.')];
  b.place={x,z:b.entryZ+.9,type:'shop',name:b.name,front:1,building:b,actions,description:subtitle};
  level.shellTail=mesh.length;
+ if(level.retailRenderSpans.some(p=>p.renderStart%30||p.renderEnd%30)||level.retailRenderSpans.reduce((n,p)=>n+p.renderEnd-p.renderStart,0)!==level.shellTail-level.shellEnd)throw Error('Invalid retail mesh partition');
  for(const p of [b.staffPoint,...b.visitorPoints])if(solids.some(o=>hitRect(p.x,p.z,o,.22)))throw Error('Retail station overlaps fixture: '+b.name);
  buildings.push(b);places.push(b.place);colliders.push({x,z,w:hw,d:hd,building:b});return b;
 }
@@ -2625,6 +2639,26 @@ function appendShellGlass(out,glass){
 // available in typed CPU memory; only currently nearby houses occupy GPU memory.
 const privateInteriorCache=new Map();
 const privateInteriorAudit={uploads:0,evictions:0,bytes:0,shellDraws:0,fullDraws:0};
+// Retail has a separate bounded lazy buffer cache, so a large storefront
+// cannot evict all the nearby house interiors or monopolize GPU memory.
+const retailInteriorCache=new Map(),retailRenderAudit={uploads:0,evictions:0,bytes:0,sourceTriangles:0,detailTriangles:0,sections:0,shellDraws:0,fullDraws:0,hiddenSections:0,hiddenTriangles:0};
+function retailInteriorBuffer(part){
+ if(!part.retailData)return part.buffer;
+ if(retailInteriorCache.has(part)){retailInteriorCache.delete(part);retailInteriorCache.set(part,part.buffer);return part.buffer;}
+ const data=part.retailData,cap=fastMode?12*1048576:32*1048576,limit=fastMode?18:42;
+ while(retailInteriorCache.size&&(retailInteriorCache.size>=limit||retailRenderAudit.bytes+data.byteLength>cap)){
+  const victim=retailInteriorCache.keys().next().value;deleteStaticBuffer(victim.buffer);victim.buffer=null;retailInteriorCache.delete(victim);retailRenderAudit.bytes-=victim.retailData.byteLength;retailRenderAudit.evictions++;
+ }
+ part.buffer=uploadStatic(data);retailInteriorCache.set(part,part.buffer);retailRenderAudit.bytes+=data.byteLength;retailRenderAudit.uploads++;return part.buffer;
+}
+function retailDetailDistance(){return fastMode?8:megaMode?44:maxMode?36:highMode?30:22;}
+function retailShellOnly(b,inside,eye,edgeDist){
+ if(b===inside)return false;
+ // All retail entrances and windows face +Z; the other three faces are solid.
+ // Use the actual camera eye, not its heading or the player's body position.
+ if(eye[2]<b.entryZ-.10)return true;
+ return edgeDist>retailDetailDistance();
+}
 function privateInteriorLimit(){return fastMode?20:48;}
 function privateInteriorBuffer(f){
  if(!f.privateInteriorData)return f.buffer;
@@ -2659,18 +2693,28 @@ function splitRoomMeshes(data,rooms){
  return {common,parts};
 }
 function createRoomRenderBuffers(b,f,data){
- const split=splitRoomMeshes(data,f.rooms);
+ const split=splitRoomMeshes(data,b.centralRetail?(f.retailRenderSpans||[]):f.rooms);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=part.data;}else part.buffer=uploadStatic(part.data);
+  if(b.privateHouse){part.privateInteriorData=part.data;}else if(b.centralRetail){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
   part.data=null;
  }
  return split.common;
 }
-for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;
+for(const b of buildings)for(const f of b.floors){
+ const trimStart=f.mesh.length;
+ if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+ if(b.centralRetail&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
+ f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.centralRetail)retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(b.centralRetail?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,b.centralRetail?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
+ if(b.centralRetail&&!fallback){
+  const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
+  f.glassBuffer=uploadStatic(exterior);f.glassCount=exterior.length;
+  if(detail.length)f.retailGlassPart={retailData:new Float32Array(detail),count:detail.length,bounds:meshBounds(detail),buffer:null};
+ }else{f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;}
+ f.glassMesh=null;}
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
@@ -8286,7 +8330,7 @@ function runFrame(now){
  if(paused&&lastRender&&now-lastRender<200){last=now;return;}
  residentFrame++;const dt=clamp((now-last)/1000,0,.10);last=now;
 if(!paused){if(!measureStart)measureStart=now;frameCount++;if(now-measureStart>=2000){fpsValue=Math.round(frameCount*1000/(now-measureStart));$('fps').textContent=`${fpsValue} FPS · ${cv.width}×${cv.height}${fallback?' · 2D':''}`;$('fps').title=`${fallback?'2D fallback':'WebGL'} · ${gpuAudit.drawCalls} draw calls · ${Math.round(gpuAudit.bytesSaved/1048576)} MB mesh savings · ${simulationMs.toFixed(1)} ms AI`;gpuAudit.drawCalls=0;gpuAudit.submittedVertices=0;
-$('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · Транспорт: ${trafficCpuMs.toFixed(1)} мс/кадр · Люди: ${actorCpuMs.toFixed(1)} · Тени: ${shadowCpuMs.toFixed(1)} · Мир: ${worldCpuMs.toFixed(1)} · Отражения: ${mirrorCpuMs.toFixed(1)} мс · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Комнаты: ${renderStats.roomsDrawn||0} видимых / ${renderStats.roomsCulled||0} скрытых · Пропущено: ${renderStats.roomTrianglesSkipped||0} треуг. · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ)`;
+$('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · Транспорт: ${trafficCpuMs.toFixed(1)} мс/кадр · Люди: ${actorCpuMs.toFixed(1)} · Тени: ${shadowCpuMs.toFixed(1)} · Мир: ${worldCpuMs.toFixed(1)} · Отражения: ${mirrorCpuMs.toFixed(1)} мс · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Комнаты: ${renderStats.roomsDrawn||0} видимых / ${renderStats.roomsCulled||0} скрытых · Пропущено: ${renderStats.roomTrianglesSkipped||0} треуг. · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ) · Магазины: ${retailRenderAudit.fullDraws} полных / ${retailRenderAudit.shellDraws} фасадов · скрыто ${retailRenderAudit.hiddenTriangles|0} треуг. · кэш магазинов ${(retailRenderAudit.bytes/1048576).toFixed(1)} МБ`;
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
 npcAccumulator=Math.min(0.2,npcAccumulator+dt);
@@ -8299,7 +8343,7 @@ const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs
 if(realGL)bindStreetContact();
 const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-const worldStart=performance.now();renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
+const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
 {const {a,b}=chunk.bounds;const dx=Math.max(0,a[0]-player.x,player.x-b[0]);const dz=Math.max(0,a[2]-player.z,player.z-b[2]);if(dx*dx+dz*dz>graphics.view*graphics.view)continue;}
 draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;}
 for(const b of buildings){
@@ -8308,7 +8352,7 @@ for(const b of buildings){
  const edgeDist=Math.hypot(Math.max(0,Math.abs(b.x-player.x)-b.w/2),Math.max(0,Math.abs(b.z-player.z)-b.d/2));
  // Never draw distant furniture hidden behind the exterior of a small house.
  // Keep full detail indoors and through windows at close range.
- const shell=b!==inside&&(b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44));
+ const shell=b.centralRetail?retailShellOnly(b,inside,eye,edgeDist):b!==inside&&(b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44));
  for(const f of b.floors){
   if(!inFrustum(f.bounds,planes))continue;
   const count=shell?f.shellCount:f.count;
@@ -8319,14 +8363,15 @@ for(const b of buildings){
   if(!shell)visibleFloors.push({b,f,distance});
   interiorLight(b);
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
+  if(b.centralRetail){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
   const commonCount=shell?count:(f.commonCount??count);
   draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
    if(!inFrustum(part.bounds,planes)||occluders.some(wall=>wallHidesBounds(wall,part.bounds,eye))){
-    renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;continue;
+    renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;if(b.centralRetail){retailRenderAudit.hiddenSections++;retailRenderAudit.hiddenTriangles+=part.count/30;}continue;
    }
-   draw(b.privateHouse?privateInteriorBuffer(part):part.buffer,part.count);
+   draw(b.privateHouse?privateInteriorBuffer(part):b.centralRetail?retailInteriorBuffer(part):part.buffer,part.count);
    renderStats.roomsDrawn++;renderStats.triangles+=part.count/30;
   }
  }
@@ -8335,7 +8380,7 @@ interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}re
 // Only nearby contact shadows, blended after opaque objects.
 const shadowStart=performance.now();shadeMesh.length=0;if(!fastMode){if(!(ultraMode&&sunShadow?.matrix))treeShadows(atm,planes);humanShadows(atm);}shadowCpuMs=shadowCpuMs*.9+(performance.now()-shadowStart)*.1;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(shadeMesh.length){uploadDynamic(shadowBuffer,shadeMesh);draw(shadowBuffer,shadeMesh.length);}
 gl.uniform1f(loc.uGlass,1);const order=visibleFloors.sort((a,b)=>b.distance-a.distance||Math.abs(b.f.y-eye[1])-Math.abs(a.f.y-eye[1]));
-for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);}
+for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);const p=f.retailGlassPart;if(p&&inFrustum(p.bounds,planes)&&!occluders.some(w=>wallHidesBounds(w,p.bounds,eye)))draw(retailInteriorBuffer(p),p.count);}
 interiorLight(null);renderVehicleGlass();renderVehicleEffects(atm);
 gl.depthMask(true);gl.disable(gl.BLEND);
 // The exterior depth-aware postprocessor must see the actual residential pane,
@@ -9146,5 +9191,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })();

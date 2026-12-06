@@ -168,6 +168,26 @@ function appendShellGlass(out,glass){
 // available in typed CPU memory; only currently nearby houses occupy GPU memory.
 const privateInteriorCache=new Map();
 const privateInteriorAudit={uploads:0,evictions:0,bytes:0,shellDraws:0,fullDraws:0};
+// Retail has a separate bounded lazy buffer cache, so a large storefront
+// cannot evict all the nearby house interiors or monopolize GPU memory.
+const retailInteriorCache=new Map(),retailRenderAudit={uploads:0,evictions:0,bytes:0,sourceTriangles:0,detailTriangles:0,sections:0,shellDraws:0,fullDraws:0,hiddenSections:0,hiddenTriangles:0};
+function retailInteriorBuffer(part){
+ if(!part.retailData)return part.buffer;
+ if(retailInteriorCache.has(part)){retailInteriorCache.delete(part);retailInteriorCache.set(part,part.buffer);return part.buffer;}
+ const data=part.retailData,cap=fastMode?12*1048576:32*1048576,limit=fastMode?18:42;
+ while(retailInteriorCache.size&&(retailInteriorCache.size>=limit||retailRenderAudit.bytes+data.byteLength>cap)){
+  const victim=retailInteriorCache.keys().next().value;deleteStaticBuffer(victim.buffer);victim.buffer=null;retailInteriorCache.delete(victim);retailRenderAudit.bytes-=victim.retailData.byteLength;retailRenderAudit.evictions++;
+ }
+ part.buffer=uploadStatic(data);retailInteriorCache.set(part,part.buffer);retailRenderAudit.bytes+=data.byteLength;retailRenderAudit.uploads++;return part.buffer;
+}
+function retailDetailDistance(){return fastMode?8:megaMode?44:maxMode?36:highMode?30:22;}
+function retailShellOnly(b,inside,eye,edgeDist){
+ if(b===inside)return false;
+ // All retail entrances and windows face +Z; the other three faces are solid.
+ // Use the actual camera eye, not its heading or the player's body position.
+ if(eye[2]<b.entryZ-.10)return true;
+ return edgeDist>retailDetailDistance();
+}
 function privateInteriorLimit(){return fastMode?20:48;}
 function privateInteriorBuffer(f){
  if(!f.privateInteriorData)return f.buffer;
@@ -202,18 +222,28 @@ function splitRoomMeshes(data,rooms){
  return {common,parts};
 }
 function createRoomRenderBuffers(b,f,data){
- const split=splitRoomMeshes(data,f.rooms);
+ const split=splitRoomMeshes(data,b.centralRetail?(f.retailRenderSpans||[]):f.rooms);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=part.data;}else part.buffer=uploadStatic(part.data);
+  if(b.privateHouse){part.privateInteriorData=part.data;}else if(b.centralRetail){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
   part.data=null;
  }
  return split.common;
 }
-for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;
+for(const b of buildings)for(const f of b.floors){
+ const trimStart=f.mesh.length;
+ if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+ if(b.centralRetail&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
+ f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.centralRetail)retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(b.centralRetail?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,b.centralRetail?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
+ if(b.centralRetail&&!fallback){
+  const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
+  f.glassBuffer=uploadStatic(exterior);f.glassCount=exterior.length;
+  if(detail.length)f.retailGlassPart={retailData:new Float32Array(detail),count:detail.length,bounds:meshBounds(detail),buffer:null};
+ }else{f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;}
+ f.glassMesh=null;}
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
