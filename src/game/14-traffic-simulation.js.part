@@ -381,17 +381,15 @@ function crossingStepForward(n,f,X,Z){
  return f.sign*(p-previous)>=-0.00001;
 }
 function stablePedestrianTick(n,dt){
- // A rescue already in progress owns movement until it finishes.
+ // Exactly one attempt per controller per simulation tick.
  if(n.pedestrianRescue&&pedestrianRecoveryTick(n,dt))return true;
- // Committed crossings and road-clearance operations run before general recovery.
- // Waiting in a queue or moving through a crossing is not a lost task.
- if(n.crossingFlow||n.exitYield||onRoad(n.x,n.z)||n.crossingExit){
-  n.motionWatch=null;
-  if(crossingFlowTick(n,dt)||trafficFinishCrossing(n,dt))return true;
- }
+ const committed=!!(n.crossingFlow||n.exitYield||onRoad(n.x,n.z)||n.crossingExit);
+ if(committed)n.motionWatch=null;
  if(crossingFlowTick(n,dt)||trafficFinishCrossing(n,dt))return true;
- // Never displace a person who is simply choosing an activity or legitimately waiting.
- if(!n.path?.length||n.trafficWait){n.motionWatch=null;return false;}
+ if(committed){npcConflictAudit.duplicateTicksPrevented++;return false;}
+ if(n.pedestrianRescue||!n.path?.length||n.trafficWait||activeTalk?.n===n||n.conversation||n.liftRide||n.stairWalk||n.pocketWaitUntil>speechClock||n.streetGesture){n.motionWatch=null;return false;}
+ // Car visitors have a separate stage machine, so general resident task replanning must not control them.
+ if(n.car&&!onRoad(n.x,n.z))return false;
  return pedestrianRecoveryTick(n,dt);
 }
 

@@ -311,14 +311,41 @@ function citizenFidget(n,dt){
 }
 let citizenCursor=0,planCredit=2;let businessTick=0;
 function setBusinessPhase(b,phase,actor=null){const h=b.business;if(h.phase===phase)return false;const was=h.lights;h.phase=phase;h.lights=phase!=='closed';if(phase==='open'||phase==='staff'){if(phase==='staff'||!was){businessAudit.opened++;businessAudit[actor?'staffOpened':'automaticOpened']++;if(actor){h.lastEmployee=actor;speak(actor,'Открываю «'+b.name+'», включаю свет.',4);}}}if(phase==='closed'){businessAudit.closed++;businessAudit[actor?'staffClosed':'automaticClosed']++;if(actor){speak(actor,'Свет выключен, здание закрыто до '+fmtNpcTime(h.open)+'.',4);}for(const d of b.floors[0].doors.filter(d=>d.entry)){d.target=0;d.hold=0;}h.closingKeeper=null;h.lastEmployee=null;}return was!==h.lights;}
-function clearBusinessTask(n){if(n.task?.b?.aurora){brainOf(n).auroraBasket=null;n.auroraPlan=null;}n.serviceTicket=null;if(n.task?.mode==='work'&&n.arrived&&n.activity>18&&minutes>=n.shiftEnd){const b=brainOf(n);smartAgenda(n);if(!b.done.work)smartLearn(n,n.task,true);}if(n.conversation)endConversation(n.conversation);if(activeTalk?.n===n)closeCitizenTalk();releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.think=0;n.chat=0;n.gridlock=n.stuck=0;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.follow=null;}
+
+// Build 205: route ownership is shared by all subsystems that can interrupt a resident.
+const npcConflictAudit={deferredBusiness:0,deferredMeeting:0,meetingCancelled:0,protectedEvacuation:0,expiredTickets:0,duplicateTicksPrevented:0};
+function npcTransitLocked(n){
+ return !!(n.crossingFlow||n.crossingExit||n.exitYield||n.pedestrianRescue||n.trafficWait||n.liftRide||n.stairWalk||n.stairActive||
+  (!(n.floor||0)&&onRoad(n.x,n.z))||
+  n.path?.some(p=>p.kind==='gateEnd'&&gateOwners.get(p.gate)===n));
+}
+function npcLeavingBuilding(n,b){
+ if(!n.path?.length)return false;
+ const gate=n.path.find(p=>p.gate===b&&(p.kind==='gateStart'||p.kind==='gateEnd'));
+ if(gate)return gate.direction==='out';
+ // The destination is outside: retain a valid collision-checked evacuation/recovery route.
+ const last=n.path[n.path.length-1];
+ return !last.kind&&buildingAt(last)!==b&&(!n.task||n.task.b!==b);
+}
+function npcApplyDeferredMeeting(n){
+ if(n.deferredMeetingCancel==null||npcTransitLocked(n))return;
+ const id=n.deferredMeetingCancel;n.deferredMeetingCancel=null;
+ if(n.task?.meeting!==id)return;
+ if(n.arrived){n.task.duration=n.activity;return;}
+ releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.think=.4+n.id%5*.2;npcConflictAudit.meetingCancelled++;
+}
+function npcTicketLive(n,b,kind){
+ const t=n.serviceTicket;return !!(t&&t.b===b&&t.kind===kind&&t.until>speechClock);
+}
+
+function clearBusinessTask(n){if(npcTransitLocked(n)){npcConflictAudit.deferredBusiness++;return false;}if(n.task?.b?.aurora){brainOf(n).auroraBasket=null;n.auroraPlan=null;}n.serviceTicket=null;if(n.task?.mode==='work'&&n.arrived&&n.activity>18&&minutes>=n.shiftEnd){const b=brainOf(n);smartAgenda(n);if(!b.done.work)smartLearn(n,n.task,true);}if(n.conversation)endConversation(n.conversation);if(activeTalk?.n===n)closeCitizenTalk();releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.think=0;n.chat=0;n.gridlock=n.stuck=0;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.follow=null;return true;}
 function updateBusinesses(dt=0,force=false){businessTick+=dt;if(!force&&businessTick<.45)return;businessTick=0;let dirty=false;const occupants=new Map();for(const n of npcs){if(n.task?.b?.business&&['work','workbreak'].includes(n.task.mode)&&minutes>=n.shiftEnd&&!n.liftRide&&!n.stairWalk&&!n.path.some(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n))clearBusinessTask(n);const b=buildingAt(n);if(!b?.business)continue;let a=occupants.get(b);if(!a)occupants.set(b,a=[]);a.push(n);}for(const b of businessBuildings){const h=b.business,inside=occupants.get(b)||[],inHours=minutes>=h.open&&minutes<h.close,prep=minutes>=h.open-15&&minutes<h.open;if(trafficReady&&b.mcd)inside.push(...trafficVisitors.filter(n=>buildingAt(n)===b));const employees=inside.filter(n=>n.work.building===b);if(employees.length)h.lastEmployee=employees[employees.length-1];
  if(inHours){if(h.phase!=='open'){const actor=h.keeper&&dist(h.keeper,{x:b.x,z:b.entryZ})<3.5?h.keeper:employees[0]||null;dirty=setBusinessPhase(b,'open',actor)||dirty;h.closingKeeper=null;}continue;}
  if(prep&&h.phase!=='closing'){const keeper=h.keeper;if(h.phase==='closed'&&keeper&&dist(keeper,{x:b.x,z:b.entryZ})<2.6){dirty=setBusinessPhase(b,'staff',keeper)||dirty;}if(h.phase==='staff')continue;}
  if(h.phase==='open'||h.phase==='staff'){h.phase='closing';h.closingKeeper=employees.find(n=>n.keyholder&&!n.liftRide&&!n.stairActive&&dist(n,{x:b.x,z:b.entryZ})>2.0)||employees.find(n=>!n.liftRide&&!n.stairActive&&dist(n,{x:b.x,z:b.entryZ})>2.0)||null;if(h.closingKeeper)speak(h.closingKeeper,'Рабочий день окончен. Закрываем здание.',4);}
- if(h.phase==='closing'||inside.length&&!prep){h.phase='closing';for(const n of inside){if(n.car||n.liftRide||n.stairWalk)continue;if(n.task?.b===b||!n.task||n.path.some(p=>p.gate===b&&p.direction==='in')){if(n.task||n.path.length){clearBusinessTask(n);businessAudit.evacuations++;}}}if(!inside.length){const actor=h.lastEmployee&&dist(h.lastEmployee,{x:b.x,z:b.entryZ})<12?h.lastEmployee:null;dirty=setBusinessPhase(b,'closed',actor)||dirty;}}
+ if(h.phase==='closing'||inside.length&&!prep){h.phase='closing';for(const n of inside){if(n.car||n.liftRide||n.stairWalk)continue;if(npcLeavingBuilding(n,b)){npcConflictAudit.protectedEvacuation++;continue;}if(n.task?.b===b||!n.task||n.path.some(p=>p.gate===b&&p.direction==='in')){if(n.task||n.path.length){if(clearBusinessTask(n))businessAudit.evacuations++;}}}if(!inside.length){const actor=h.lastEmployee&&dist(h.lastEmployee,{x:b.x,z:b.entryZ})<12?h.lastEmployee:null;dirty=setBusinessPhase(b,'closed',actor)||dirty;}}
  // Cancel inbound journeys before they can open a locked door; allow morning staff to commute.
- for(const n of npcs){if(n.task?.b!==b||buildingAt(n)===b||n.liftRide||n.stairWalk||businessPlan(b,n))continue;clearBusinessTask(n);businessAudit.evacuations++;}
+ for(const n of npcs){if(n.task?.b!==b||buildingAt(n)===b||n.liftRide||n.stairWalk||businessPlan(b,n))continue;if(clearBusinessTask(n))businessAudit.evacuations++;}
  if(h.phase==='closed'){for(const d of b.floors[0].doors.filter(d=>d.entry)){if(d.hold<=0||buildingAt(player)!==b){d.target=0;d.hold=0;}}}
  }if(dirty)refreshBusinessLighting();if(force)syncUniforms();}
 let churchDispatchClock=0;
@@ -326,9 +353,9 @@ function dispatchChurch(dt){
  churchDispatchClock+=dt;if(churchDispatchClock<4)return;churchDispatchClock=0;
  if(!churchVenue||!publicHours(churchVenue)||!churchPriest)return;
  const event=churchEventKey(minutes),active=npcs.filter(n=>n.task?.b===churchVenue&&!n.priest).length,goal=event==='concert'?14:event==='visit'?4:9;
- if(churchPriest.task?.b!==churchVenue&&!churchPriest.liftRide&&!churchPriest.stairWalk&&!churchPriest.path.length&&!churchPriest.conversation){churchPriest.think=0;if(churchPriest.task&&churchPriest.arrived)churchPriest.task.duration=churchPriest.activity;}
+ if(!npcTransitLocked(churchPriest)&&activeTalk?.n!==churchPriest&&churchPriest.task?.b!==churchVenue&&!churchPriest.liftRide&&!churchPriest.stairWalk&&!churchPriest.path.length&&!churchPriest.conversation){churchPriest.think=0;if(churchPriest.task&&churchPriest.arrived)churchPriest.task.duration=churchPriest.activity;}
  if(active>=goal||gateTrips(churchVenue,'in',null).length>=3)return;
- const candidates=npcs.filter(n=>!n.priest&&n.flexible&&n.task?.b!==churchVenue&&!n.path.length&&!n.liftRide&&!n.stairWalk&&!n.conversation&&!n.shoppingIntent&&!n.life.returnHome&&n.energy>=30&&n.food>=30&&n.hygiene>=25&&n.churchVisitEvent!==day+':'+event&&!(n.life.failed[event==='concert'?'churchConcert':event==='visit'?'churchVisit':'churchPrayer']>speechClock)&&!['eat','wash','sleep'].includes(n.task?.mode)).sort((a,b)=>dist(a,churchVenue)-dist(b,churchVenue));
+ const candidates=npcs.filter(n=>!npcTransitLocked(n)&&activeTalk?.n!==n&&!n.priest&&n.flexible&&n.task?.b!==churchVenue&&!n.path.length&&!n.liftRide&&!n.stairWalk&&!n.conversation&&!n.shoppingIntent&&!n.life.returnHome&&n.energy>=30&&n.food>=30&&n.hygiene>=25&&n.churchVisitEvent!==day+':'+event&&!(n.life.failed[event==='concert'?'churchConcert':event==='visit'?'churchVisit':'churchPrayer']>speechClock)&&!['eat','wash','sleep'].includes(n.task?.mode)).sort((a,b)=>dist(a,churchVenue)-dist(b,churchVenue));
  for(const n of candidates.slice(0,1)){n.churchInvitation=day+':'+event;if(n.task&&n.arrived)n.task.duration=n.activity;n.think=0;}
 }
 let crowdRepathBudget=0;
@@ -355,6 +382,7 @@ let crowdRepairCredit=1;
 function npcUpdate(dt){crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
 if(activeTalk?.n===n)n.streetGesture=null;
 if(stablePedestrianTick(n,dt))continue;
+npcApplyDeferredMeeting(n);
 if(holdCitizenForTalk(n)||waitForCrowdPass(n)){n.walkVelocity=0;continue;}if(n.flexible&&n.job!=='самозанятый'&&n.lastPaid!==day&&minutes>=480+(n.id%120)){n.wallet=Math.min(1e7,n.wallet+180+n.id%5*15);n.lastPaid=day;}if(n.gateCooldown)n.gateCooldown.left=Math.max(0,n.gateCooldown.left-dt);const held=n.path.find(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n);if(held){n.gateHeld=(n.gateHeld||0)+dt;if(n.gateHeld>14){stabilityAudit.gateExpirations++;retreatGate(n,held.gate);continue;}}n.greetCooldown=Math.max(0,(n.greetCooldown||0)-dt);n.food=clamp(n.food-dt*.024,0,100);n.energy=clamp(n.energy-dt*.015,0,100);n.social=clamp(n.social-dt*.018,0,100);n.hygiene=clamp(n.hygiene-dt*.014,0,100);n.life.clean=clamp(n.life.clean-dt*.012,0,100);n.life.mood=clamp(n.life.mood+dt*((n.food+n.energy+n.social+n.hygiene)/400-.65)*.20,0,100);n.chat=Math.max(0,n.chat-dt);if(n.stairWalk){if(n.conversation)endConversation(n.conversation);updateStairCitizen(n,dt);continue;}if(n.liftRide){n.liftRide.left-=dt;if(n.liftRide.left<=0){const ride=n.liftRide;if(leaveLift(n,ride)){n.state='Вышел из лифта';citizenAudit.liftTrips++;}else{ride.left=.35;ride.waited=(ride.waited||0)+.35;crowdAudit.liftWaits++;if(ride.waited>10)rescueLift(n,ride);}}continue;}const businessHere=buildingAt(n),h=businessHere?.business;if(h?.phase==='closing'&&h.closingKeeper===n&&npcs.some(o=>o!==n&&buildingAt(o)===businessHere)){n.state='Проверяет здание перед закрытием';n.think=0;continue;}if(!n.trafficWait){smartReview(n);reconsiderLeisure(n);}if(streetHabit(n,dt))continue;
  const idle=!n.path.length&&(!n.task||!n.arrived||n.task.mode==='sleep'&&!n.lying||n.task.mode==='work'&&buildingAt(n)!==n.work.building);n.idleFor=idle?(n.idleFor||0)+dt:0;
  if(n.idleFor>18+(n.id%9)){const old=n.task?.mode;if(old)n.life.failed[old]=speechClock+25;n.life.follow=null;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.returnHome=false;if(recoverCitizen(n)||relocateCitizen(n,blocked(n.x,n.z,n))){n.idleFor=0;publicAudit.recovered++;continue;}n.task=null;n.arrived=false;n.seated=null;n.lying=null;n.think=0;n.idleFor=0;}

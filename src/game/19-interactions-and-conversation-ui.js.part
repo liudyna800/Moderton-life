@@ -38,6 +38,7 @@ function fmtNpcTime(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+Strin
 }
 function playerLine(text){speechLog.push({id:++speechSerial,n:{name:'Вы'},text,time:speechClock,x:player.x,z:player.z,f:player.floor,b:buildingAt(player)});if(speechLog.length>100)speechLog.shift();}
 function canPauseCitizen(n){
+ if(npcTransitLocked(n)||serviceConversationBlocked(n))return false;
  if(n.liftRide||n.stairWalk||n.stairActive||n.lying||onRoad(n.x,n.z))return false;
  if(n.path.some(p=>p.kind==='gateEnd'&&gateOwners.get(p.gate)===n))return false;
  // A doorway remains passable while a conversation is open.
