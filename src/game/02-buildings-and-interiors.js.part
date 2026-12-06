@@ -78,6 +78,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     registerDoor(b,level,"z",x+side*roomEdge,z+rz,door-.075,kind);if(r>0)wallX(rx,z0,roomW,wc);
     lampIn(rx,rz);
     // Furnishing coordinates are relative to the room, with independently validated footprints.
+    room.renderStart=mesh.length;
     const furnishing=[],U=roomW,V=roomD,edge=.14;room.furnishings=furnishing;
     const palette=panoramic?['d8e1e2','f5f6f3','366475']:civic?['947354','f0eee7','45636d']:pick([['a68663','e9e4da','486b70'],['b89c76','f0eee7','718697'],['876952','e8dfcb','8c735e'],['b49f88','ece8e1','667d69']]);
     const timber=rgb(palette[0]),fabric=rgb(palette[2]),cream=rgb(palette[1]),stone=rgb('d1d0c7'),steel=rgb('58666b'),black=rgb('242a30');
@@ -276,6 +277,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
+    room.renderEnd=mesh.length;
     if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
 
    }

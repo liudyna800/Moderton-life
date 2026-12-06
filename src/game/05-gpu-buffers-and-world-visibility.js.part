@@ -168,7 +168,7 @@ function appendShellGlass(out,glass){
 // available in typed CPU memory; only currently nearby houses occupy GPU memory.
 const privateInteriorCache=new Map();
 const privateInteriorAudit={uploads:0,evictions:0,bytes:0,shellDraws:0,fullDraws:0};
-function privateInteriorLimit(){return fastMode?6:12;}
+function privateInteriorLimit(){return fastMode?20:48;}
 function privateInteriorBuffer(f){
  if(!f.privateInteriorData)return f.buffer;
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
@@ -184,7 +184,36 @@ function privateInteriorBuffer(f){
  return f.buffer;
 }
 function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
-for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.privateHouse&&!fallback){f.privateInteriorData=f.mesh instanceof Float32Array?f.mesh:new Float32Array(f.mesh);f.buffer=null;}else f.buffer=uploadStatic(f.mesh);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+// Separate only explicitly recorded furnishing spans. Structural walls, ceilings,
+ // exterior glass and shared halls remain in the common mesh.
+function splitRoomMeshes(data,rooms){
+ const spans=rooms.filter(r=>Number.isInteger(r.renderStart)&&Number.isInteger(r.renderEnd)&&r.renderEnd>r.renderStart).sort((a,b)=>a.renderStart-b.renderStart);
+ if(!spans.length)return null;
+ let prev=0,used=0;
+ for(const r of spans){if(r.renderStart<prev||r.renderEnd>data.length||r.renderStart%30||r.renderEnd%30)throw Error('Invalid room mesh span');prev=r.renderEnd;used+=r.renderEnd-r.renderStart;}
+ const source=data instanceof Float32Array?data:new Float32Array(data),common=new Float32Array(source.length-used),parts=[];
+ let read=0,write=0;
+ for(const r of spans){
+  const gap=source.subarray(read,r.renderStart);common.set(gap,write);write+=gap.length;
+  const detail=source.subarray(r.renderStart,r.renderEnd);
+  parts.push({room:r,data:detail,count:detail.length,bounds:meshBounds(detail),buffer:null});read=r.renderEnd;
+ }
+ common.set(source.subarray(read),write);
+ return {common,parts};
+}
+function createRoomRenderBuffers(b,f,data){
+ const split=splitRoomMeshes(data,f.rooms);
+ if(!split)return data;
+ f.roomRenderParts=split.parts;f.commonCount=split.common.length;
+ for(const part of split.parts){
+  if(b.privateHouse){part.privateInteriorData=part.data;}else part.buffer=uploadStatic(part.data);
+  part.data=null;
+ }
+ return split.common;
+}
+for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;
+const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
+if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
@@ -216,11 +245,35 @@ function mergeOccludingWalls(walls){
  return merged;
 }
 const OCCLUSION_MARGIN=.06;
-function cameraOccluders(eye,m,planes){
+function cameraOccluders(eye,m,planes,inside=null){
  const result=[];
  for(const building of buildings){
-  if(!building.occludingWalls||dist(building,player)>24)continue;
-  for(const wall of building.occludingWalls){
+  if(building!==inside&&dist(building,player)>28)continue;
+  const walls=building.occludingWalls||[];
+  // Use actual opaque interior wall boxes, not a room's bounding box.
+  // Door/window openings were emitted as separate wall segments and stay open.
+  let candidates=walls;
+  if(building===inside){
+   const floor=building.floors[player.floor||0];
+   const internal=[];
+   for(const o of floor?.opaqueBoxes||[]){
+    if(o.kind!=='wall')continue;
+    const W=o.w*2,D=o.d*2,H=o.h*2,axis=W<D?0:2,depth=axis===0?W:D,span=axis===0?D:W,along=axis===0?o.z:o.x;
+    if(depth>.32||span<.45||H<.25)continue;
+    internal.push({axis,center:axis===0?o.x:o.z,depth,minU:along-span/2,maxU:along+span/2,minY:o.y-o.h,maxY:o.y+o.h});
+   }
+   // A closed leaf can occlude objects but never assumes the whole doorway is closed.
+   for(const d of floor?.doors||[]){
+    if(d.open>.001||d.target!==0)continue;
+    for(const o of doorLeaves(d)){
+     const axis=d.axis==='z'?0:2,along=axis===0?o.z:o.x,span=axis===0?o.d:o.w;
+     if(span<.10)continue;
+     internal.push({axis,center:axis===0?o.x:o.z,depth:.09,minU:along-span,maxU:along+span,minY:floor.y+(d.panelBottom??.044),maxY:floor.y+(d.panelTop??2.12)});
+    }
+   }
+   candidates=walls.concat(internal);
+  }
+  for(const wall of candidates){
    const {axis,center,depth,minU,maxU,minY,maxY}=wall;
    const along=2-axis,direction=Math.sign(center-eye[axis]);
    const plane=center-direction*depth/2,distance=(plane-eye[axis])*direction;
@@ -235,7 +288,7 @@ function cameraOccluders(eye,m,planes){
   }
  }
  result.sort((a,b)=>b.score-a.score);
- return result.slice(0,16);
+ return result.slice(0,inside?48:24);
 }
 function projectedIntervalFits(min,max,origin,near,far,wallMin,wallMax){
  const lower=origin+(min-origin)*(min<origin?near:far);

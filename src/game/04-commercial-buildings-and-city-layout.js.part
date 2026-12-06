@@ -789,6 +789,7 @@ function buildPrivateHouse(x,z,index,region){
  }
  for(const [name,s,k] of definitions){
   const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
+  r.renderStart=mesh.length;
   const wet=name==='Ванная'||name==='Кухня',floorColor=wet?stone:timber.map(v=>v*.97);
   q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,floorColor);
   // Thin floor seams, not raised geometry or new collisions.
@@ -821,6 +822,7 @@ function buildPrivateHouse(x,z,index,region){
    rug(2.73,-2.19,.68,.98);
   }
   q(s*roomX,2.68,c,.68,.044,.39,dark);q(s*roomX,2.65,c,.60,.037,.32,white,false,'detail',1.8);
+  r.renderEnd=mesh.length;
  }
  rooms.push({name:'Прихожая',apartment:1,x,z,w:inner-.07,d:hd-.12,f:0,furniture:[]});
  q(0,2.68,1.9,.65,.035,.35,white,false,'detail',1.6);

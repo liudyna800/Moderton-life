@@ -367,6 +367,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     registerDoor(b,level,"z",x+side*roomEdge,z+rz,door-.075,kind);if(r>0)wallX(rx,z0,roomW,wc);
     lampIn(rx,rz);
     // Furnishing coordinates are relative to the room, with independently validated footprints.
+    room.renderStart=mesh.length;
     const furnishing=[],U=roomW,V=roomD,edge=.14;room.furnishings=furnishing;
     const palette=panoramic?['d8e1e2','f5f6f3','366475']:civic?['947354','f0eee7','45636d']:pick([['a68663','e9e4da','486b70'],['b89c76','f0eee7','718697'],['876952','e8dfcb','8c735e'],['b49f88','ece8e1','667d69']]);
     const timber=rgb(palette[0]),fabric=rgb(palette[2]),cream=rgb(palette[1]),stone=rgb('d1d0c7'),steel=rgb('58666b'),black=rgb('242a30');
@@ -565,6 +566,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
+    room.renderEnd=mesh.length;
     if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
 
    }
@@ -1936,6 +1938,7 @@ function buildPrivateHouse(x,z,index,region){
  }
  for(const [name,s,k] of definitions){
   const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
+  r.renderStart=mesh.length;
   const wet=name==='Ванная'||name==='Кухня',floorColor=wet?stone:timber.map(v=>v*.97);
   q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,floorColor);
   // Thin floor seams, not raised geometry or new collisions.
@@ -1968,6 +1971,7 @@ function buildPrivateHouse(x,z,index,region){
    rug(2.73,-2.19,.68,.98);
   }
   q(s*roomX,2.68,c,.68,.044,.39,dark);q(s*roomX,2.65,c,.60,.037,.32,white,false,'detail',1.8);
+  r.renderEnd=mesh.length;
  }
  rooms.push({name:'Прихожая',apartment:1,x,z,w:inner-.07,d:hd-.12,f:0,furniture:[]});
  q(0,2.68,1.9,.65,.035,.35,white,false,'detail',1.6);
@@ -2287,7 +2291,7 @@ function appendShellGlass(out,glass){
 // available in typed CPU memory; only currently nearby houses occupy GPU memory.
 const privateInteriorCache=new Map();
 const privateInteriorAudit={uploads:0,evictions:0,bytes:0,shellDraws:0,fullDraws:0};
-function privateInteriorLimit(){return fastMode?6:12;}
+function privateInteriorLimit(){return fastMode?20:48;}
 function privateInteriorBuffer(f){
  if(!f.privateInteriorData)return f.buffer;
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
@@ -2303,7 +2307,36 @@ function privateInteriorBuffer(f){
  return f.buffer;
 }
 function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
-for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.privateHouse&&!fallback){f.privateInteriorData=f.mesh instanceof Float32Array?f.mesh:new Float32Array(f.mesh);f.buffer=null;}else f.buffer=uploadStatic(f.mesh);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+// Separate only explicitly recorded furnishing spans. Structural walls, ceilings,
+ // exterior glass and shared halls remain in the common mesh.
+function splitRoomMeshes(data,rooms){
+ const spans=rooms.filter(r=>Number.isInteger(r.renderStart)&&Number.isInteger(r.renderEnd)&&r.renderEnd>r.renderStart).sort((a,b)=>a.renderStart-b.renderStart);
+ if(!spans.length)return null;
+ let prev=0,used=0;
+ for(const r of spans){if(r.renderStart<prev||r.renderEnd>data.length||r.renderStart%30||r.renderEnd%30)throw Error('Invalid room mesh span');prev=r.renderEnd;used+=r.renderEnd-r.renderStart;}
+ const source=data instanceof Float32Array?data:new Float32Array(data),common=new Float32Array(source.length-used),parts=[];
+ let read=0,write=0;
+ for(const r of spans){
+  const gap=source.subarray(read,r.renderStart);common.set(gap,write);write+=gap.length;
+  const detail=source.subarray(r.renderStart,r.renderEnd);
+  parts.push({room:r,data:detail,count:detail.length,bounds:meshBounds(detail),buffer:null});read=r.renderEnd;
+ }
+ common.set(source.subarray(read),write);
+ return {common,parts};
+}
+function createRoomRenderBuffers(b,f,data){
+ const split=splitRoomMeshes(data,f.rooms);
+ if(!split)return data;
+ f.roomRenderParts=split.parts;f.commonCount=split.common.length;
+ for(const part of split.parts){
+  if(b.privateHouse){part.privateInteriorData=part.data;}else part.buffer=uploadStatic(part.data);
+  part.data=null;
+ }
+ return split.common;
+}
+for(const b of buildings)for(const f of b.floors){if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;
+const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
+if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
@@ -2335,11 +2368,35 @@ function mergeOccludingWalls(walls){
  return merged;
 }
 const OCCLUSION_MARGIN=.06;
-function cameraOccluders(eye,m,planes){
+function cameraOccluders(eye,m,planes,inside=null){
  const result=[];
  for(const building of buildings){
-  if(!building.occludingWalls||dist(building,player)>24)continue;
-  for(const wall of building.occludingWalls){
+  if(building!==inside&&dist(building,player)>28)continue;
+  const walls=building.occludingWalls||[];
+  // Use actual opaque interior wall boxes, not a room's bounding box.
+  // Door/window openings were emitted as separate wall segments and stay open.
+  let candidates=walls;
+  if(building===inside){
+   const floor=building.floors[player.floor||0];
+   const internal=[];
+   for(const o of floor?.opaqueBoxes||[]){
+    if(o.kind!=='wall')continue;
+    const W=o.w*2,D=o.d*2,H=o.h*2,axis=W<D?0:2,depth=axis===0?W:D,span=axis===0?D:W,along=axis===0?o.z:o.x;
+    if(depth>.32||span<.45||H<.25)continue;
+    internal.push({axis,center:axis===0?o.x:o.z,depth,minU:along-span/2,maxU:along+span/2,minY:o.y-o.h,maxY:o.y+o.h});
+   }
+   // A closed leaf can occlude objects but never assumes the whole doorway is closed.
+   for(const d of floor?.doors||[]){
+    if(d.open>.001||d.target!==0)continue;
+    for(const o of doorLeaves(d)){
+     const axis=d.axis==='z'?0:2,along=axis===0?o.z:o.x,span=axis===0?o.d:o.w;
+     if(span<.10)continue;
+     internal.push({axis,center:axis===0?o.x:o.z,depth:.09,minU:along-span,maxU:along+span,minY:floor.y+(d.panelBottom??.044),maxY:floor.y+(d.panelTop??2.12)});
+    }
+   }
+   candidates=walls.concat(internal);
+  }
+  for(const wall of candidates){
    const {axis,center,depth,minU,maxU,minY,maxY}=wall;
    const along=2-axis,direction=Math.sign(center-eye[axis]);
    const plane=center-direction*depth/2,distance=(plane-eye[axis])*direction;
@@ -2354,7 +2411,7 @@ function cameraOccluders(eye,m,planes){
   }
  }
  result.sort((a,b)=>b.score-a.score);
- return result.slice(0,16);
+ return result.slice(0,inside?48:24);
 }
 function projectedIntervalFits(min,max,origin,near,far,wallMin,wallMax){
  const lower=origin+(min-origin)*(min<origin?near:far);
@@ -7374,7 +7431,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 216</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 216 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 217</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 217 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -7772,7 +7829,7 @@ function runFrame(now){
  if(paused&&lastRender&&now-lastRender<200){last=now;return;}
  residentFrame++;const dt=clamp((now-last)/1000,0,.10);last=now;
 if(!paused){if(!measureStart)measureStart=now;frameCount++;if(now-measureStart>=2000){fpsValue=Math.round(frameCount*1000/(now-measureStart));$('fps').textContent=`${fpsValue} FPS · ${cv.width}×${cv.height}${fallback?' · 2D':''}`;$('fps').title=`${fallback?'2D fallback':'WebGL'} · ${gpuAudit.drawCalls} draw calls · ${Math.round(gpuAudit.bytesSaved/1048576)} MB mesh savings · ${simulationMs.toFixed(1)} ms AI`;gpuAudit.drawCalls=0;gpuAudit.submittedVertices=0;
-$('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ)`;
+$('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Комнаты: ${renderStats.roomsDrawn||0} видимых / ${renderStats.roomsCulled||0} скрытых · Пропущено: ${renderStats.roomTrianglesSkipped||0} треуг. · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ)`;
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
 npcAccumulator=Math.min(0.2,npcAccumulator+dt);
@@ -7785,7 +7842,7 @@ trafficUpdate(dt);animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(d
 if(realGL)bindStreetContact();
 renderPuddleMirror(atm,m,eye,inside);
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=inside?[]:cameraOccluders(eye,m,planes);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
+renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
 {const {a,b}=chunk.bounds;const dx=Math.max(0,a[0]-player.x,player.x-b[0]);const dz=Math.max(0,a[2]-player.z,player.z-b[2]);if(dx*dx+dz*dz>graphics.view*graphics.view)continue;}
 draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;}
 for(const b of buildings){
@@ -7797,16 +7854,24 @@ for(const b of buildings){
  const shell=b!==inside&&(b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44));
  for(const f of b.floors){
   if(!inFrustum(f.bounds,planes))continue;
-  if(!shell)visibleFloors.push({b,f,distance});
   const count=shell?f.shellCount:f.count;
-  if(distance>=30&&b!==inside&&occluders.some(wall=>wallHidesBounds(wall,shell?f.shellBounds:f.bounds,eye))){
+  if(b!==inside&&occluders.some(wall=>wallHidesBounds(wall,shell?f.shellBounds:f.bounds,eye))){
    renderStats.occludedFloors++;renderStats.occludedTriangles+=count/30;
    continue;
   }
+  if(!shell)visibleFloors.push({b,f,distance});
   interiorLight(b);
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
-  draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,count);
-  renderStats.floors++;renderStats.triangles+=count/30;
+  const commonCount=shell?count:(f.commonCount??count);
+  draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
+  renderStats.floors++;renderStats.triangles+=commonCount/30;
+  if(!shell)for(const part of f.roomRenderParts||[]){
+   if(!inFrustum(part.bounds,planes)||occluders.some(wall=>wallHidesBounds(wall,part.bounds,eye))){
+    renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;continue;
+   }
+   draw(b.privateHouse?privateInteriorBuffer(part):part.buffer,part.count);
+   renderStats.roomsDrawn++;renderStats.triangles+=part.count/30;
+  }
  }
 }
 interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(m);renderTrafficSignals(planes);renderHumans(dt,m,planes);interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();drawSky(atm);renderFountainSurface(atm,m,eye,bloomActive,planes);
