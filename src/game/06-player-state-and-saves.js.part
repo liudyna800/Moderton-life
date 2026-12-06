@@ -91,7 +91,7 @@ function resetResidentNavigation(n){
  Object.assign(n,{
   path:[],task:null,goal:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,
   crossingExit:null,crossingFlow:null,exitYield:null,yieldExitCooldown:0,pedestrianRescue:null,deferredMeetingCancel:null,activityUnavailable:null,serviceTicket:null,motionWatch:null,waitFacing:null,idleLookSlot:null,idleLookYaw:null,rescueRetryAt:0,crossingRetryAt:0,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
-  crowdYieldUntil:0,pocketWaitUntil:0,streetYieldUntil:0,crowdWaitAge:0,walkVelocity:0,badCrowdPoint:null,
+  crowdYieldUntil:0,pocketWaitUntil:0,streetYieldUntil:0,crowdWaitAge:0,walkVelocity:0,badCrowdPoint:null,motionSample:null,shortcutAt:0,goalRetryAt:0,gateRequest:null,
   streetGesture:null,idleGesture:null,phoneTask:null,socialGesture:null,gateCooldown:null,
   gateWait:0,gridlock:0,stuck:0,idleFor:0,standWait:0,speech:null,chat:0,yielding:false,
   changeStation:false,stairWait:0,talkYieldPoint:null,nextRainBreak:0,nextPublic:speechClock+5+n.id%40,nextHabit:speechClock+10+n.id%50,

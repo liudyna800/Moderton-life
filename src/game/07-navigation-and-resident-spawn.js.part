@@ -43,7 +43,7 @@ function modertonCrowdGap(before,after,gap=.50){
 function modertonCrowdPriority(a,b){
  const weight=n=>n.path?.some(p=>p.kind==='gateEnd'&&p.gate&&n.gateHeld>0)?3:n.path?.[0]?.kind==='stairs'?2:n.path?.length?1:0;
  const pa=weight(a),pb=weight(b);
- if(pa!==pb)return pa>pb;const wa=Math.min(8,a.crowdWaitAge||0),wb=Math.min(8,b.crowdWaitAge||0);return Math.abs(wa-wb)>1.2?wa>wb:(a.id??0)<(b.id??0);
+ if(pa!==pb)return pa>pb;const wa=Math.min(8,a.crowdWaitAge||0),wb=Math.min(8,b.crowdWaitAge||0);return Math.abs(wa-wb)>.65?wa>wb:(a.id??0)<(b.id??0);
 }
 
 const crowdCells=new Map(),CELL=2;let crowdReady=false,planningBudget=2;const cellKey=(x,z,f)=>f*1048576+(Math.floor(x/CELL)+512)*1024+Math.floor(z/CELL)+512;
