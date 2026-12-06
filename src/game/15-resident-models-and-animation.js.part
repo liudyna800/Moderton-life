@@ -432,7 +432,8 @@ try{
 }catch{}
 let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxMode=qualityMode==='megaMax',megaMode=megaMaxMode||qualityMode==='mega',ultraMode=megaMode||qualityMode==='ultra',maxMode=ultraMode||qualityMode==='max',highMode=maxMode||qualityMode==='high',fpsValue=0,frameCount=0,measureStart=0,lastRender=0;
 let npcAccumulator=0, simulationMs=0, simulationTicks=0;
-const simulationRate=()=>fastMode?15:24;
+// Adapt only simulation cadence when CPU time is high, independent of rendering preset.
+const simulationRate=()=>Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
 const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;

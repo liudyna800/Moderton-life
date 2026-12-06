@@ -39,9 +39,10 @@ function locomotionSafeSegment(n,a,p,b,people=[]){
   if(people.some(o=>!modertonCrowdGap(dist(a,crowdBody(o)),dist(q,crowdBody(o)),o===player?.58:BODY_SPACE)))return false;
  }return true;
 }
+let shortcutBudget=0;
 function locomotionShortcut(n){
  if(n.shortcutAt>speechClock||npcTransitLocked(n)||n.path.length<3||!locomotionOrdinary(n.path[0]))return;
- n.shortcutAt=speechClock+.9+n.id%7*.07;const b=buildingAt(n),people=crowdPeers(n,n.x,n.z,n.floor||0,5);
+ if(shortcutBudget<=0)return;shortcutBudget--;n.shortcutAt=speechClock+.9+n.id%7*.07;const b=buildingAt(n),people=crowdPeers(n,n.x,n.z,n.floor||0,5);
  if(b?.floors[n.floor||0]?.doors.some(d=>dist(d,n)<1.3))return;
  let max=0;
  for(let i=0;i<Math.min(7,n.path.length-1);i++){const p=n.path[i];if(!locomotionOrdinary(p)||buildingAt(p)!==b||dist(n,p)>3.7||!b&&onRoad(p.x,p.z))break;max=i;}
@@ -439,7 +440,7 @@ function replanCrowdTask(n){
  return false;
 }
 let crowdRepairCredit=1;
-function npcUpdate(dt){crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();locomotionSampleAll(dt);socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
+function npcUpdate(dt){shortcutBudget=simulationMs>12?8:18;crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();locomotionSampleAll(dt);socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
 if(activeTalk?.n===n)n.streetGesture=null;
 if(stablePedestrianTick(n,dt))continue;
 npcApplyDeferredMeeting(n);

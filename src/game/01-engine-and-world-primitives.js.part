@@ -207,8 +207,18 @@ for(const n of suburbJunctions){
  for(const [dx,dz] of n.arms){const x=n.x+dx*6.25,z=n.z+dz*6.25;if(!mainRoadAt(x,z)&&!civicRoadAt(x,z))suburbCrossings.push({x,z,axis:dx?'x':'z'});}
 }
 const suburbAreas=[...suburbBlocks,{x:45,z:-186.5,w:460,d:3},{x:45,z:186.5,w:460,d:3},{x:-186.5,z:0,w:3,d:376},{x:276.5,z:0,w:3,d:376},{x:135,z:-83,w:80,d:4},{x:172.5,z:0,w:5,d:170},{x:167.5,z:82.5,w:5,d:5}];
-const suburbRoadAt=(x,z)=>suburbRoadRects.some(p=>inSurface(x,z,p));
-const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreas.some(p=>inSurface(x,z,p));
+// Static geometry index: exact rectangle tests, with no coordinate rounding of the result.
+function makeSurfaceIndex(rects,size=16){
+ const bins=new Map(),key=(i,j)=>i*65536+j;
+ for(const p of rects)for(let i=Math.floor((p.x-p.w/2)/size);i<=Math.floor((p.x+p.w/2)/size);i++)for(let j=Math.floor((p.z-p.d/2)/size);j<=Math.floor((p.z+p.d/2)/size);j++){
+  const k=key(i,j);let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(p);
+ }
+ return (x,z)=>bins.get(key(Math.floor(x/size),Math.floor(z/size)))||EMPTY_SURFACE;
+}
+const EMPTY_SURFACE=[];
+const suburbRoadIndex=makeSurfaceIndex(suburbRoadRects),suburbAreaIndex=makeSurfaceIndex(suburbAreas);
+const suburbRoadAt=(x,z)=>suburbRoadIndex(x,z).some(p=>inSurface(x,z,p));
+const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreaIndex(x,z).some(p=>inSurface(x,z,p));
 function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
 function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
