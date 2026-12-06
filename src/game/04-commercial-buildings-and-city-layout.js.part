@@ -573,7 +573,20 @@ for(let i=0;i<3;i++){const site=findShawarmaSite(shawarmaZones[i])||findShawarma
 
 
 // Build 208 — 32 individual one-storey homes, four distinct districts.
-const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:0,windows:0,doors:0,fixtures:0};
+const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:0,windows:0,doors:0,fixtures:0,packedHouseBytes:0,packedStreetBytes:0};
+const packedSuburbStreet=[];
+function packSuburbStreet(start=0){
+ if(S.length<=start)return;
+ const data=new Float32Array(S.length-start);
+ for(let i=0;i<data.length;i++)data[i]=S[start+i];
+ packedSuburbStreet.push(data);suburbAudit.packedStreetBytes+=data.byteLength;S.length=start;
+}
+function packHouseFloor(b,f){
+ // Complete trim before packing; future GPU preparation must not append to typed arrays.
+ modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+ f.mesh=new Float32Array(f.mesh);
+ f.packedHouse=true;suburbAudit.packedHouseBytes+=f.mesh.byteLength;
+}
 
 function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
 for(const a of suburbAreas)suburbSurface(a.x,a.z,a.w,a.d,rgb('a9aba4'));
@@ -586,6 +599,7 @@ for(const e of suburbEdges){
 }
 for(const c of suburbCrossings)for(let i=-3;i<=3;i++){const p={x:c.x+(c.axis==='z'?i*1.2:0),z:c.z+(c.axis==='x'?i*1.2:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7};streetDecalQuad(p.x,p.z,p.w,p.d,col.white,roadY+.017);crossingRecords.push(p);}
 function buildPrivateHouse(x,z,index,region){
+ const streetStart=S.length;
  const w=9.8,d=9,hw=w/2,hd=d/2,y=base,front=1,mesh=[],glassMesh=[],solids=[],shapes=[],rooms=[],objects=[];
  const level={f:0,y,mesh,glassMesh,solids,shapes,rooms,objects,apartments:[{number:1,side:1}],doors:[],windows:[],opaqueBoxes:[],workstations:[]};
  const b={id:buildings.length,x,z,w,d,front,type:'home',privateHouse:true,name:'Частный дом · '+region+' '+(index+1),levels:1,floors:[level],entryZ:z+hd};
@@ -845,9 +859,14 @@ function buildPrivateHouse(x,z,index,region){
  }
  tree(x-6.03,z-5.82);
  suburbAudit.houses++;suburbAudit.rooms+=rooms.length;suburbAudit.doors+=level.doors.length;
+ // Release each large ordinary JS vertex array before constructing the next house.
+ packHouseFloor(b,level);mesh.length=0;
+ packSuburbStreet(streetStart);
  return b;
 }
 
+// Compact the preexisting street geometry once before the large suburban loop.
+packSuburbStreet();
 for(const slot of [-1,1])for(const block of suburbBlocks){
  const region=block.z<-90?'Север':block.z>90?'Юг':block.x<-90?'Запад':'Восток';
  buildPrivateHouse(block.x+slot*9.2,block.z,privateHouses.length,region+' · '+block.ring+' кольцо');
