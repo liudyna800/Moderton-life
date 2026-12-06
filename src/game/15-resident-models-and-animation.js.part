@@ -1,8 +1,9 @@
 const citizenModels=new Map();
 const uniformAudit={putOn:0,takenOff:0,cpuModels:0,gpuModels:0};
-const uniformStaff=[...mcdStaff,...bankStaff,...auroraStaff];
+const uniformStaff=[...mcdStaff,...bankStaff,...auroraStaff,...pharmacyStaff];
 function uniformProfile(n){
  const p=n.civilianAppearance,b=n.work.building;
+ if(b.pharmacy)return {...p,uniform:'pharmacy',shirt:rgb('f4f5f1'),accent:rgb('25845a'),pants:rgb('344d45'),shoe:rgb('e4e9e5'),kind:3,bag:false,garment:'plain'};
  if(b.aurora){
   return {...p,uniform:'aurora',cashier:Boolean(n.auroraStation.lane),
    shirt:rgb('ffc528'),accent:rgb('bd2434'),pants:rgb('282b30'),shoe:rgb('20232a'),
@@ -246,6 +247,8 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
    patch(-.115,-.081,1.278,1.287,red,.0026,side);
   }
   patch(-.123,.123,1.200,1.219,red,.0018,-1);
+ }else if(p.uniform==='pharmacy'){
+ const green=p.accent,white=rgb('f8faf6');patch(-.075,.075,1.37,1.428,green);patch(-.012,.012,.99,1.37,shadeColor(cloth,.79));patch(-.145,.145,.975,1.00,green);patch(.065,.143,1.245,1.294,green);patch(.071,.137,1.25,1.289,white,.003);patch(.08,.127,1.27,1.278,green,.004);patch(-.118,-.085,1.25,1.32,green);patch(-.137,-.066,1.27,1.30,green,.003);for(const a of [-.105,.105]){patch(a-.045,a+.045,1.06,1.113,shadeColor(cloth,.87));patch(a-.045,a+.045,1.109,1.12,green,.003);}
  }else if(p.uniform==='bank'){
  const white=rgb('f0f1ec'),green=p.accent,lapel=shadeColor(cloth,1.23);
  for(let i=0;i<(lod===0?12:6);i++){const step=lod===0?.02:.04,y=1.16+i*step,half=.012+i*step*.29;patch(-half,half,y,y+step,white);patch(-half-.021,-half-.001,y,y+step,lapel);patch(half+.001,half+.021,y,y+step,lapel);}
@@ -331,7 +334,7 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
  // Each limb is a skinned-looking tapered mesh along the local +Y axis.
  loft(upperArm,[[0,.043,.039],[.13,.047,.040,.004],[.48,.057,.054,.010],[.74,.071,.061,.005],[.90,.063,.052],[1.025,.032,.029]],cloth);
  const short=p.kind===3;loft(lowerArm,[[-.035,.024,.018],[.16,.030,.022],[.42,.038,.028,.005],[.69,.049,.037,.008],[.91,.044,.033],[1.032,.040,.035]],short?skin:cloth);if(!short)loft(lowerArm,[[0,.031,.033],[.11,.034,.035],[.14,.034,.035]],trim);
- if(p.uniform==='mcd'||p.uniform==='aurora'){loft(upperArm,[[.11,.050,.051],[.15,.054,.055],[.19,.056,.056]],p.accent);}else if(!p.uniform&&p.garment){if(p.garment==='polo')loft(upperArm,[[.10,.049,.050],[.14,.052,.053],[.20,.054,.054]],p.accent);else if(p.garment==='track'||p.garment==='knit'||p.garment==='cardigan')loft(lowerArm,[[.02,.031,.034],[.10,.037,.038],[.17,.036,.037]],p.accent);}
+ if(p.uniform==='mcd'||p.uniform==='aurora'||p.uniform==='pharmacy'){loft(upperArm,[[.11,.050,.051],[.15,.054,.055],[.19,.056,.056]],p.accent);}else if(!p.uniform&&p.garment){if(p.garment==='polo')loft(upperArm,[[.10,.049,.050],[.14,.052,.053],[.20,.054,.054]],p.accent);else if(p.garment==='track'||p.garment==='knit'||p.garment==='cardigan')loft(lowerArm,[[.02,.031,.034],[.10,.037,.038],[.17,.036,.037]],p.accent);}
  if(lod===0){
   humanLoft(hand,[[-.054,.031,.016,.006],[-.040,.036,.019,.005],[-.016,.030,.020,.005],[.005,.024,.015],[.024,.020,.015]],skin,8);
   for(let f=0;f<4;f++){
