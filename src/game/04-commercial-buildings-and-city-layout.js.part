@@ -725,6 +725,44 @@ for(const slot of [-1,1])for(const block of suburbBlocks){
  buildPrivateHouse(block.x+slot*9.2,block.z,privateHouses.length,region+' · '+block.ring+' кольцо');
 }
 
+// 210: working suburban services, using the same city systems and existing house IDs.
+const suburbShops=[],suburbWalkNodes=[];
+const suburbServiceBlocks=[[-157.5,-22.5],[202.5,22.5],[-22.5,-157.5],[22.5,157.5]];
+for(const [x,z] of suburbServiceBlocks){
+ const block=suburbBlocks.find(p=>p.x===x&&p.z===z);if(!block)continue;
+ // Northern strip: preserves both fenced plots and their existing entrance paths.
+ const b=grocery(x,z-12.5);b.suburbShop=true;suburbShops.push(b);
+}
+for(const e of suburbEdges){
+ const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),x=(e.x+e.X)/2,z=(e.z+e.Z)/2;
+ const mx=x-dz*2.05,mz=z+dx*2.05;
+ if(groundHeight(mx,mz)===roadY)manhole(mx,mz);
+ const ax=x+dx*5-dz*4.55,az=z+dz*5+dx*4.55;
+ if(groundHeight(ax,az)===roadY)drain(ax,az,dx?'x':'z');
+}
+function suburbPavementClear(x,z,w=.45,d=.45){
+ return [-1,0,1].every(i=>[-1,0,1].every(j=>cityBounds(x+i*w,z+j*d)&&groundHeight(x+i*w,z+j*d)===paveY))
+ &&!streetSolids.some(o=>Math.abs(x-o.x)<w+o.w+.35&&Math.abs(z-o.z)<d+o.d+.35)
+ &&!buildings.some(b=>Math.abs(x-b.x)<w+b.w/2+.4&&Math.abs(z-b.z)<d+b.d/2+.4)
+ &&!buildings.some(b=>Math.abs(x-b.x)<w+2&&Math.abs(z-b.entryZ-b.front*2)<d+2);
+}
+for(const block of suburbBlocks){
+ for(const side of [-1,1]){
+  // Front sidewalk, away from each home's front gate and the carriageway.
+  const x=block.x+side*15,z=block.z+10.4;
+  if(suburbPavementClear(x,z)){trashBin(x,z,0);streetSolids.push({x,z,w:.34,d:.36});decorAudit.placements.push({kind:'bins',x,z,w:.34,d:.36,originX:x,originZ:z,rot:0,road:false});}
+ }
+ for(const dx of [-12,-5,5,12])for(const dz of [11.8,15.2]){
+  const x=block.x+dx,z=block.z+dz;if(suburbPavementClear(x,z,.26,.26))suburbWalkNodes.push({x,z});
+ }
+}
+let suburbATMCount=0;
+for(const b of suburbShops){
+ const block=suburbBlocks.find(p=>p.x===b.x&&Math.abs(p.z-b.z-12.5)<.01);
+ if(!block)continue;
+ for(const dx of [5,-5,12,-12])if(placeStreetATM(block.x+dx,block.z+12.5,0,1)){suburbATMCount++;break;}
+}
+Object.assign(suburbAudit,{shops:suburbShops.length,atms:suburbATMCount,walkNodes:suburbWalkNodes.length});
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.

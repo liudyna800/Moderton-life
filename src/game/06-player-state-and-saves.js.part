@@ -57,7 +57,7 @@ function residentSavePosition(n){
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
 }
-const residentPlacementVersion=1;
+const residentPlacementVersion=2;
 let residentSpawnPositions=null;
 function restoreResidentPositions(data){
  const initialLoad=residentSpawnPositions===null;
@@ -65,11 +65,11 @@ function restoreResidentPositions(data){
  if(!data)return 0;
  const legacy=!(data.residentPlacementVersion>=residentPlacementVersion);
  // Older saves can retain a stranded crowd. Keep their progression and use the normal resident spawns.
- if(initialLoad&&legacy)return 0;
+ if(initialLoad&&legacy&&!(data.residentPlacementVersion>=1))return 0;
  let restored=0;
  for(const n of npcs){
   const spawn=residentSpawnPositions.get(n.id);
-  let p=legacy?null:data.citizens?.[n.id]?.position;
+  let p=legacy&&(!(data.residentPlacementVersion>=1)||n.household.b.privateHouse)?null:data.citizens?.[n.id]?.position;
   const valid=p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&cityBounds(p.x,p.z)&&Number.isInteger(p.floor)&&p.floor>=0&&p.floor<(buildingAt(p)?.levels||1);
   if(!valid){if(initialLoad)continue;p=spawn;}
   const b=buildingAt(p);

@@ -122,6 +122,12 @@ function churchProgramPanel(){
 }
 const churchPriest=npcs.filter(n=>n.flexible&&n.job==='самозанятый').sort((a,b)=>dist(a,churchVenue)-dist(b,churchVenue))[0]||npcs.find(n=>n.flexible);
 if(churchPriest&&churchVenue){churchPriest.flexible=false;churchPriest.priest=true;churchPriest.job='Священник';churchPriest.workAction='Служит в церкви';churchPriest.work=churchVenue.place;churchPriest.workFloor=0;churchPriest.shiftStart=480;churchPriest.shiftEnd=1200;churchPriest.desk=null;churchPriest.food=Math.max(churchPriest.food,45);churchPriest.energy=Math.max(churchPriest.energy,45);churchPriest.hygiene=Math.max(churchPriest.hygiene,40);}
+// Two local workers per grocery, with ordinary shifts and existing checkout service.
+const suburbShopWorkers=new Set();
+for(const b of suburbShops){
+ const available=npcs.filter(n=>n.flexible&&!n.priest&&n.household.b.privateHouse&&!suburbShopWorkers.has(n)).sort((a,c)=>dist(a.household.b,b)-dist(c.household.b,b)||a.id-c.id);
+ for(const n of available.slice(0,2)){suburbShopWorkers.add(n);n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job='Продавец продуктов';n.workAction='Обслуживает покупателей';}
+}
 for(const n of npcs)n.originalOfficeShift=n.shiftStart;for(const b of businessBuildings){const h=b.business;h.staff=npcs.filter(n=>n.work.building===b).sort((a,c)=>Number(a.mayor||false)-Number(c.mayor||false)||(b.name==='Офис Northline'?a.originalOfficeShift-c.originalOfficeShift:0)||a.workFloor-c.workFloor||a.id-c.id);h.keeper=h.staff[0]||null;const long=h.close-h.open>650;for(let i=0;i<h.staff.length;i++){const n=h.staff[i],late=long&&i%2===1;n.shiftStart=late?h.open+Math.floor((h.close-h.open)*.40):h.open+(i?Math.min(30,i*4):0);n.shiftEnd=long&&!late&&h.staff.length>1?h.open+Math.floor((h.close-h.open)*.65):h.close;if(b.name==='Офис Northline'){const cohort=clamp(Math.round((n.originalOfficeShift-450)/290),0,2);const slice=Math.floor((h.close-h.open)/3);n.shiftStart=h.open+cohort*slice;n.shiftEnd=cohort===2?h.close:n.shiftStart+slice;}n.offset=0;n.keyholder=i===0||i===h.staff.length-1;}}
 for(const [i,n] of mcdStaff.entries()){const h=mcdonalds.business,late=i>=6,mid=h.open+Math.floor((h.close-h.open)/2);n.shiftStart=late?mid:h.open+(i%6)*2;n.shiftEnd=late?h.close:mid;n.keyholder=i===0||i===mcdStaff.length-1;}mcdonalds.business.keeper=mcdStaff[0];
 const phHours=podorozhnyk.business,phMid=Math.floor((phHours.open+phHours.close)/2);

@@ -1872,6 +1872,44 @@ for(const slot of [-1,1])for(const block of suburbBlocks){
  buildPrivateHouse(block.x+slot*9.2,block.z,privateHouses.length,region+' · '+block.ring+' кольцо');
 }
 
+// 210: working suburban services, using the same city systems and existing house IDs.
+const suburbShops=[],suburbWalkNodes=[];
+const suburbServiceBlocks=[[-157.5,-22.5],[202.5,22.5],[-22.5,-157.5],[22.5,157.5]];
+for(const [x,z] of suburbServiceBlocks){
+ const block=suburbBlocks.find(p=>p.x===x&&p.z===z);if(!block)continue;
+ // Northern strip: preserves both fenced plots and their existing entrance paths.
+ const b=grocery(x,z-12.5);b.suburbShop=true;suburbShops.push(b);
+}
+for(const e of suburbEdges){
+ const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),x=(e.x+e.X)/2,z=(e.z+e.Z)/2;
+ const mx=x-dz*2.05,mz=z+dx*2.05;
+ if(groundHeight(mx,mz)===roadY)manhole(mx,mz);
+ const ax=x+dx*5-dz*4.55,az=z+dz*5+dx*4.55;
+ if(groundHeight(ax,az)===roadY)drain(ax,az,dx?'x':'z');
+}
+function suburbPavementClear(x,z,w=.45,d=.45){
+ return [-1,0,1].every(i=>[-1,0,1].every(j=>cityBounds(x+i*w,z+j*d)&&groundHeight(x+i*w,z+j*d)===paveY))
+ &&!streetSolids.some(o=>Math.abs(x-o.x)<w+o.w+.35&&Math.abs(z-o.z)<d+o.d+.35)
+ &&!buildings.some(b=>Math.abs(x-b.x)<w+b.w/2+.4&&Math.abs(z-b.z)<d+b.d/2+.4)
+ &&!buildings.some(b=>Math.abs(x-b.x)<w+2&&Math.abs(z-b.entryZ-b.front*2)<d+2);
+}
+for(const block of suburbBlocks){
+ for(const side of [-1,1]){
+  // Front sidewalk, away from each home's front gate and the carriageway.
+  const x=block.x+side*15,z=block.z+10.4;
+  if(suburbPavementClear(x,z)){trashBin(x,z,0);streetSolids.push({x,z,w:.34,d:.36});decorAudit.placements.push({kind:'bins',x,z,w:.34,d:.36,originX:x,originZ:z,rot:0,road:false});}
+ }
+ for(const dx of [-12,-5,5,12])for(const dz of [11.8,15.2]){
+  const x=block.x+dx,z=block.z+dz;if(suburbPavementClear(x,z,.26,.26))suburbWalkNodes.push({x,z});
+ }
+}
+let suburbATMCount=0;
+for(const b of suburbShops){
+ const block=suburbBlocks.find(p=>p.x===b.x&&Math.abs(p.z-b.z-12.5)<.01);
+ if(!block)continue;
+ for(const dx of [5,-5,12,-12])if(placeStreetATM(block.x+dx,block.z+12.5,0,1)){suburbATMCount++;break;}
+}
+Object.assign(suburbAudit,{shops:suburbShops.length,atms:suburbATMCount,walkNodes:suburbWalkNodes.length});
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.
@@ -2239,7 +2277,7 @@ function residentSavePosition(n){
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
 }
-const residentPlacementVersion=1;
+const residentPlacementVersion=2;
 let residentSpawnPositions=null;
 function restoreResidentPositions(data){
  const initialLoad=residentSpawnPositions===null;
@@ -2247,11 +2285,11 @@ function restoreResidentPositions(data){
  if(!data)return 0;
  const legacy=!(data.residentPlacementVersion>=residentPlacementVersion);
  // Older saves can retain a stranded crowd. Keep their progression and use the normal resident spawns.
- if(initialLoad&&legacy)return 0;
+ if(initialLoad&&legacy&&!(data.residentPlacementVersion>=1))return 0;
  let restored=0;
  for(const n of npcs){
   const spawn=residentSpawnPositions.get(n.id);
-  let p=legacy?null:data.citizens?.[n.id]?.position;
+  let p=legacy&&(!(data.residentPlacementVersion>=1)||n.household.b.privateHouse)?null:data.citizens?.[n.id]?.position;
   const valid=p&&Number.isFinite(p.x)&&Number.isFinite(p.z)&&cityBounds(p.x,p.z)&&Number.isInteger(p.floor)&&p.floor>=0&&p.floor<(buildingAt(p)?.levels||1);
   if(!valid){if(initialLoad)continue;p=spawn;}
   const b=buildingAt(p);
@@ -2485,13 +2523,13 @@ function homeCandidates(h,mode,slot){
  cache.set(key,out);return out;
 }
 function homeSpot(h,mode,slot){for(const key of [...new Set([mode,'rest','eat','wash','dress','sleep'])])for(const p of homeCandidates(h,key,slot)){if(npcs.some(n=>n.floor===h.f&&dist(n,p)<.60))continue;if(indoorRoute(h.b,h.f,liftPoint(h.b,h.f),p))return p;}const p=liftPoint(h.b,h.f);return {x:p.x,z:p.z};}
-function spawnLegacyCitizen(i){const h=householdOrder[(i+5)%householdOrder.length],slot=homeUse.get(h)||0;homeUse.set(h,slot+1);const profile=jobProfiles[i%jobProfiles.length],workplaces=places.filter(p=>p.type===profile[1]);const oldWork=workplaces.filter(p=>!p.building.civic&&!p.building.bank&&!p.building.panoramic&&!p.building.mcd&&!p.building.aurora&&!p.building.shawarma),civicJob=profile[1]==='work'&&(i%18===0||i%41===0),work=civicJob?cityHall.place:oldWork[Math.floor(i/jobProfiles.length)%oldWork.length],workFloor=(i+1)%work.building.levels;const start=homeSpot(h,['eat','wash','rest','dress','tidy'][i%5],slot);npcs.push({id:i,name:residentName(i),job:civicJob?'сотрудник міської ради':profile[0],workAction:civicJob?'Работает с документами':profile[2],shiftStart:((Math.floor(i/10)%2)?840:440)+(i%5)*7,shiftEnd:((Math.floor(i/10)%2)?1280:840)+(i%5)*5,personality:pick(personalities),home:h.b.place,household:h,homeSlot:slot,work,workFloor,x:start.x,z:start.z,floor:h.f,angle:0,speed:1.45+rnd()*.45,food:58+rnd()*34,energy:70+rnd()*28,social:55+rnd()*40,hygiene:68+rnd()*29,offset:(i%17)*2,color:rgb(pick(clothes)),skin:rgb(pick(['d7aa88','b98765','eed0ac','9a725a'])),goal:null,task:null,path:[],state:'Дома',phase:rnd()*6.28,think:(i%50)*.18,chat:0,wait:0,stuck:0,activity:0,wallet:200+i*12,daysWorked:0,lastPaid:0});}
+function spawnLegacyCitizen(i){const h=householdOrder[(i+5)%householdOrder.length],slot=homeUse.get(h)||0;homeUse.set(h,slot+1);const profile=jobProfiles[i%jobProfiles.length],workplaces=places.filter(p=>p.type===profile[1]);const oldWork=workplaces.filter(p=>!p.building.civic&&!p.building.bank&&!p.building.panoramic&&!p.building.mcd&&!p.building.aurora&&!p.building.shawarma&&!p.building.suburbShop),civicJob=profile[1]==='work'&&(i%18===0||i%41===0),work=civicJob?cityHall.place:oldWork[Math.floor(i/jobProfiles.length)%oldWork.length],workFloor=(i+1)%work.building.levels;const start=homeSpot(h,['eat','wash','rest','dress','tidy'][i%5],slot);npcs.push({id:i,name:residentName(i),job:civicJob?'сотрудник міської ради':profile[0],workAction:civicJob?'Работает с документами':profile[2],shiftStart:((Math.floor(i/10)%2)?840:440)+(i%5)*7,shiftEnd:((Math.floor(i/10)%2)?1280:840)+(i%5)*5,personality:pick(personalities),home:h.b.place,household:h,homeSlot:slot,work,workFloor,x:start.x,z:start.z,floor:h.f,angle:0,speed:1.45+rnd()*.45,food:58+rnd()*34,energy:70+rnd()*28,social:55+rnd()*40,hygiene:68+rnd()*29,offset:(i%17)*2,color:rgb(pick(clothes)),skin:rgb(pick(['d7aa88','b98765','eed0ac','9a725a'])),goal:null,task:null,path:[],state:'Дома',phase:rnd()*6.28,think:(i%50)*.18,chat:0,wait:0,stuck:0,activity:0,wallet:200+i*12,daysWorked:0,lastPaid:0});}
 for(let i=0;i<200;i++)spawnLegacyCitizen(i);
 {const mayorHome=householdOrder[9%householdOrder.length],mayorSlot=homeUse.get(mayorHome)||0;homeUse.set(mayorHome,mayorSlot+1);const mayorStart=homeSpot(mayorHome,'dress',mayorSlot);npcs.push({id:200,name:'Олег Гнатюк',job:'мер міста',workAction:'Проводит приём жителей и совещания',shiftStart:520,shiftEnd:1080,personality:personalities[0],home:mayorHome.b.place,household:mayorHome,homeSlot:mayorSlot,work:cityHall.place,workFloor:1,x:mayorStart.x,z:mayorStart.z,floor:mayorHome.f,angle:0,speed:1.58,food:78,energy:87,social:82,hygiene:84,offset:0,color:rgb('4e638e'),skin:rgb('d7aa88'),goal:null,task:null,path:[],state:'Дома',phase:1.2,think:.06,chat:0,wait:0,stuck:0,activity:0,wallet:1600,daysWorked:0,lastPaid:0,mayor:true});}
 // New residents share existing apartments, with balanced households and independent routines.
 const POPULATION=400;
 for(let i=201;i<POPULATION;i++){
- const suburbResidentCount=Math.min(suburbBlocks.length,suburbanHouseholds.length);const assignedSuburb=i>=POPULATION-suburbResidentCount?suburbanHouseholds[i-(POPULATION-suburbResidentCount)]:null;
+ const suburbResidentCount=Math.min(POPULATION-201,suburbanHouseholds.length);const assignedSuburb=i>=POPULATION-suburbResidentCount?suburbanHouseholds[(i-(POPULATION-suburbResidentCount)+Math.floor(suburbResidentCount/2))%suburbResidentCount]:null;
  const preferred=assignedSuburb||householdOrder[(i*37+5)%householdOrder.length];
  const ranked=(assignedSuburb?[assignedSuburb,...householdOrder]:householdOrder).map((h,k)=>({h,k,load:homeUse.get(h)||0})) .sort((a,b)=>(assignedSuburb?Number(b.h===assignedSuburb)-Number(a.h===assignedSuburb):0)||a.load-b.load||Number(b.h===preferred)-Number(a.h===preferred)||((a.k+i*37)%householdOrder.length)-((b.k+i*37)%householdOrder.length));
  let h=null,slot=0,start=null;
@@ -2626,6 +2664,12 @@ function churchProgramPanel(){
 }
 const churchPriest=npcs.filter(n=>n.flexible&&n.job==='самозанятый').sort((a,b)=>dist(a,churchVenue)-dist(b,churchVenue))[0]||npcs.find(n=>n.flexible);
 if(churchPriest&&churchVenue){churchPriest.flexible=false;churchPriest.priest=true;churchPriest.job='Священник';churchPriest.workAction='Служит в церкви';churchPriest.work=churchVenue.place;churchPriest.workFloor=0;churchPriest.shiftStart=480;churchPriest.shiftEnd=1200;churchPriest.desk=null;churchPriest.food=Math.max(churchPriest.food,45);churchPriest.energy=Math.max(churchPriest.energy,45);churchPriest.hygiene=Math.max(churchPriest.hygiene,40);}
+// Two local workers per grocery, with ordinary shifts and existing checkout service.
+const suburbShopWorkers=new Set();
+for(const b of suburbShops){
+ const available=npcs.filter(n=>n.flexible&&!n.priest&&n.household.b.privateHouse&&!suburbShopWorkers.has(n)).sort((a,c)=>dist(a.household.b,b)-dist(c.household.b,b)||a.id-c.id);
+ for(const n of available.slice(0,2)){suburbShopWorkers.add(n);n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job='Продавец продуктов';n.workAction='Обслуживает покупателей';}
+}
 for(const n of npcs)n.originalOfficeShift=n.shiftStart;for(const b of businessBuildings){const h=b.business;h.staff=npcs.filter(n=>n.work.building===b).sort((a,c)=>Number(a.mayor||false)-Number(c.mayor||false)||(b.name==='Офис Northline'?a.originalOfficeShift-c.originalOfficeShift:0)||a.workFloor-c.workFloor||a.id-c.id);h.keeper=h.staff[0]||null;const long=h.close-h.open>650;for(let i=0;i<h.staff.length;i++){const n=h.staff[i],late=long&&i%2===1;n.shiftStart=late?h.open+Math.floor((h.close-h.open)*.40):h.open+(i?Math.min(30,i*4):0);n.shiftEnd=long&&!late&&h.staff.length>1?h.open+Math.floor((h.close-h.open)*.65):h.close;if(b.name==='Офис Northline'){const cohort=clamp(Math.round((n.originalOfficeShift-450)/290),0,2);const slice=Math.floor((h.close-h.open)/3);n.shiftStart=h.open+cohort*slice;n.shiftEnd=cohort===2?h.close:n.shiftStart+slice;}n.offset=0;n.keyholder=i===0||i===h.staff.length-1;}}
 for(const [i,n] of mcdStaff.entries()){const h=mcdonalds.business,late=i>=6,mid=h.open+Math.floor((h.close-h.open)/2);n.shiftStart=late?mid:h.open+(i%6)*2;n.shiftEnd=late?h.close:mid;n.keyholder=i===0||i===mcdStaff.length-1;}mcdonalds.business.keeper=mcdStaff[0];
 const phHours=podorozhnyk.business,phMid=Math.floor((phHours.open+phHours.close)/2);
@@ -2649,7 +2693,7 @@ const gateAudit={entered:0,exited:0,waiting:0,diverted:0,timeouts:0,peakIncoming
 const gateOwners=new Map();
 function gateTrips(b,dir,n){return (trafficReady?npcs.concat(trafficVisitors):npcs).filter(a=>a!==n&&a.path.some(p=>p.kind==='gateEnd'&&p.gate===b&&p.direction===dir));}
 function gateAvailable(n,task){const current=buildingAt(n),target=task.b||null;if(target?.business&&current!==target&&!businessPlan(target,n))return false;if(current===target)return true;if(current&&gateTrips(current,'out',n).length>=2)return false;if(target&&(target.bank||target.mcd)&&n.work.building!==target&&gateTrips(target,'in',n).filter(a=>a.work.building!==target).length>=4)return false;if(target&&(gateTrips(target,'in',n).length>=(target.mcd||target.bank?6:target.civic||target.aurora||target.church?4:2)||n.gateCooldown?.b===target&&n.gateCooldown.left>0))return false;return true;}
-function gateStage(b,slot){if(b.church)return {x:b.x+(slot===0?-1.25:slot===1?1.25:slot===2?-2.6:2.6),z:b.entryZ+b.front*(slot<2?1.75:2.1)};if((b.mcd||b.bank)&&slot>=4)return {x:b.x+(slot===4?-1:1)*4.65,z:b.entryZ+b.front*2.80};if((b.civic||b.mcd||b.bank||b.aurora)&&slot>=2)return {x:b.x+(slot===2?-1:1)*3.05,z:b.entryZ+b.front*2.80};return {x:b.x+(slot===0?-1:1)*1.65,z:b.entryZ+b.front*1.95};}
+function gateStage(b,slot){if(b.suburbShop)return {x:b.x+(slot===0?-.65:.65),z:b.entryZ+b.front*1.95};if(b.church)return {x:b.x+(slot===0?-1.25:slot===1?1.25:slot===2?-2.6:2.6),z:b.entryZ+b.front*(slot<2?1.75:2.1)};if((b.mcd||b.bank)&&slot>=4)return {x:b.x+(slot===4?-1:1)*4.65,z:b.entryZ+b.front*2.80};if((b.civic||b.mcd||b.bank||b.aurora)&&slot>=2)return {x:b.x+(slot===2?-1:1)*3.05,z:b.entryZ+b.front*2.80};return {x:b.x+(slot===0?-1:1)*1.65,z:b.entryZ+b.front*1.95};}
 function gateClearIn(b){return {x:b.x,z:b.entryZ-b.front*1.85};}
 function gateClearOut(b){return {x:b.x,z:b.entryZ+b.front*1.95};}
 function gateAcquire(n,p){const b=p.gate;if(p.direction==='in'&&!businessEntry(b,n))return false;if(p.direction==='in'&&b.business?.phase==='closed'&&n===b.business.keeper){setBusinessPhase(b,'staff',n);refreshBusinessLighting();}let owner=gateOwners.get(b);if(owner&&(!owner.path.some(q=>q.gate===b&&q.kind==='gateEnd')||owner.liftRide||dist(owner,{x:b.x,z:b.entryZ})>4.5)){gateOwners.delete(b);owner=null;stabilityAudit.gateExpirations++;}if(owner&&owner!==n)return false;
@@ -2840,7 +2884,13 @@ Object.assign(extraActivities,{cleanroom:['Убирает комнату','Ид�
 Object.assign(homeRooms,{cleanroom:/Гостиная|Спальня/,laundry:/Спальня|Гардероб/,mealprep:/Кухня/,checklist:/Кухня|Гостиная/,journal:/Гостиная|Спальня/,stretch:/Гостиная|Спальня/,quiet:/Гостиная|Спальня/,unpack:/Кухня/});Object.assign(homePatterns,{cleanroom:/^Комод$|^Диван$/,laundry:/^Шкаф$|^Комод$/,mealprep:/^Кухонная плита$|^Кухонная мойка$/,checklist:/^Стол$|^Диван$/,journal:/^Стул$|^Диван$/,stretch:/^Диван$|^Стул$/,quiet:/^Диван$|^Кресло$|^Стул$/,unpack:/^Холодильник$|^Кухонная плита$|^Кухонная мойка$/});
 const homeState={sleep:'Идёт спать',eat:'Идёт на кухню',wash:'Идёт умываться',rest:'Идёт отдыхать',tidy:'Идёт заниматься домом',dress:'Идёт переодеваться'};
 function homeTask(n,mode){const h=n.household;return {id:'home:'+mode,b:h.b,f:h.f,point:homeCandidates(h,mode,n.homeSlot)[0]||apartmentTarget(h,mode),place:n.home,mode,state:homeState[mode]||extraActivities[mode]?.[1]||'Идёт по делам',duration:extraActivities[mode]?extraActivities[mode][2]+n.id%7:mode==='sleep'?Infinity:mode==='rest'?12+n.id%13:mode==='eat'?10+n.id%9:mode==='wash'?7+n.id%7:8+n.id%8};}
-function parkTask(n,t){const p=places.filter(p=>p.type==='park').sort((a,b)=>dist(n,a)-dist(n,b))[0],nodes=p.park?.walkNodes||[];return {id:'park',b:null,f:0,point:nodes[(n.id+(n.homeCycle||0)*3+Math.floor(t/45))%nodes.length]||p,place:p,mode:'park',state:'Идёт в парк',duration:20+n.id%19};}
+function parkTask(n,t){
+ if(n.household?.b.privateHouse){
+  const home=n.household.b,near=suburbWalkNodes.filter(p=>dist(home,p)<30&&dist(n,p)>3&&!blocked(p.x,p.z,{...p,floor:0},true)).sort((a,b)=>dist(n,a)-dist(n,b));
+  if(near.length){const point=near[(n.id+(n.homeCycle||0)*3+Math.floor(t/45))%Math.min(near.length,10)],place={x:home.x,z:home.z,type:'park',name:'Прогулка по пригороду',park:{walkNodes:near}};
+   return {id:'park',b:null,f:0,point,place,mode:'park',state:'Гуляет по пригороду',duration:12+n.id%12};}
+ }
+ const p=places.filter(p=>p.type==='park').sort((a,b)=>dist(n,a)-dist(n,b))[0],nodes=p.park?.walkNodes||[];return {id:'park',b:null,f:0,point:nodes[(n.id+(n.homeCycle||0)*3+Math.floor(t/45))%nodes.length]||p,place:p,mode:'park',state:'Идёт в парк',duration:20+n.id%19};}
 function purchaseProduct(b,id,buyer=null){const g=groceryCatalog.find(g=>g.id===id);if(!b?.kiosk||!publicHours(b)||!g||!Number.isFinite(b.stock[id])||b.stock[id]<1){fixAudit.invalidPurchases++;return false;}const balance=buyer?buyer.wallet:cash;if(!Number.isFinite(balance)||balance<g.price){fixAudit.invalidPurchases++;return false;}const bag=buyer?(buyer.groceries||(buyer.groceries={})):inventory;if((bag[id]||0)>=999)return false;if(buyer)buyer.wallet-=g.price;else cash-=g.price;b.stock[id]--;b.revenue+=g.price;bag[id]=(bag[id]||0)+1;groceryAudit.purchases++;if(buyer){groceryAudit.npcPurchases++;cityAudio?.event("scanner",buyer,"people",.65,9);}else{cityLife?.money(-g.price,g.name);save();cityAudio?.event("register",null,"ui",.85);}return true;}
 let restockTick=-1;function restockGroceries(){const tick=Math.floor(lifeNow()/120);if(tick===restockTick)return;restockTick=tick;for(const b of buildings.filter(b=>b.kiosk)){if(b.stockDay!==day){b.stockDay=day;for(const g of groceryCatalog)b.stock[g.id]=72;}else if(b.lastDelivery!==undefined){for(const g of groceryCatalog)b.stock[g.id]=Math.min(72,b.stock[g.id]+12);}b.lastDelivery=tick;}}
 function groceryCount(n){return groceryCatalog.reduce((s,g)=>s+Math.max(0,Math.floor(n.groceries?.[g.id]||0)),0);}
@@ -3960,9 +4010,10 @@ const trafficPoseMemo=new WeakMap();
 function trafficCarPose(c){const a=trafficPoseMemo.get(c);if(a&&a.mode===c.mode&&a.s===c.s&&a.curve===c.curve&&a.edge===c.edge&&a.slot===c.slot)return a.pose;const pose=c.mode==='parked'?{x:c.slot.x,z:c.slot.z,yaw:-Math.PI/2}:c.curve?trafficSample(c.curve,c.s):trafficLanePose(c.edge,c.s);trafficPoseMemo.set(c,{mode:c.mode,s:c.s,curve:c.curve,edge:c.edge,slot:c.slot,pose});return pose;}
 function trafficPlan(c,goal){const start=c.edge.b,first=c.edge,states=[{node:start,prev:first,cost:0,path:[]}],best=new Map([[first.id,0]]);while(states.length){states.sort((a,b)=>a.cost-b.cost);const a=states.shift();if(a.node===goal&&a.path.length)return a.path;for(const e of a.node.out){if(!trafficTurns.has(a.prev.id+':'+e.id))continue;const cost=a.cost+e.len+13+trafficLaneCount(e)*9;if(cost>=(best.get(e.id)??Infinity))continue;best.set(e.id,cost);states.push({node:e.b,prev:e,cost,path:[...a.path,e]});}}return [];}
 function trafficLaneCount(e){return cars.reduce((n,c)=>n+Number(c.edge===e&&c.mode==='lane'||c.next===e&&c.mode==='turn'),0);}
-function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}let goal=c.slot?parkingEdge.a:null;if(!goal){const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);goal=choices[Math.floor(trafficRandom(c)*choices.length)]||trafficNodes[0];}let plan=trafficPlan(c,goal);if(c.slot&&goal===parkingEdge.a)plan.push(parkingEdge);c.plan=plan;trafficAudit.routeChoices++;}
+function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}let goal=c.slot?parkingEdge.a:null;if(!goal){const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);const local=c.id>=50?choices.filter(n=>Math.abs(n.z)>90||n.x< -90||n.x>180):[];const pool=local.length&&trafficRandom(c)<.8?local:choices;goal=pool[Math.floor(trafficRandom(c)*pool.length)]||trafficNodes[0];}let plan=trafficPlan(c,goal);if(c.slot&&goal===parkingEdge.a)plan.push(parkingEdge);c.plan=plan;trafficAudit.routeChoices++;}
 function trafficNext(c){let e=c.plan[0];if(!e||e.a!==c.edge.b||!trafficTurns.has(c.edge.id+':'+e.id)){trafficChoose(c);e=c.plan[0];}return e&&e.a===c.edge.b&&trafficTurns.has(c.edge.id+':'+e.id)?e:c.edge.b.out.filter(n=>trafficTurns.has(c.edge.id+':'+n.id)).sort((a,b)=>trafficLaneCount(a)-trafficLaneCount(b)||a.id-b.id)[0];}
-const cars=[];for(let i=0;i<50;i++){const e=trafficEdges[(i*17)%trafficEdges.length];cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
+const suburbanTrafficEdges=trafficEdges.filter(e=>Math.abs(e.a.z)>90||Math.abs(e.b.z)>90||e.a.x< -90||e.b.x< -90||e.a.x>180||e.b.x>180);
+const cars=[];for(let i=0;i<66;i++){let e=trafficEdges[(i*17)%trafficEdges.length];if(i>=50&&suburbanTrafficEdges.length){const start=((i-50)*19)%suburbanTrafficEdges.length;for(let j=0;j<suburbanTrafficEdges.length;j++){const candidate=suburbanTrafficEdges[(start+j)%suburbanTrafficEdges.length];if(!cars.some(c=>c.edge===candidate)){e=candidate;break;}}}cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
 function trafficOccupied(e,except){return cars.some(c=>c!==except&&((c.edge===e&&c.mode==='lane'&&c.s<6.4)||(c.next===e&&c.mode==='turn')||(c.edge===e&&c.mode==='parkOut'&&c.mergeS<6.4)));}
 let trafficCrossers=[],trafficOccupancyTick=0;function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
 function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>p!==player&&onRoad(p.x,p.z)&&(p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
