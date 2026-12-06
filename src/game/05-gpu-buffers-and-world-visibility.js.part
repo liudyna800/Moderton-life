@@ -151,7 +151,27 @@ function appendShellGlass(out,glass){
   for(const k of corners)out.push(glass[k],glass[k+1],glass[k+2],glass[k+3],glass[k+4],glass[k+5],.32,.40,.46,glass[k+9]);
  }
 }
-for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.buffer=uploadStatic(f.mesh);f.count=f.mesh.length;if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
+// Suburban interiors use a bounded GPU cache. The full, unchanged mesh stays
+// available in typed CPU memory; only currently nearby houses occupy GPU memory.
+const privateInteriorCache=new Map();
+const privateInteriorAudit={uploads:0,evictions:0,bytes:0,shellDraws:0,fullDraws:0};
+function privateInteriorLimit(){return fastMode?6:12;}
+function privateInteriorBuffer(f){
+ if(!f.privateInteriorData)return f.buffer;
+ if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
+ while(privateInteriorCache.size>=privateInteriorLimit()){
+  const victim=privateInteriorCache.keys().next().value;
+  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.byteLength;
+  victim.buffer=null;privateInteriorCache.delete(victim);privateInteriorAudit.evictions++;
+ }
+ // Avoid expensive per-frame index construction on a newly visible house.
+ f.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,f.buffer);
+ gl.bufferData(gl.ARRAY_BUFFER,f.privateInteriorData,gl.STATIC_DRAW);
+ privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.byteLength;
+ return f.buffer;
+}
+function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
+for(const b of buildings)for(const f of b.floors){if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.privateHouse&&!fallback){f.privateInteriorData=new Float32Array(f.mesh);f.buffer=null;}else f.buffer=uploadStatic(f.mesh);if(!fallback){const shell=f.mesh.slice(0,f.shellEnd).concat(f.mesh.slice(f.shellTail));appendShellGlass(shell,f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;f.glassBuffer=uploadStatic(f.glassMesh);f.glassCount=f.glassMesh.length;f.glassMesh=null;}
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
