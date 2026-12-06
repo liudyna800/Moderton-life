@@ -189,13 +189,34 @@ function spawnLegacyCitizen(i){const h=householdOrder[(i+5)%householdOrder.lengt
 for(let i=0;i<200;i++)spawnLegacyCitizen(i);
 {const mayorHome=householdOrder[9%householdOrder.length],mayorSlot=homeUse.get(mayorHome)||0;homeUse.set(mayorHome,mayorSlot+1);const mayorStart=homeSpot(mayorHome,'dress',mayorSlot);npcs.push({id:200,name:'Олег Гнатюк',job:'мер міста',workAction:'Проводит приём жителей и совещания',shiftStart:520,shiftEnd:1080,personality:personalities[0],home:mayorHome.b.place,household:mayorHome,homeSlot:mayorSlot,work:cityHall.place,workFloor:1,x:mayorStart.x,z:mayorStart.z,floor:mayorHome.f,angle:0,speed:1.58,food:78,energy:87,social:82,hygiene:84,offset:0,color:rgb('4e638e'),skin:rgb('d7aa88'),goal:null,task:null,path:[],state:'Дома',phase:1.2,think:.06,chat:0,wait:0,stuck:0,activity:0,wallet:1600,daysWorked:0,lastPaid:0,mayor:true});}
 // New residents share existing apartments, with balanced households and independent routines.
-const POPULATION=400;
+const POPULATION=700;
+const previousPopulation=400;
 for(let i=201;i<POPULATION;i++){
- const suburbResidentCount=Math.min(POPULATION-201,suburbanHouseholds.length);const assignedSuburb=i>=POPULATION-suburbResidentCount?suburbanHouseholds[(i-(POPULATION-suburbResidentCount)+Math.floor(suburbResidentCount/2))%suburbResidentCount]:null;
- const preferred=assignedSuburb||householdOrder[(i*37+5)%householdOrder.length];
- const ranked=(assignedSuburb?[assignedSuburb,...householdOrder]:householdOrder).map((h,k)=>({h,k,load:homeUse.get(h)||0})) .sort((a,b)=>(assignedSuburb?Number(b.h===assignedSuburb)-Number(a.h===assignedSuburb):0)||a.load-b.load||Number(b.h===preferred)-Number(a.h===preferred)||((a.k+i*37)%householdOrder.length)-((b.k+i*37)%householdOrder.length));
+ // Preserve the 210 roster and household IDs; allocate two thirds of the new residents to the center.
+ const suburbResidentCount=Math.min(previousPopulation-201,suburbanHouseholds.length);
+ const assignedSuburb=i<previousPopulation&&i>=previousPopulation-suburbResidentCount?suburbanHouseholds[(i-(previousPopulation-suburbResidentCount)+Math.floor(suburbResidentCount/2))%suburbResidentCount]:null;
+ const newSuburb=i>=previousPopulation&&(i-previousPopulation)%3===2&&suburbanHouseholds.length>0;
+ const pool=assignedSuburb?[assignedSuburb,...householdOrder]:newSuburb?[...suburbanHouseholds,...householdOrder]:householdOrder;
+ const preferred=assignedSuburb||(newSuburb?suburbanHouseholds[Math.floor((i-previousPopulation)/3)%suburbanHouseholds.length]:householdOrder[(i*37+5)%householdOrder.length]);
+ const ranked=pool.map((h,k)=>({h,k,load:homeUse.get(h)||0})).sort((a,b)=>(assignedSuburb?Number(b.h===assignedSuburb)-Number(a.h===assignedSuburb):0)||(newSuburb?Number(!!b.h.b.privateHouse)-Number(!!a.h.b.privateHouse):0)||a.load-b.load||Number(b.h===preferred)-Number(a.h===preferred)||((a.k+i*37)%householdOrder.length)-((b.k+i*37)%householdOrder.length));
  let h=null,slot=0,start=null;
  for(const entry of ranked){const candidate=entry.h,ss=entry.load;const p=homeSpot(candidate,['eat','wash','rest','dress','tidy'][i%5],ss);if(npcs.some(n=>n.floor===candidate.f&&dist(n,p)<.60)||candidate.b.floors[candidate.f].solids.some(o=>hitRect(p.x,p.z,o,.215)))continue;h=candidate;slot=ss;start=p;break;}
+ // In the unlikely event that all normal furniture stations are occupied, use a
+ // clear indoor position connected to the entrance instead of stacking residents.
+ if(!h&&i>=previousPopulation){
+  for(const entry of ranked){
+   const candidate=entry.h,fl=candidate.b.floors[candidate.f];
+   for(const room of fl.rooms.filter(room=>room.apartment===candidate.number)){
+    for(let dx=-room.w+.4;dx<=room.w-.4;dx+=.7)for(let dz=-room.d+.4;dz<=room.d-.4;dz+=.7){
+     if(h)continue;const p={x:room.x+dx,z:room.z+dz};
+     if(fl.solids.some(o=>hitRect(p.x,p.z,o,.23))||fl.doors.some(d=>dist(p,d)<.7)||npcs.some(n=>n.floor===candidate.f&&dist(n,p)<.6)||!indoorRoute(candidate.b,candidate.f,liftPoint(candidate.b,candidate.f),p))continue;
+     h=candidate;slot=entry.load;start=p;
+    }
+    if(h)break;
+   }
+   if(h)break;
+  }
+ }
  if(!h)throw Error('No safe residential spawn for citizen '+i);
  homeUse.set(h,slot+1);
  // These residents are not added to the already full fixed workstations.

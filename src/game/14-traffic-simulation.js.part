@@ -34,10 +34,11 @@ const trafficPoseMemo=new WeakMap();
 function trafficCarPose(c){const a=trafficPoseMemo.get(c);if(a&&a.mode===c.mode&&a.s===c.s&&a.curve===c.curve&&a.edge===c.edge&&a.slot===c.slot)return a.pose;const pose=c.mode==='parked'?{x:c.slot.x,z:c.slot.z,yaw:-Math.PI/2}:c.curve?trafficSample(c.curve,c.s):trafficLanePose(c.edge,c.s);trafficPoseMemo.set(c,{mode:c.mode,s:c.s,curve:c.curve,edge:c.edge,slot:c.slot,pose});return pose;}
 function trafficPlan(c,goal){const start=c.edge.b,first=c.edge,states=[{node:start,prev:first,cost:0,path:[]}],best=new Map([[first.id,0]]);while(states.length){states.sort((a,b)=>a.cost-b.cost);const a=states.shift();if(a.node===goal&&a.path.length)return a.path;for(const e of a.node.out){if(!trafficTurns.has(a.prev.id+':'+e.id))continue;const cost=a.cost+e.len+13+trafficLaneCount(e)*9;if(cost>=(best.get(e.id)??Infinity))continue;best.set(e.id,cost);states.push({node:e.b,prev:e,cost,path:[...a.path,e]});}}return [];}
 function trafficLaneCount(e){return cars.reduce((n,c)=>n+Number(c.edge===e&&c.mode==='lane'||c.next===e&&c.mode==='turn'),0);}
-function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}let goal=c.slot?parkingEdge.a:null;if(!goal){const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);const local=c.id>=50?choices.filter(n=>Math.abs(n.z)>90||n.x< -90||n.x>180):[];const pool=local.length&&trafficRandom(c)<.8?local:choices;goal=pool[Math.floor(trafficRandom(c)*pool.length)]||trafficNodes[0];}let plan=trafficPlan(c,goal);if(c.slot&&goal===parkingEdge.a)plan.push(parkingEdge);c.plan=plan;trafficAudit.routeChoices++;}
+function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}let goal=c.slot?parkingEdge.a:null;if(!goal){const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);const local=(c.id>=50&&c.id<66||c.id>=66&&c.id%3===0)?choices.filter(n=>Math.abs(n.z)>90||n.x< -90||n.x>180):[];const pool=local.length&&trafficRandom(c)<.8?local:choices;goal=pool[Math.floor(trafficRandom(c)*pool.length)]||trafficNodes[0];}let plan=trafficPlan(c,goal);if(c.slot&&goal===parkingEdge.a)plan.push(parkingEdge);c.plan=plan;trafficAudit.routeChoices++;}
 function trafficNext(c){let e=c.plan[0];if(!e||e.a!==c.edge.b||!trafficTurns.has(c.edge.id+':'+e.id)){trafficChoose(c);e=c.plan[0];}return e&&e.a===c.edge.b&&trafficTurns.has(c.edge.id+':'+e.id)?e:c.edge.b.out.filter(n=>trafficTurns.has(c.edge.id+':'+n.id)).sort((a,b)=>trafficLaneCount(a)-trafficLaneCount(b)||a.id-b.id)[0];}
 const suburbanTrafficEdges=trafficEdges.filter(e=>Math.abs(e.a.z)>90||Math.abs(e.b.z)>90||e.a.x< -90||e.b.x< -90||e.a.x>180||e.b.x>180);
-const cars=[];for(let i=0;i<66;i++){let e=trafficEdges[(i*17)%trafficEdges.length];if(i>=50&&suburbanTrafficEdges.length){const start=((i-50)*19)%suburbanTrafficEdges.length;for(let j=0;j<suburbanTrafficEdges.length;j++){const candidate=suburbanTrafficEdges[(start+j)%suburbanTrafficEdges.length];if(!cars.some(c=>c.edge===candidate)){e=candidate;break;}}}cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
+const cityTrafficEdges=trafficEdges.filter(e=>!suburbanTrafficEdges.includes(e));
+const cars=[];for(let i=0;i<100;i++){let e=trafficEdges[(i*17)%trafficEdges.length];if(i>=50){const pool=i<66||i%3===0?suburbanTrafficEdges:cityTrafficEdges;const start=((i-50)*19)%Math.max(1,pool.length);for(const list of [pool,trafficEdges]){let found=false;for(let j=0;j<list.length;j++){const candidate=list[(start+j)%list.length];if(!cars.some(c=>c.edge===candidate)){e=candidate;found=true;break;}}if(found)break;}}cars.push({id:i,edge:e,s:e.len*(.20+(i%5)*.12),mode:'lane',curve:null,next:null,plan:[],actualSpeed:3.5,speed:5.7+(i%7)*.36,color:rgb(['a9b8bf','587d9a','b04d4e','d7d9d2','37434d','b79a65','394b57','886c78'][i%8]),type:i%3,passengers:i%5===1?1:0,cache:[],emptyCache:[],smoke:[],emit:0,roll:0,rng:(9183+i*7817)>>>0,slot:null,nextMeal:8+i*4.8,driverWallet:300+i*11,driverFood:40+(i%6)*8,visitor:null,brake:false});}
 function trafficOccupied(e,except){return cars.some(c=>c!==except&&((c.edge===e&&c.mode==='lane'&&c.s<6.4)||(c.next===e&&c.mode==='turn')||(c.edge===e&&c.mode==='parkOut'&&c.mergeS<6.4)));}
 let trafficCrossers=[],trafficOccupancyTick=0;function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
 function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>p!==player&&onRoad(p.x,p.z)&&(p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
@@ -991,6 +992,21 @@ function restoreTraffic(data){
     c.curve=trafficParkCurve(c,v.mode==='parkOut');c.s=safeCitizenNumber(v.s,0,0,c.curve.len);
     if(v.mode==='parkOut')c.mergeS=parkingEdge.p0.x-(c.slot.x-10);
    }
+  }
+ }
+ // An old save contains fewer vehicles. Place newly introduced cars on clear
+ // lanes after restoring the existing traffic; do not overlap a saved vehicle.
+ if(entries.length&&entries.length<cars.length){
+  const placed=cars.filter(c=>c.id<entries.length);
+  for(const c of cars.filter(c=>c.id>=entries.length)){
+   const pool=[c.edge,...(c.id%3===0?suburbanTrafficEdges:cityTrafficEdges),...trafficEdges];
+   let chosen=null;
+   for(const e of pool){for(const ratio of [.35,.65,.5,.2,.8]){
+    const s=e.len*ratio,p=trafficLanePose(e,s);
+    if(placed.every(other=>dist(p,trafficCarPose(other))>=6.5)){chosen={e,s};break;}
+   }if(chosen)break;}
+   if(chosen){c.edge=chosen.e;c.s=chosen.s;c.plan=[];c.actualSpeed=0;}
+   placed.push(c);
   }
  }
  for(const c of cars){
