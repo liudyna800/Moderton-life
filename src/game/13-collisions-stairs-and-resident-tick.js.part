@@ -112,7 +112,7 @@ function beginCrowdPocketWait(n){
  n.pocketWaitUntil=speechClock+2.1;n.crowdYieldUntil=speechClock+3.1;n.walkVelocity=0;
 }
 function crowdYieldWalk(n,goal,requester=null){
- if(n.trafficWait||n.car&&n.arrived||n.liftRide||n.stairWalk||n.stairActive||n.seated||n.lying||n.crowdYieldUntil>speechClock||!buildingAt(n)&&onRoad(n.x,n.z))return false;
+ if(n.crossingFlow||n.exitYield||n.trafficWait||n.car&&n.arrived||n.liftRide||n.stairWalk||n.stairActive||n.seated||n.lying||n.crowdYieldUntil>speechClock||!buildingAt(n)&&onRoad(n.x,n.z))return false;
  if(n.path?.[0]?.kind&&n.path[0].kind!=='gateStart'||n.path?.[0]?.crowdDetour||n.path?.[0]?.streetDetour||n.path?.some(p=>p.kind==='gateEnd'&&gateOwners.get(p.gate)===n))return false;
  const b=buildingAt(n),f=n.floor||0,people=crowdPeers(n,n.x,n.z,f,3.1),talking=activeTalk?.n===n;
  const angle=Math.atan2(goal.x-n.x,goal.z-n.z),opts=[];

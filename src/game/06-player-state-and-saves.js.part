@@ -90,7 +90,7 @@ function resetResidentNavigation(n){
  releaseGates(n);clearCrossingWait(n);
  Object.assign(n,{
   path:[],task:null,goal:null,arrived:false,seated:null,lying:null,liftRide:null,stairWalk:null,stairActive:false,
-  crossingExit:null,crossingFlow:null,crossingRetryAt:0,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
+  crossingExit:null,crossingFlow:null,exitYield:null,crossingRetryAt:0,crossingStall:0,crowdWatch:null,crowdPass:null,crowdPocket:null,crowdHeading:null,
   crowdYieldUntil:0,pocketWaitUntil:0,streetYieldUntil:0,crowdWaitAge:0,walkVelocity:0,badCrowdPoint:null,
   streetGesture:null,idleGesture:null,phoneTask:null,socialGesture:null,gateCooldown:null,
   gateWait:0,gridlock:0,stuck:0,idleFor:0,standWait:0,speech:null,chat:0,yielding:false,

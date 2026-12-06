@@ -388,9 +388,105 @@ function crossingFlowStep(n,f,goal,dt){
  }
  if(!best)return 0;const moved=dist(n,best);n.x=best.x;n.z=best.z;n.angle=n.crowdHeading=best.angle;updateCrowdCell(n);return moved;
 }
+
+// Dedicated far-curb evacuation: priority over waiting queues, no teleporting or collision bypass.
+const crossingExitAudit={cleared:0,detours:0,yields:0,blocked:0};
+function crossingExitGeometry(n,f,p,from){
+ const c=f.c,axis=f.axis,along=f.along,u=f.sign*(p[axis]-c[axis]),v=p[along]-c[along];
+ if(u<3.6||u>12||Math.abs(v)>6||buildingAt(p)||blocked(p.x,p.z,n,true)||trafficWalkBlocked(p.x,p.z,n))return false;
+ if(onRoad(p.x,p.z))return onRoad(from.x,from.z)&&crosswalkAt(p.x,p.z,.83)&&u>=f.sign*(from[axis]-c[axis])-.12;
+ return true;
+}
+function crossingExitOpen(n,f,p,from,peers){
+ if(!crossingExitGeometry(n,f,p,from))return false;
+ return peers.every(o=>modertonCrowdGap(dist(from,crowdBody(o)),dist(p,crowdBody(o)),o===player?.58:BODY_SPACE));
+}
+function crossingExitSearch(n,f,peers){
+ const origin={x:n.x,z:n.z},step=.27,N=47,R=(N-1)/2,start=R*N+R,parents=new Int16Array(N*N).fill(-1),queue=[start];
+ parents[start]=start;
+ const pt=k=>({x:origin.x+(k%N-R)*step,z:origin.z+(Math.floor(k/N)-R)*step});
+ const goal=p=>!onRoad(p.x,p.z)&&f.sign*(p[f.axis]-f.c[f.axis])>=7.25&&Math.abs(p[f.along]-f.c[f.along])>=1.05&&peers.every(o=>dist(p,crowdBody(o))>.66);
+ let end=-1;
+ const forward=f.axis==='x'?f.sign:f.sign*N,side=f.axis==='x'?N:1;
+ for(let i=0;i<queue.length&&i<1150;i++){
+  const k=queue[i],p=pt(k);if(k!==start&&goal(p)){end=k;break;}
+  for(const off of [forward,side,-side,-forward]){
+   const j=k+off;if(j<0||j>=parents.length||parents[j]>=0||Math.abs(off)===1&&Math.floor(k/N)!==Math.floor(j/N))continue;
+   const q=pt(j),mid={x:(p.x+q.x)*.5,z:(p.z+q.z)*.5};
+   if(!crossingExitOpen(n,f,q,p,peers)||!crossingExitOpen(n,f,mid,p,peers))continue;
+   parents[j]=k;queue.push(j);
+  }
+ }
+ if(end<0)return null;
+ const path=[];for(let k=end;k!==start;k=parents[k])path.push(pt(k));return path.reverse();
+}
+function crossingExitStep(n,f,p,dt){
+ const len=dist(n,p);if(len<.035)return 0;const m=Math.min(len,Math.max(1.45,n.speed||1.45)*dt),angle=Math.atan2(p.x-n.x,p.z-n.z),near=crowdPeers(n,n.x,n.z,0,1.5);
+ for(const off of [0,.22,-.22,.45,-.45,.8,-.8]){
+  const a=angle+off,q={x:n.x+Math.sin(a)*m,z:n.z+Math.cos(a)*m};
+  if(dist(q,p)>=len||!crossingExitOpen(n,f,q,n,near)||!crossingExitOpen(n,f,{x:(n.x+q.x)*.5,z:(n.z+q.z)*.5},n,near))continue;
+  n.x=q.x;n.z=q.z;n.angle=n.crowdHeading=a;n.phase+=m*5;n.walkVelocity=m/dt;updateCrowdCell(n);return m;
+ }
+ n.walkVelocity=0;return 0;
+}
+function crossingExitYieldRequest(n,f){
+ const c=f.c,axis=f.axis,along=f.along;
+ for(const o of crowdPeers(n,n.x,n.z,0,2.9)){
+  if(o===player||o.crossingExit||o.crossingFlow?.entered||o.exitYield||o.liftRide||o.seated||o.lying||buildingAt(o)||onRoad(o.x,o.z)||activeTalk?.n===o)continue;
+  if(f.sign*(o[axis]-c[axis])<5||f.sign*(o[axis]-c[axis])>8.4)continue;
+  const peers=crowdPeers(o,o.x,o.z,0,3.8),opts=[];
+  for(const radius of [.85,1.25,1.75,2.25])for(let i=0;i<16;i++){
+   const a=i*Math.PI/8,p={x:o.x+Math.cos(a)*radius,z:o.z+Math.sin(a)*radius};
+   if(onRoad(p.x,p.z)||buildingAt(p)||blocked(p.x,p.z,o,true)||trafficWalkBlocked(p.x,p.z,o)||dist(p,n)<dist(o,n)+.25||!freeOfActors(o,p.x,p.z,0,.64))continue;
+   let clear=true;for(let j=1;j<=Math.ceil(radius/.14);j++){const t=j/Math.ceil(radius/.14),q={x:o.x+(p.x-o.x)*t,z:o.z+(p.z-o.z)*t};if(onRoad(q.x,q.z)||!crossingExitOpen(o,f,q,o,peers)){clear=false;break;}}
+   if(clear)opts.push({p,score:Math.abs(p[along]-c[along])*.65+f.sign*(p[axis]-c[axis])*.18-radius*.15});
+  }
+  opts.sort((a,b)=>b.score-a.score);
+  if(opts.length){o.exitYield={f,p:opts[0].p,until:speechClock+4};if(o.conversation)endConversation(o.conversation);o.pocketWaitUntil=0;o.streetGesture=null;crossingExitAudit.yields++;break;}
+ }
+}
+function crossingExitYieldTick(n,dt){
+ const y=n.exitYield;if(!y)return false;
+ if(speechClock>y.until||dist(n,y.p)<.12||onRoad(n.x,n.z)){n.exitYield=null;return false;}
+ if(n.crossingFlow?.entered){n.exitYield=null;return false;}
+ crossingExitStep(n,y.f,y.p,dt);n.state='Освобождает выход с перехода';return true;
+}
+function crossingFinishRoute(n,f){
+ const {c,axis,sign}=f;
+ if(Number.isInteger(f.exitIndex)&&f.path===n.path){const idx=Math.min(f.exitIndex,n.path.length);if(idx>0)n.path.splice(0,idx);}
+ // Never reinsert a road waypoint or route back onto the zebra just completed.
+ while(n.path?.length&&!n.path[0].kind&&(onRoad(n.path[0].x,n.path[0].z)||sign*(n.path[0][axis]-c[axis])<5.03||dist(n,n.path[0])<.7))n.path.shift();
+ const p=n.path?.[0];if(p&&!p.kind){const join=route(n,p);if(join.length&&join.every(q=>!onRoad(q.x,q.z))){n.path.splice(0,1,...join);}}
+ n.crossingFlow=null;n.crossingExit=null;n.crossingStall=0;n.crossingRetryAt=speechClock+2;clearCrossingWait(n);crossingExitAudit.cleared++;crossingFlowAudit.completed++;trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;
+}
+function crossingFarExitTick(n,f,dt){
+ const {c,axis,sign,lane}=f,u=sign*(n[axis]-c[axis]),road=onRoad(n.x,n.z);
+ f.evacuating=true;f.entered=true;clearCrossingWait(n);
+ if(road)n.crossingExit={crossing:c,node:trafficCrossingNodes.get(c),x:n.x,z:n.z,flow:true};else n.crossingExit=null;
+ n.state='Освобождает выход с перехода';n.stuck=n.gridlock=0;
+ if(!road&&u>=7.25&&Math.abs(n[f.along]-c[f.along])>=1.05){crossingFinishRoute(n,f);return true;}
+ if(!f.exitPath?.length||f.exitRetryAt<=speechClock&&f.exitStall>.55){
+  if(!(f.exitRetryAt>speechClock)){
+   f.exitRetryAt=speechClock+.45+(n.id%5)*.08;f.exitStall=0;
+   f.exitPath=crossingExitSearch(n,f,crowdPeers(n,n.x,n.z,0,8));
+   if(f.exitPath?.length)crossingExitAudit.detours++;
+   else{crossingExitAudit.blocked++;crossingExitYieldRequest(n,f);}
+  }
+ }
+ while(f.exitPath?.length&&dist(n,f.exitPath[0])<.075)f.exitPath.shift();
+ const p=f.exitPath?.[0];
+ let moved=p?crossingExitStep(n,f,p,dt):0;
+ if(!moved){
+  f.exitStall=(f.exitStall||0)+dt;n.walkVelocity=0;
+  if(f.exitStall>.55&&!(f.yieldRetry>speechClock)){f.yieldRetry=speechClock+.8;crossingExitYieldRequest(n,f);}
+ }else f.exitStall=0;
+ return true;
+}
+
 function crossingFlowTick(n,dt){
  let f=n.crossingFlow;
- if(n.floor||n.liftRide||buildingAt(n)||!n.path?.length){n.crossingFlow=null;return false;}
+ if(crossingExitYieldTick(n,dt))return true;
+ if(n.floor||n.liftRide||buildingAt(n)||!n.path?.length&&!f?.entered){n.crossingFlow=null;return false;}
  if(f&&f.path!==n.path&&!f.entered){n.crossingFlow=null;f=null;}
  if(!f){if(n.crossingRetryAt>speechClock||n.crossingExit&&onRoad(n.x,n.z))return false;const intent=crossingFlowIntent(n);if(!intent||!crossingFlowStart(n,intent))return false;f=n.crossingFlow;}
  const {c,axis,along,sign,lane}=f,node=trafficCrossingNodes.get(c);
@@ -398,6 +494,7 @@ function crossingFlowTick(n,dt){
  if(n.conversation)endConversation(n.conversation);
  n.pocketWaitUntil=n.crowdYieldUntil=n.streetYieldUntil=0;n.crowdPass=n.crowdWatch=null;n.stuck=n.gridlock=n.crowdWaitAge=0;
  if(onRoad(n.x,n.z)&&!f.entered){f.entered=true;crossingFlowAudit.entered++;citizenAudit.crossings++;}
+ if(f.entered&&(f.evacuating||sign*(n[axis]-c[axis])>=4.35))return crossingFarExitTick(n,f,dt);
  const exit=crossingFlowPoint(c,axis,sign*6.05,lane),edge=crossingFlowPoint(c,axis,-sign*4.92,lane);
  if(f.entered)n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};
  const signal=node?trafficCrossingSignal(node,c):null,blockedEntry=trafficPedestrianBlock(n,edge);
@@ -415,12 +512,6 @@ function crossingFlowTick(n,dt){
  const moved=crossingFlowStep(n,f,target,dt);n.phase+=moved*5;n.walkVelocity=moved/Math.max(dt,.001);
  if(moved>.002){f.lastProgress=speechClock;if(!f.entered)crossingFlowAudit.queueMoves++;}else crossingFlowAudit.physicalWait++;
  if(!f.entered&&onRoad(n.x,n.z)){f.entered=true;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,flow:true};clearCrossingWait(n);crossingFlowAudit.entered++;citizenAudit.crossings++;}
- if(f.entered&&!onRoad(n.x,n.z)&&sign*(n[axis]-c[axis])>=5.80){
-  const idx=Math.min(f.exitIndex,n.path.length-1);if(idx>0)n.path.splice(0,idx);
-  while(n.path.length&&!n.path[0].kind&&dist(n,n.path[0])<.55)n.path.shift();
-  if(n.path[0]&&!n.path[0].kind&&sign*(n.path[0][axis]-c[axis])>4.9){const join=route(n,n.path[0]);if(join.length){n.path.splice(0,1,...join);crossingFlowAudit.rejoined++;}}
-  n.crossingFlow=null;n.crossingExit=null;n.crossingStall=0;clearCrossingWait(n);crossingFlowAudit.completed++;trafficAudit.completedCrossings=(trafficAudit.completedCrossings||0)+1;return true;
- }
  if(f.entered&&speechClock-f.lastProgress>4&&onRoad(n.x,n.z)){n.crossingFlow=null;n.crossingExit={crossing:c,node,x:exit.x,z:exit.z,recovering:true};n.crossingStall=2;return false;}
  if(!f.entered&&speechClock-f.startedAt>110){n.crossingFlow=null;clearCrossingWait(n);n.crossingRetryAt=speechClock+3;crossingFlowAudit.abandoned++;return false;}
  return true;
@@ -535,16 +626,17 @@ function trafficFinishCrossing(n,dt){
    const across=c.axis==='x'?'z':'x',offset=n[across]-c[across];
    const routePoint=n.path.find(p=>!p.kind&&Math.abs(p[across]-n[across])>.18);
    const direction=routePoint?Math.sign(routePoint[across]-n[across]):0;
-   const sign=Math.abs(offset)>4.2?-Math.sign(offset):direction||
+   const sign=direction||(Math.abs(offset)>4.2?Math.sign(offset):0)||
     Math.sign(c.axis==='x'?Math.cos(n.angle||0):Math.sin(n.angle||0))||1;
    const p=crossingLanding(n,c,sign)||{x:c.x+(c.axis==='z'?sign*5.46:sign*.52),z:c.z+(c.axis==='x'?sign*5.46:-sign*.52)};
-   e=n.crossingExit={crossing:c,node:trafficNearNode(c),...p};
+   e=n.crossingExit={crossing:c,node:trafficNearNode(c),...p,sign};
   }else{
    // A resident stranded outside the paint, including from a restored save, also needs a way off the road.
    e=n.crossingExit={origin:{x:n.x,z:n.z},node:trafficNearNode(n),x:n.x,z:n.z,recovering:true};
   }
   n.crossingStall=0;
  }
+ if(e.crossing){const c=e.crossing,axis=c.axis==='x'?'z':'x',along=axis==='z'?'x':'z',sign=e.sign||Math.sign(e[axis]-c[axis]);if(sign&&sign*(n[axis]-c[axis])>=4.0){n.crossingFlow={c,axis,along,sign,lane:Math.max(-.76,Math.min(.76,n[along]-c[along])),path:n.path,entered:true,evacuating:true};return crossingFarExitTick(n,n.crossingFlow,dt);}}
  clearCrossingWait(n);
  if(e.recovering&&!e.escape?.length||!e.recovering&&n.crossingStall>=1.35)recoverCrossing(n,e);
  while(e.escape?.length&&dist(n,e.escape[0])<.071&&onRoad(e.escape[0].x,e.escape[0].z))e.escape.shift();
