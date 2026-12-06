@@ -1740,7 +1740,8 @@ function buildPrivateHouse(x,z,index,region){
  b.place={x,z:b.entryZ+.85,type:'home',name:b.name,front,building:b};places.push(b.place);
  const palette=[['d7c7b1','7b4138','eae0ce'],['a8b7ae','3c5052','f2eee2'],['c39b80','454c54','ebddd1'],['c8c9bf','785846','e9e5dc'],['d3bda2','4f5554','f4e9d7'],['b4a59c','8a4e43','e7d9d2']];
  const [wall,roof,paint]=palette[(index*5+Math.floor(index/8))%palette.length].map(rgb);
- const white=rgb('f0eee4'),dark=rgb('3d4548'),wood=rgb('af8c68'),steel=rgb('9ba5a5'),cloth=rgb(['788e8d','a1a281','8b899e','ba987e'][index%4]),tile=rgb('d3d7d3');
+ const white=rgb('f0eee4'),dark=rgb('3d4548'),wood=rgb(['ad8a64','a17a53','b6a18a','89694f','c0a27a','9c8068'][index%6]),steel=rgb('9ba5a5'),cloth=rgb(['687e80','8e9276','79738b','b38b74','8794a0','b8ab92'][index%6]),tile=rgb('d3d7d3');
+ const colors={timber:wood,fabric:cloth,cream:white,stone:rgb(['d8d5ce','c8ceca','b8b5aa'][index%3]),steel,black:dark};
  function q(a,h,c,W,H,D,col,solid=false,kind='detail',glow=0){
   if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid house geometry');
   box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
@@ -1807,38 +1808,105 @@ function buildPrivateHouse(x,z,index,region){
    registerDoor(b,level,'z',x+s*inner,z+zc,door*2-.025,'Межкомнатная дверь');
   }
  }
+ // Build with the same bevelled models and ceramic bowls as the apartments.
+ // Collision uses a single conservative footprint, not each decorative component.
+ function furnish(label,a,c,W,D,H,fx=1,fz=0){
+  const rightX=fz,rightZ=-fx;
+  const point=(u,v,t)=>[x+a+u*rightX+t*fx,y+.048+v,z+c+u*rightZ+t*fz];
+  const emit=(A,B,C,E,n,col,g=0)=>E?quad(A,B,C,E,n,col,g,mesh):tri(A,B,C,n,col,g,mesh);
+  function p(u,v,t,ww,hh,dd,col,g=0){const P=point(u,v,t);box(P[0],P[1],P[2],fx?dd:ww,hh,fx?ww:dd,col,g,mesh);}
+  p.r=(u,v,t,ww,hh,dd,col,R=.03)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R);
+  p.b=(u,v,t,ww,hh,dd,col,R=.04,T=.045)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R,true,T);
+  p.t=(u,v,t,rings,col,N=12,g=0)=>modertonLathe(point,(A,B,C,E,n,color)=>emit(A,B,C,E,n,color,g),u,v,t,rings,col,Math.min(N,12));
+  if(!modertonFurnitureModel(label,p,fx?D:W,fx?W:D,H,colors,false))throw Error('Missing private house furniture: '+label);
+ }
  function fixture(r,name,a,c,W,D,H,actions,model,fx){
-  q(a,H/2,c,W,H,D,wood,true,'furniture');if(model)model(a,c,W,D,H);
+  const label=name==='Ванна'?'Ванна / душ':name;
+  // Beds retain their side-access point but face the foot of the bed.
+  furnish(label,a,c,W,D,H,name==='Кровать'?0:fx,name==='Кровать'?1:0);
+  const bound={x:x+a,z:z+c,w:W/2,d:D/2};
+  solids.push(bound);shapes.push({...bound,y:y+H/2,h:H/2,color:'rgb('+wood.map(v=>Math.round(v*255)).join(',')+')',kind:'furniture'});
   const m={name,x:x+a,z:z+c,w:W/2,d:D/2,width:D,depth:W,h:H,fx,fz:0,room:r};
   r.furniture.push(m);
-  const p={name,x:x+a+fx*(W/2+.46),z:z+c,building:b,f:0,room:r,actions,description:name+' · частный дом'};
+  const p={name,x:x+a+fx*(W/2+.46),z:z+c,building:b,f:0,room:r,actions,fixture:m,description:name+' · частный дом'};
   objects.push(p);roomObjects.push(p);suburbAudit.fixtures++;
  }
+ function extra(r,label,a,c,W,D,H,fx,fz){
+  const p={x:x+a,z:z+c,w:W/2,d:D/2};
+  if(Math.abs(p.x-r.x)+p.w>r.w-.08||Math.abs(p.z-r.z)+p.d>r.d-.08||solids.some(o=>Math.abs(p.x-o.x)<p.w+o.w+.20&&Math.abs(p.z-o.z)<p.d+o.d+.20)||level.doors.some(o=>Math.hypot(p.x-o.x,p.z-o.z)<Math.max(W,D)/2+1.08))return false;
+  furnish(label,a,c,W,D,H,fx,fz);
+  solids.push(p);shapes.push({...p,y:y+H/2,h:H/2,color:'#a69882',kind:'furniture'});
+  r.furniture.push({name:label,...p,width:fx?D:W,depth:fx?W:D,h:H,fx,fz,room:r});
+  return true;
+ }
+ function leaf(A,B,width,col,emit){
+  const dx=B[0]-A[0],dz=B[2]-A[2],l=Math.hypot(dx,dz)||1;
+  const M=[(A[0]+B[0])/2,(A[1]+B[1])/2+.025,(A[2]+B[2])/2],L=[M[0]-dz/l*width,M[1]-.018,M[2]+dx/l*width],R=[M[0]+dz/l*width,M[1]-.018,M[2]-dx/l*width];
+  for(const [p,q] of [[A,L],[L,B],[B,R],[R,A]]){emit(M,p,q,[0,1,0],col);emit(M,q,p,[0,-1,0],col.map(v=>v*.75));}
+ }
+ function plant(a,c,h=.46){
+  const px=x+a,pz=z+c,g=y+.048,p={x:px,z:pz,w:.17,d:.17};
+  if(solids.some(o=>Math.abs(p.x-o.x)<p.w+o.w+.14&&Math.abs(p.z-o.z)<p.d+o.d+.14)||level.doors.some(o=>Math.hypot(p.x-o.x,p.z-o.z)<1.1))return;
+  const point=(u,v,t)=>[px+u,g+v,pz+t],emit=(A,B,C,D,n,col)=>D?quad(A,B,C,D,n,col,0,mesh):tri(A,B,C,n,col,0,mesh);
+  modertonLathe(point,emit,0,0,0,[[0,.10],[.025,.115],[.20,.15],[.23,.15]],rgb(['c6a58e','c5c7bd','9c8270'][index%3]),10);
+  modertonLathe(point,emit,0,0,0,[[.229,.132],[.234,.132]],rgb('61503d'),10);
+  for(let j=0;j<7;j++){const phase=j*2.39996+index*.19,reach=.15+(j%3)*.055;
+   const A=point(0,.23,0),B=point(Math.cos(phase)*reach,.29+h*(.50+(j%3)*.20),Math.sin(phase)*reach);
+   leaf(A,B,.055,rgb(['4f7843','67944c','385e3d'][j%3]),(M,P,Q,n,col)=>tri(M,P,Q,n,col,0,mesh));
+  }
+  solids.push(p);
+ }
+ function wallArt(a,c,s,h=1.65){
+  q(a,h,c,.035,.48,.69,wood);q(a-s*.023,h,c,.014,.414,.618,white);
+  q(a-s*.032,h,c,.009,.33,.52,rgb(['829b98','b6a58a','8c9c75'][index%3]));
+  for(let j=0;j<3;j++)q(a-s*.039,h-.10+j*.065,c-.12+j*.09,.006,.12,.16,rgb(['d6c7aa','647e72','b3b6a0'][j]));
+ }
+ function rug(a,c,W,D){q(a,.054,c,W,.01,D,cloth);q(a,.061,c,W-.12,.006,D-.12,cloth.map(v=>v*.84));for(const t of [-1,1])q(a,.065,c+t*(D/2-.085),W-.14,.003,.026,white);}
  for(const [name,s,k] of definitions){
   const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
-  q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,name==='Ванная'||name==='Кухня'?tile:wood.map(v=>v*.92));
+  const wet=name==='Ванная'||name==='Кухня',floorColor=wet?tile:wood.map(v=>v*.92);
+  q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,floorColor);
+  // Thin floor seams, not raised geometry or new collisions.
+  for(let j=1;j<8;j++){const zz=c-roomD+j*roomD/4;q(s*roomX,.049,zz,roomW*2-.055,.002,.012,floorColor.map(v=>v*.86));}
+  if(wet)for(let j=1;j<7;j++){const xx=s*roomX-roomW+j*roomW/3.5;q(xx,.05,c,.012,.002,roomD*2-.06,floorColor.map(v=>v*.86));}
   const a=s*3.94,fx=-s;
   if(name==='Гостиная'){
-   fixture(r,'Диван',a,c,1.05,2.05,.43,[['Отдохнуть',0,25,{energy:15,mood:5}]],(a,c,W,D,H)=>{q(a+s*.40,.68,c,.20,.57,D,cloth);q(a,.48,c,W-.12,.10,D-.18,cloth);for(const t of [-1,1])q(a,.63,c+t*.91,W,.26,.20,cloth);},fx);
-   q(s*1.48,.91,c+.95,.15,.62,1.02,dark);q(s*1.39,.91,c+.95,.018,.52,.89,rgb('7796a8'),false,'detail',.12);
-   q(s*2.55,.031,c,1.6,.016,1.45,cloth);
+   fixture(r,'Диван',a,c,1.05,2.05,.43,[['Отдохнуть',0,25,{energy:15,mood:5}]],null,fx);
+   // Wall-mounted television, with frame and real wall bracket.
+   q(s*1.48,.91,c+.95,.15,.62,1.02,dark);q(s*1.39,.91,c+.95,.018,.52,.89,rgb('405965'),false,'detail',.10);
+   q(s*1.37,.63,c+.95,.016,.028,.89,steel);
+   rug(s*2.55,c,1.48,1.72);
+   extra(r,'Журнальный стол',s*2.65,c-1.45,.53,.70,.44,0,1);
+   plant(s*4.32,c-1.65,.44);wallArt(s*4.77,c+1.38,s);
   }else if(name==='Кухня'){
-   fixture(r,'Кухонная плита',a,c-.85,.72,.76,.87,[['Приготовить еду',20,30,{food:45}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,white);for(const u of [-.18,.18])for(const v of [-.18,.18])q(a+u,H+.057,c+v,.20,.017,.20,dark);q(a-s*.37,.43,c,.026,.52,.60,dark);},fx);
-   fixture(r,'Кухонная мойка',a,c+.22,.72,.90,.87,[['Помыть посуду',0,10,{mood:3}]],(a,c,W,D,H)=>{q(a,H+.025,c,W+.02,.05,D+.02,steel);q(a,H+.053,c,.48,.014,.56,dark);q(a+s*.22,1.03,c,.05,.31,.05,steel);q(a+s*.08,1.16,c,.32,.045,.045,steel);},fx);
-   q(a,1.01,c+1.42,.75,2.02,.71,white,true,'furniture');q(a-s*.39,1.25,c+1.42,.04,.28,.04,steel);
+   fixture(r,'Кухонная плита',a,c-.85,.72,.76,.87,[['Приготовить еду',20,30,{food:45}]],null,fx);
+   fixture(r,'Кухонная мойка',a,c+.22,.72,.90,.87,[['Помыть посуду',0,10,{mood:3}]],null,fx);
+   fixture(r,'Холодильник',a,c+1.42,.75,.71,1.83,[['Взять продукты',0,2,{food:5}]],null,fx);
+   // Overhead cabinets stay above heads and clear of exterior windows.
+   for(const j of [-1,1]){const zz=c-.50+j*.42;q(s*4.48,2.32,zz,.44,.56,.77,wood);q(s*4.24,2.32,zz,.025,.50,.72,white);q(s*4.22,2.12,zz,.035,.035,.19,steel);}
+   q(s*4.22,2.01,c-.5,.06,.028,1.52,white,false,'detail',1.1);
+   // Compact dining surface and seat only if their footprints fit away from the door.
+   if(extra(r,'Обеденный стол',s*2.15,c+1.52,.66,.82,.755,0,1))extra(r,'Стул',s*2.15,c+.82,.42,.42,.86,0,1);
   }else if(name==='Спальня'){
-   fixture(r,'Кровать',s*3.72,c-.46,1.70,2.03,.39,[['Спать до утра',0,-1,{energy:100}]],(a,c,W,D,H)=>{q(a,.46,c,W-.06,.14,D-.08,white);q(a,.55,c+.30,W-.08,.09,1.24,cloth);q(a,.57,c-.72,W-.24,.13,.42,white);q(a,.68,c-.98,W,.72,.12,wood);},fx);
-   fixture(r,'Шкаф',s*4.07,c+1.43,.61,.86,1.96,[['Переодеться',0,5,{mood:2}]],(a,c,W,D,H)=>{q(a-s*.32,.98,c,.022,H-.15,D-.10,white);q(a-s*.35,.93,c,.05,.24,.04,steel);},fx);
+   fixture(r,'Кровать',s*3.72,c-.46,1.70,2.03,.39,[['Спать до утра',0,-1,{energy:100}]],null,fx);
+   fixture(r,'Шкаф',s*4.07,c+1.43,.61,.86,1.96,[['Переодеться',0,5,{mood:2}]],null,fx);
+   extra(r,'Тумбочка',s*2.04,c-1.45,.44,.43,.55,0,1);
+   rug(s*2.18,c+.55,.74,1.27);
+   wallArt(s*4.77,c-1.45,s);
   }else{
-   fixture(r,'Ванна',a,c-.67,.78,1.50,.54,[['Принять ванну',0,20,{hygiene:75}]],(a,c,W,D,H)=>{q(a,.56,c,W+.04,.06,D+.04,white);q(a,.595,c,W-.14,.015,D-.15,rgb('a7c5c8'));q(a+s*.26,.78,c-.48,.045,.32,.045,steel);},fx);
-   fixture(r,'Раковина',a,c+.63,.52,.65,.84,[['Умыться',0,5,{hygiene:25}]],(a,c,W,D,H)=>{q(a,.865,c,W+.06,.05,D+.06,white);q(a,.898,c,.30,.012,.38,rgb('9ba9ab'));q(a+s*.12,1.02,c,.04,.23,.04,steel);q(a+s*.28,1.51,c,.04,.53,.60,steel);},fx);
-   q(s*2.80,.22,c+1.30,.43,.44,.63,white,true,'furniture');q(s*2.80,.51,c+1.53,.43,.53,.20,white);
+   fixture(r,'Ванна',a,c-.67,.78,1.50,.54,[['Принять ванну',0,20,{hygiene:75}]],null,fx);
+   fixture(r,'Раковина',a,c+.63,.52,.65,.84,[['Умыться',0,5,{hygiene:25}]],null,fx);
+   fixture(r,'Унитаз',s*2.80,c+1.30,.43,.63,.82,[['Воспользоваться туалетом',0,4,{hygiene:2}]],null,fx);
+   // Toilet has a proper bowl and cistern.
+   q(s*4.65,1.29,c+1.42,.07,.035,.48,steel);q(s*4.59,1.13,c+1.42,.10,.30,.35,cloth);
+   rug(s*2.25,c-.75,.56,.85);
   }
-  q(s*roomX,2.68,c,.65,.035,.35,white,false,'detail',1.8);
+  q(s*roomX,2.68,c,.68,.044,.39,dark);q(s*roomX,2.65,c,.60,.037,.32,white,false,'detail',1.8);
  }
  rooms.push({name:'Прихожая',apartment:1,x,z,w:inner-.07,d:hd-.12,f:0,furniture:[]});
  q(0,2.68,1.9,.65,.035,.35,white,false,'detail',1.6);
  q(0,2.68,-1.9,.65,.035,.35,white,false,'detail',1.6);
+ rug(0,3.1,1.25,1.05);
  level.shellTail=mesh.length;
  // Fenced plot. Front opening is wider than both existing gate waiting slots.
  const lot={x,z,w:15.4,d:16,house:b};suburbLots.push(lot);
@@ -1856,10 +1924,16 @@ function buildPrivateHouse(x,z,index,region){
  // Low garden beds, stepping stones and a small lawn tree outside the main walking aisle.
  for(const s of [-1,1]){
   streetDecalQuad(x+s*5.95,z+3.8,1.38,2.00,rgb('846c51'),paveY+.020);
+  for(const a of [-1,1]){box(x+s*5.95+a*.68,paveY+.045,z+3.8,.065,.09,2.06,rgb('a59c8c'));box(x+s*5.95,paveY+.045,z+3.8+a,1.36,.09,.065,rgb('a59c8c'));}
   for(let j=0;j<4;j++)for(let i=0;i<2;i++){
    const xx=x+s*5.95+(i-.5)*.55,zz=z+3.12+j*.45;
-   box(xx,paveY+.12,zz,.07,.24,.07,rgb('56764b'));
-   box(xx,paveY+.27,zz,.21,.12,.21,rgb(['d9b4bb','e9d380','a6a6cf','e1e4d4'][(i+j+index)%4]));
+   const phase=(j*2+i+index)*2.39996,h=.29+.065*((i+j+index)%3),g=paveY+.024;
+   const stem=[xx,g+h,zz],color=rgb(['d97b9a','e6be59','8e85c9','f1e5d5','b85b64'][(i+j+index)%5]);
+   parkTube([xx,g,zz],stem,.009,rgb('47733e'),5);
+   for(let k=0;k<2;k++){const ang=phase+k*2.7,root=[xx,g+h*(.32+k*.22),zz];leaf(root,[xx+Math.cos(ang)*.11,root[1]+.055,zz+Math.sin(ang)*.11],.026,rgb('598c45'),(A,B,C,n,col)=>tri(A,B,C,n,col));}
+   for(let k=0;k<5;k++){const ang=phase+k*Math.PI*2/5;leaf(stem,[xx+Math.cos(ang)*.075,stem[1]+.035,zz+Math.sin(ang)*.075],.029,color,(A,B,C,n,col)=>tri(A,B,C,n,col));}
+   parkCylinder(xx,zz,stem[1],stem[1]+.025,.023,.019,rgb('e5b746'),6);
+
   }
  }
  tree(x-6.03,z-5.82);
@@ -7194,7 +7268,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 211</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 211 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 212</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 212 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;player.x=b.x;player.z=b.entryZ+b.front*1.25;player.yaw=b.front===1?Math.PI:0;player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
