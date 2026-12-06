@@ -153,7 +153,7 @@ for(const b of buildings){
  const edgeDist=Math.hypot(Math.max(0,Math.abs(b.x-player.x)-b.w/2),Math.max(0,Math.abs(b.z-player.z)-b.d/2));
  // Never draw distant furniture hidden behind the exterior of a small house.
  // Keep full detail indoors and through windows at close range.
- const shell=b.centralRetail?retailShellOnly(b,inside,eye,edgeDist):b!==inside&&(b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44));
+ const shell=(b.centralRetail||b.station)?retailShellOnly(b,inside,eye,edgeDist):b!==inside&&(b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44));
  for(const f of b.floors){
   if(!inFrustum(f.bounds,planes))continue;
   const count=shell?f.shellCount:f.count;
@@ -164,15 +164,15 @@ for(const b of buildings){
   if(!shell)visibleFloors.push({b,f,distance});
   interiorLight(b);
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
-  if(b.centralRetail){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
+  if((b.centralRetail||b.station)){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
   const commonCount=shell?count:(f.commonCount??count);
   draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
    if(!inFrustum(part.bounds,planes)||occluders.some(wall=>wallHidesBounds(wall,part.bounds,eye))){
-    renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;if(b.centralRetail){retailRenderAudit.hiddenSections++;retailRenderAudit.hiddenTriangles+=part.count/30;}continue;
+    renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;if((b.centralRetail||b.station)){retailRenderAudit.hiddenSections++;retailRenderAudit.hiddenTriangles+=part.count/30;}continue;
    }
-   draw(b.privateHouse?privateInteriorBuffer(part):b.centralRetail?retailInteriorBuffer(part):part.buffer,part.count);
+   draw(b.privateHouse?privateInteriorBuffer(part):(b.centralRetail||b.station)?retailInteriorBuffer(part):part.buffer,part.count);
    renderStats.roomsDrawn++;renderStats.triangles+=part.count/30;
   }
  }

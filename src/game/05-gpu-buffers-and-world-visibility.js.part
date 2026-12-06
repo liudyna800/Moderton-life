@@ -31,7 +31,7 @@ function businessEntry(b,n){if(!b?.business)return true;const h=b.business;if(pu
 function businessPlan(b,n){if(!b?.business||publicHours(b))return true;const h=b.business;return !!(n&&n.work?.building===b&&minutes>=h.open-100&&minutes<h.open);}
 const LIGHT_SIZE=512,LIGHT_WORLD=280,LIGHT_MIN=-110;
 const lightAudit={lamps:lampRecords.length,windows:0,litWindows:0,windowQuads:0,textureSize:LIGHT_SIZE};
-function windowPower(b,f,i){const v=((Math.imul(b.id+11,73)^Math.imul(f.f+3,137)^Math.imul(i+5,193))>>>0)%100;if(b.kiosk||b.bank||b.mcd||b.aurora)return .94;if(b.privateHouse)return v<68?(.68+(v%7)*.045):(.30+(v%5)*.025);return v<(b.type==='residence'||b.type==='home'?68:83)?(.68+(v%7)*.045):0;}
+function windowPower(b,f,i){const v=((Math.imul(b.id+11,73)^Math.imul(f.f+3,137)^Math.imul(i+5,193))>>>0)%100;if(b.kiosk||b.bank||b.mcd||b.aurora||b.station)return .94;if(b.privateHouse)return v<68?(.68+(v%7)*.045):(.30+(v%5)*.025);return v<(b.type==='residence'||b.type==='home'?68:83)?(.68+(v%7)*.045):0;}
 let cachedStreetLight=null,cachedLampCores=null;
 function buildCityLightAtlas(initial=true){
  const street=cachedStreetLight||new Float32Array(LIGHT_SIZE*LIGHT_SIZE);
@@ -185,7 +185,8 @@ function retailShellOnly(b,inside,eye,edgeDist){
  if(b===inside)return false;
  // All retail entrances and windows face +Z; the other three faces are solid.
  // Use the actual camera eye, not its heading or the player's body position.
- if(eye[2]<b.entryZ-.10)return true;
+ if(!b.station&&eye[2]<b.entryZ-.10)return true;
+ if(b.station&&Math.abs(eye[2]-b.z)<b.d/2-.10&&Math.abs(eye[0]-b.x)>b.w/2+.10)return true;
  return edgeDist>retailDetailDistance();
 }
 function privateInteriorLimit(){return fastMode?20:48;}
@@ -222,11 +223,11 @@ function splitRoomMeshes(data,rooms){
  return {common,parts};
 }
 function createRoomRenderBuffers(b,f,data){
- const split=splitRoomMeshes(data,b.centralRetail?(f.retailRenderSpans||[]):f.rooms);
+ const split=splitRoomMeshes(data,(b.centralRetail||b.station)?(f.retailRenderSpans||[]):f.rooms);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=part.data;}else if(b.centralRetail){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
+  if(b.privateHouse){part.privateInteriorData=part.data;}else if((b.centralRetail||b.station)){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
   part.data=null;
  }
  return split.common;
@@ -234,11 +235,11 @@ function createRoomRenderBuffers(b,f,data){
 for(const b of buildings)for(const f of b.floors){
  const trimStart=f.mesh.length;
  if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
- if(b.centralRetail&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
- f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if(b.centralRetail)retailRenderAudit.sourceTriangles+=f.count/30;
+ if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
+ f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat(b.centralRetail?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,b.centralRetail?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
- if(b.centralRetail&&!fallback){
+if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
+ if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=uploadStatic(exterior);f.glassCount=exterior.length;
   if(detail.length)f.retailGlassPart={retailData:new Float32Array(detail),count:detail.length,bounds:meshBounds(detail),buffer:null};
