@@ -594,7 +594,18 @@ function buildPrivateHouse(x,z,index,region){
  const palette=[['d7c7b1','7b4138','eae0ce'],['a8b7ae','3c5052','f2eee2'],['c39b80','454c54','ebddd1'],['c8c9bf','785846','e9e5dc'],['d3bda2','4f5554','f4e9d7'],['b4a59c','8a4e43','e7d9d2']];
  const [wall,roof,paint]=palette[(index*5+Math.floor(index/8))%palette.length].map(rgb);
  const white=rgb('f0eee4'),dark=rgb('3d4548'),wood=rgb(['ad8a64','a17a53','b6a18a','89694f','c0a27a','9c8068'][index%6]),steel=rgb('9ba5a5'),cloth=rgb(['687e80','8e9276','79738b','b38b74','8794a0','b8ab92'][index%6]),tile=rgb('d3d7d3');
- const colors={timber:wood,fabric:cloth,cream:white,stone:rgb(['d8d5ce','c8ceca','b8b5aa'][index%3]),steel,black:dark};
+ const themes=[
+  ['245b63','c3a178','f4e6d2','e6e4df','b8c7c2'],
+  ['a15f46','76553d','fff0db','d9ded9','d5b7a0'],
+  ['384d77','ae875a','f2ebdd','ece8e3','b4c0d1'],
+  ['466c4c','b79a76','fcf2e0','dedbd4','bac9a9'],
+  ['825d78','886344','efe4da','e2e3e1','d2c2d3'],
+  ['354c51','c0a686','faf4e7','e4e8e4','c0ccc7']
+ ];
+ const [upholstery,timber,cream,stone,accent]=themes[index%themes.length].map(rgb);
+ const colors={timber,fabric:upholstery,cream,stone,steel,black:dark};
+ b.interiorRevision=213;b.interiorStyle=['Морской','Тёплый','Сканди','Зелёный','Лавандовый','Современный'][index%6];
+ const furnitureGeometry=[];
  function q(a,h,c,W,H,D,col,solid=false,kind='detail',glow=0){
   if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid house geometry');
   box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
@@ -671,14 +682,31 @@ function buildPrivateHouse(x,z,index,region){
   p.r=(u,v,t,ww,hh,dd,col,R=.03)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R);
   p.b=(u,v,t,ww,hh,dd,col,R=.04,T=.045)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R,true,T);
   p.t=(u,v,t,rings,col,N=12,g=0)=>modertonLathe(point,(A,B,C,E,n,color)=>emit(A,B,C,E,n,color,g),u,v,t,rings,col,Math.min(N,12));
-  if(!modertonFurnitureModel(label,p,fx?D:W,fx?W:D,H,colors,false))throw Error('Missing private house furniture: '+label);
+  const before=mesh.length;
+  // Strongly differentiated upholstery, cabinets, and ceramic fixtures.
+  const C=label==='Кухонная плита'||label==='Кухонная мойка'?{...colors,timber:accent,stone:rgb('343d40')}:colors;
+  if(!modertonFurnitureModel(label,p,fx?D:W,fx?W:D,H,C,false))throw Error('Missing private house furniture: '+label);
+  if(label==='Диван'){
+   p.r(0,.52,.16,(fx?D:W)*.43,.12,.25,cream,.025);
+   p.r(-.61,.76,-.12,.28,.29,.16,accent,.045);
+   p.r(.61,.76,-.12,.28,.29,.16,cream,.045);
+  }
+  if(label==='Кровать'){
+   p.r(0,.59,.38,(fx?D:W)-.15,.065,.64,accent,.025);
+   for(let k=-2;k<=2;k++)p(k*.25,.625,.38,.009,.005,.55,cream);
+  }
+  if(label==='Шкаф'){
+   p(0,.92,(fx?W:D)/2+.018,.028,1.64,.015,steel);
+  }
+  furnitureGeometry.push({label,vertices:(mesh.length-before)/10});
  }
  function fixture(r,name,a,c,W,D,H,actions,model,fx){
   const label=name==='Ванна'?'Ванна / душ':name;
   // Beds retain their side-access point but face the foot of the bed.
   furnish(label,a,c,W,D,H,name==='Кровать'?0:fx,name==='Кровать'?1:0);
   const bound={x:x+a,z:z+c,w:W/2,d:D/2};
-  solids.push(bound);shapes.push({...bound,y:y+H/2,h:H/2,color:'rgb('+wood.map(v=>Math.round(v*255)).join(',')+')',kind:'furniture'});
+  const flatColor=name==='Диван'||name==='Кровать'?upholstery:name==='Ванна'||name==='Раковина'||name==='Унитаз'||name==='Холодильник'?white:timber;
+  solids.push(bound);shapes.push({...bound,y:y+H/2,h:H/2,color:'rgb('+flatColor.map(v=>Math.round(v*255)).join(',')+')',kind:'furniture',furnitureLabel:name});
   const m={name,x:x+a,z:z+c,w:W/2,d:D/2,width:D,depth:W,h:H,fx,fz:0,room:r};
   r.furniture.push(m);
   const p={name,x:x+a+fx*(W/2+.46),z:z+c,building:b,f:0,room:r,actions,fixture:m,description:name+' · частный дом'};
@@ -714,23 +742,48 @@ function buildPrivateHouse(x,z,index,region){
   q(a-s*.032,h,c,.009,.33,.52,rgb(['829b98','b6a58a','8c9c75'][index%3]));
   for(let j=0;j<3;j++)q(a-s*.039,h-.10+j*.065,c-.12+j*.09,.006,.12,.16,rgb(['d6c7aa','647e72','b3b6a0'][j]));
  }
- function rug(a,c,W,D){q(a,.054,c,W,.01,D,cloth);q(a,.061,c,W-.12,.006,D-.12,cloth.map(v=>v*.84));for(const t of [-1,1])q(a,.065,c+t*(D/2-.085),W-.14,.003,.026,white);}
+ function rug(a,c,W,D){q(a,.054,c,W,.01,D,accent);q(a,.061,c,W-.12,.006,D-.12,upholstery);for(const t of [-1,1]){q(a,.065,c+t*(D/2-.085),W-.14,.003,.026,cream);q(a+t*(W/2-.08),.065,c,.025,.003,D-.14,cream);}for(let j=-2;j<=2;j++)q(a,.066,c+j*D/8,W*.45,.003,.018,accent);}
+ function flowerVase(a,c,g=.05){
+  const point=(u,v,t)=>[x+a+u,y+g+v,z+c+t],emit=(A,B,C,E,n,col)=>E?quad(A,B,C,E,n,col,0,mesh):tri(A,B,C,n,col,0,mesh);
+  modertonLathe(point,emit,0,0,0,[[0,.071],[.03,.093],[.12,.105],[.19,.055],[.21,.06]],cream,10);
+  for(let k=0;k<5;k++){const angle=k*2.4+index,h=.28+(k%3)*.045,u=Math.cos(angle)*.09,t=Math.sin(angle)*.09;
+   const A=point(0,.19,0),B=point(u,h,t);const v=B.map((n,j)=>n-A[j]);const normv=norm(v);const axis=norm(cross(normv,[1,0,0]));const perp=norm(cross(normv,axis));
+   for(let j=0;j<5;j++){const P=(a,V)=>V.map((n,l)=>n+.006*(axis[l]*Math.cos(a)+perp[l]*Math.sin(a)));const a=j*Math.PI*2/5,b=(j+1)*Math.PI*2/5;quad(P(a,A),P(b,A),P(b,B),P(a,B),axis,rgb('527f40'),0,mesh);}
+   for(let j=0;j<5;j++){const ang=j*Math.PI*2/5;leaf(B,[B[0]+Math.cos(ang)*.055,B[1]+.017,B[2]+Math.sin(ang)*.055],.022,rgb(['d16a8e','f2cf65','efe9dd'][k%3]),(M,P,Q,n,col)=>tri(M,P,Q,n,col,0,mesh));}
+  }
+ }
+ function windowCurtains(s,c){
+  // curtains at front/rear windows; leave the glass aperture and entry clear.
+  const zz=c>0?hd-.17:-hd+.17,a=s*2.85;
+  q(a,2.35,zz,1.92,.045,.045,steel);
+  for(const side of [-1,1])for(let j=0;j<5;j++){
+   const xx=a+side*(.51+j*.075),depth=.065+(j%2)*.028;
+   q(xx,1.54,zz,.084,1.53,depth,upholstery.map(v=>v*(j%2?.88:1.08)));
+  }
+ }
  for(const [name,s,k] of definitions){
   const c=k*hd/2,r={name,apartment:1,x:x+s*roomX,z:z+c,w:roomW,d:roomD,f:0,furniture:[]};rooms.push(r);
-  const wet=name==='Ванная'||name==='Кухня',floorColor=wet?tile:wood.map(v=>v*.92);
+  const wet=name==='Ванная'||name==='Кухня',floorColor=wet?stone:timber.map(v=>v*.97);
   q(s*roomX,.045,c,roomW*2-.04,.006,roomD*2-.06,floorColor);
   // Thin floor seams, not raised geometry or new collisions.
   for(let j=1;j<8;j++){const zz=c-roomD+j*roomD/4;q(s*roomX,.049,zz,roomW*2-.055,.002,.012,floorColor.map(v=>v*.86));}
   if(wet)for(let j=1;j<7;j++){const xx=s*roomX-roomW+j*roomW/3.5;q(xx,.05,c,.012,.002,roomD*2-.06,floorColor.map(v=>v*.86));}
   const a=s*3.94,fx=-s;
+  // Accent paint below side windows, entirely inside the wall surface.
+  q(s*4.80,.49,c,.012,.72,roomD*2-.16,accent);
   if(name==='Гостиная'){
    fixture(r,'Диван',a,c,1.05,2.05,.43,[['Отдохнуть',0,25,{energy:15,mood:5}]],null,fx);
    // Wall-mounted television, with frame and real wall bracket.
-   q(s*1.48,.91,c+.95,.15,.62,1.02,dark);q(s*1.39,.91,c+.95,.018,.52,.89,rgb('405965'),false,'detail',.10);
-   q(s*1.37,.63,c+.95,.016,.028,.89,steel);
+   // Anchor television to the internal partition, with the screen facing the sofa.
+   q(s*1.13,1.16,c+1.10,.085,.20,.35,steel);
+   q(s*1.22,1.16,c+1.10,.12,.67,1.22,dark);
+   q(s*1.286,1.16,c+1.10,.013,.59,1.13,rgb('284957'),false,'detail',.18);
+   q(s*1.30,.84,c+1.10,.012,.018,1.11,steel);
+   q(s*1.14,.72,c+1.1,.14,.07,1.33,timber);
+   windowCurtains(s,c);
    rug(s*2.55,c,1.48,1.72);
-   extra(r,'Журнальный стол',s*2.65,c-1.45,.53,.70,.44,0,1);
-   plant(s*4.32,c-1.65,.44);wallArt(s*4.77,c+1.38,s);
+   if(extra(r,'Журнальный стол',s*2.65,c-1.45,.53,.70,.44,0,1))flowerVase(s*2.65,c-1.45,.49);
+   plant(s*4.32,c-1.65,.60);wallArt(s*4.77,c+1.38,s);
   }else if(name==='Кухня'){
    fixture(r,'Кухонная плита',a,c-.85,.72,.76,.87,[['Приготовить еду',20,30,{food:45}]],null,fx);
    fixture(r,'Кухонная мойка',a,c+.22,.72,.90,.87,[['Помыть посуду',0,10,{mood:3}]],null,fx);
@@ -739,11 +792,12 @@ function buildPrivateHouse(x,z,index,region){
    for(const j of [-1,1]){const zz=c-.50+j*.42;q(s*4.48,2.32,zz,.44,.56,.77,wood);q(s*4.24,2.32,zz,.025,.50,.72,white);q(s*4.22,2.12,zz,.035,.035,.19,steel);}
    q(s*4.22,2.01,c-.5,.06,.028,1.52,white,false,'detail',1.1);
    // Compact dining surface and seat only if their footprints fit away from the door.
-   if(extra(r,'Обеденный стол',s*2.15,c+1.52,.66,.82,.755,0,1))extra(r,'Стул',s*2.15,c+.82,.42,.42,.86,0,1);
+   if(extra(r,'Обеденный стол',s*2.30,c+1.48,.66,.82,.755,0,1)){flowerVase(s*2.30,c+1.48,.805);extra(r,'Стул',s*2.30,c+.57,.42,.42,.86,0,1);}
   }else if(name==='Спальня'){
    fixture(r,'Кровать',s*3.72,c-.46,1.70,2.03,.39,[['Спать до утра',0,-1,{energy:100}]],null,fx);
    fixture(r,'Шкаф',s*4.07,c+1.43,.61,.86,1.96,[['Переодеться',0,5,{mood:2}]],null,fx);
-   extra(r,'Тумбочка',s*2.04,c-1.45,.44,.43,.55,0,1);
+   if(extra(r,'Тумбочка',s*2.04,c-1.45,.44,.43,.55,0,1))q(s*2.04,.615,c-1.32,.13,.11,.13,accent);
+   windowCurtains(s,c);
    rug(s*2.18,c+.55,.74,1.27);
    wallArt(s*4.77,c-1.45,s);
   }else{
@@ -761,6 +815,8 @@ function buildPrivateHouse(x,z,index,region){
  q(0,2.68,-1.9,.65,.035,.35,white,false,'detail',1.6);
  rug(0,3.1,1.25,1.05);
  level.shellTail=mesh.length;
+ b.furnitureGeometry=furnitureGeometry;
+ suburbAudit.interiorVertices=(suburbAudit.interiorVertices||0)+(level.shellTail-level.shellEnd)/10;
  // Fenced plot. Front opening is wider than both existing gate waiting slots.
  const lot={x,z,w:15.4,d:16,house:b};suburbLots.push(lot);
  streetDecalQuad(x,z,lot.w,lot.d,rgb('6d8b5e'),paveY+.012);
