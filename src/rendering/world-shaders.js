@@ -147,16 +147,22 @@ if(uGlass>.5){
  // Separate residential house panes from shop glass and from surface relief.
  float privatePane=step(13.5,vGlow);
  float storefront=step(11.5,vGlow)*(1.-privatePane);
- float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*outsidePane;
+ // House panes stay readable from every exterior angle. The actual room
+ // remains visible from inside the house instead of becoming a glowing panel.
+ vec2 eyeOffset=abs(uEye.xz-uInteriorBox.xy);
+ float insideHouse=step(eyeOffset.x,uInteriorBox.z-.03)*step(eyeOffset.y,uInteriorBox.w-.03);
+ float paneExterior=mix(outsidePane,1.-insideHouse,privatePane);
+ float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*paneExterior;
  vec3 glass=mix(reflection,vec3(1.,.77,.45),lit*mix(.88,.37,storefront));
  float opacity=mix(.07+.32*fres,.82,lit);
  opacity=mix(opacity,.055+.16*fres+.09*lit,storefront);
- if(privatePane>.5&&outsidePane>.5){
-  // A subtle blue reflection remains visible even when the room is unlit.
-  glass=mix(glass,vec3(.28,.43,.54),.18*(1.-lit));
-  opacity=max(opacity,.15+.24*fres);
+ if(privatePane>.5&&paneExterior>.5){
+  // Match the distant pane's cool reflection; preserve a visibly dim warm
+  // light even in the least illuminated house rooms.
+  glass=mix(glass,vec3(.32,.47,.59),.27*(1.-lit));
+  opacity=max(opacity,.23+.24*fres+.25*lit);
  }
- if(outsidePane<.5){
+ if(paneExterior<.5){
   glass=mix(uFog,vec3(.30,.43,.56),.38);
   opacity=.028+.10*fres;
  }
@@ -166,14 +172,17 @@ if(uGlass>.5){
 if(vGlow>9.5){
  float privatePane=step(13.5,vGlow);
  float storefront=step(11.5,vGlow)*(1.-privatePane);
- float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*step(.003,dot(n,uEye-vPos));
+ vec2 eyeOffset=abs(uEye.xz-uInteriorBox.xy);
+ float insideHouse=step(eyeOffset.x,uInteriorBox.z-.03)*step(eyeOffset.y,uInteriorBox.w-.03);
+ float paneExterior=mix(step(.003,dot(n,uEye-vPos)),1.-insideHouse,privatePane);
+ float lit=clamp(vGlow-10.-2.*storefront-4.*privatePane,0.,1.)*night*uBuildingPower*paneExterior;
  vec3 cold=baseColor*(.30+.70*uDay);vec3 warm=vec3(.86,.65,.38);
  if(privatePane>.5){
   vec3 ray=reflect(normalize(vPos-uEye),n);
   float horizon=pow(1.-clamp(ray.y,0.,1.),3.);
   float fres=pow(1.-abs(dot(n,normalize(uEye-vPos))),3.);
   vec3 sky=mix(uSkyTint*.80,uFog,horizon);
-  cold=mix(vec3(.12,.19,.25)*(.65+.35*uDay),sky,.38+.36*fres);
+  cold=mix(vec3(.22,.32,.42)*(.78+.22*uDay),sky,.30+.32*fres);
  }
  if(drawingWaterMirror()){
   cold=mix(vec3(.205,.27,.32),uFog,.34)*(.45+.55*uDay);
