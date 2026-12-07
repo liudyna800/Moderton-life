@@ -1223,11 +1223,12 @@ function orientStationNorthSouth(b,level,audit,layout,streetStart,solidStart,lam
  const point=o=>{if(!o||visited.has(o))return;visited.add(o);const x=o.x,z=o.z;o.x=tx(z);o.z=tz(x);if(Number.isFinite(o.w)&&Number.isFinite(o.d)){const w=o.w;o.w=o.d;o.d=w*scale;}};
  const oldEntry=b.entryZ,oldCenterX=b.x;
  rotateMesh(level.mesh);rotateMesh(level.glassMesh);rotateMesh(S,streetStart);
- for(const o of [b,b.place,...level.solids,...level.shapes,...level.opaqueBoxes,...level.rooms,...level.objects,...colliders.filter(c=>c.building===b),...streetSolids.slice(solidStart),...audit.tracks,...audit.platforms,...audit.fences,...audit.walkways])point(o);
+ for(const o of [b,b.place,...level.solids,...level.shapes,...level.opaqueBoxes,...level.rooms,...level.objects,...(b.ticketStaffPoints||[]).flatMap(p=>[p,p.approach,p.customer]),...colliders.filter(c=>c.building===b),...streetSolids.slice(solidStart),...audit.tracks,...audit.platforms,...audit.fences,...audit.walkways])point(o);
  for(const d of level.doors){point(d);d.axis='z';d.width*=scale;}
  for(const w of level.windows){point(w);w.axis='z';w.width*=scale;}
  for(const wall of b.occludingWalls||[]){const {axis,center,minU,maxU}=wall;if(axis===0){wall.axis=2;wall.center=tz(center);wall.minU=tx(minU);wall.maxU=tx(maxU);wall.depth*=scale;}else{wall.axis=0;wall.center=tx(center);wall.minU=tz(maxU);wall.maxU=tz(minU);}}
  for(const l of lampRecords.slice(lampStart)){const hx=l.headX,hz=l.headZ;point(l);l.headX=tx(hz);l.headZ=tz(hx);}
+ for(const p of b.ticketStaffPoints||[]){p.fx=layout.front;p.fz=0;}
  b.entryAxis='x';b.entryX=tx(oldEntry);b.entryZ=tz(oldCenterX);b.place.x=b.entryX+b.front*1.95;b.place.z=b.entryZ;audit.vertical=true;
 }
 function buildRailStation(layout){
@@ -1388,23 +1389,58 @@ function buildRailStation(layout){
  for(const a of [4.10,6.75,9.40])if(a+1.15<hw-.72){
   bench(a,rowZ,-1);if(!compact)bench(a,-rowZ,1);
  }
- for(const a of [-4.10,-6.75])if(Math.abs(a)+1.15<hw-.72)bench(a,rowZ,-1);
+ // Keep the entire ticket hall approach and the employee-side entrance clear.
+ for(const a of [-4.10,-6.75])if(!compact&&Math.abs(a)+1.15<hw-.72)bench(a,hd-.77,-1);
  section('waiting lounge');
  // Ticket windows with curved counter, individual glazed service partitions and
  // terminals. Sales are deliberately inactive until the rail system is added.
- const ticketX=-hw+3.0,ticketZ=-hd+.76;
- rounded(ticketX,.49,ticketZ,5.02,.88,.76,C.blue,.10,true);
- rounded(ticketX,.98,ticketZ,5.10,.10,.85,C.wood,.04);
- q(ticketX,1.94,ticketZ-.32,5.04,.10,.09,C.dark);
- for(let i=0;i<4;i++)q(ticketX-2.46+i*1.64,1.48,ticketZ-.32,.06,.96,.09,C.dark);
- for(let i=0;i<3;i++){
-  const a=ticketX+(i-1)*1.64,zz=ticketZ-.32;
-  quad(P(a-.77,1.04,zz),P(a+.77,1.04,zz),P(a+.77,1.90,zz),P(a-.77,1.90,zz),[0,0,front],C.glass,.09,glassMesh);
-  rounded(a,1.14,ticketZ+.09,.35,.23,.08,C.dark,.018);q(a,1.15,ticketZ+.136,.30,.17,.012,rgb('73a7ae'),false,.26);
-  q(a,2.07,ticketZ-.28,.42,.22,.09,C.dark);lettering('0'+(i+1),a,2.07,ticketZ-.227,.24,.12,C.white);
+ // Customer-facing counter with a real working aisle behind it, not against glass.
+ const ticketX=-hw+3.0,ticketZ=-hd+(compact?1.70:2.15);
+ const deskW=5.10,deskD=.78,deskHalf=deskD/2,staffZ=ticketZ-.83;
+ b.ticketStaffPoints=[];
+ // Solid public-facing fascia, open knee space on the staff side, three individual bays.
+ rounded(ticketX,.98,ticketZ,deskW,.10,deskD,C.wood,.035,true);
+ q(ticketX,.48,ticketZ+.31,5.02,.89,.12,C.blue);
+ q(ticketX,.075,ticketZ+.38,5.02,.11,.055,C.plinth);
+ for(let i=0;i<4;i++){
+  const u=ticketX-2.46+i*1.64;
+  q(u,.48,ticketZ,.07,.89,.63,C.dark);
+  q(u,1.48,ticketZ+.21,.06,.96,.09,C.dark);
  }
- q(ticketX,2.50,ticketZ-.28,5.1,.42,.16,C.blue);lettering('КВИТКОВІ КАСИ',ticketX,2.56,ticketZ-.19,4.55,.19,C.white);
- lettering('ТИМЧАСОВО ЗАЧИНЕНО',ticketX,2.39,ticketZ-.189,3.85,.105,C.gold);
+ q(ticketX,1.94,ticketZ+.21,5.04,.10,.09,C.dark);
+ for(let i=0;i<3;i++){
+  const u=ticketX+(i-1)*1.64,zz=ticketZ+.21;
+  // Glazing above counter with an actual opening for exchanging tickets.
+  for(const [lo,hi] of [[1.31,1.90]])quad(P(u-.77,lo,zz),P(u+.77,lo,zz),P(u+.77,hi,zz),P(u-.77,hi,zz),[0,0,front],C.glass,.09,glassMesh);
+  q(u,1.31,zz,1.54,.045,.055,C.metal);
+  q(u,2.07,zz,.42,.22,.09,C.dark);lettering('0'+(i+1),u,2.07,zz+.055,.24,.12,C.white);
+  // Staff-facing monitor, pedestal, keyboard and ticket printer.
+  q(u-.20,1.11,ticketZ-.05,.065,.17,.08,C.metal);
+  rounded(u-.20,1.30,ticketZ-.05,.40,.28,.075,C.dark,.025);
+  q(u-.20,1.30,ticketZ-.096,.34,.22,.012,rgb('73a7ae'),false,.26);
+  rounded(u-.20,1.045,ticketZ-.24,.38,.028,.16,C.dark,.008);
+  for(let j=0;j<3;j++)q(u-.20,1.063,ticketZ-.29+j*.045,.31,.009,.020,C.metal);
+  rounded(u+.39,1.11,ticketZ-.11,.31,.17,.29,C.dark,.025);
+  q(u+.39,1.19,ticketZ-.12,.21,.015,.12,C.cream);
+  // Swivel chair: five legs, pedestal, padded seat and back facing the counter.
+  const chairZ=staffZ;
+  for(let j=0;j<5;j++){const t=j*Math.PI*2/5,dx=Math.cos(t),dz=Math.sin(t);rounded(u+dx*.14,.085,chairZ+dz*.14,.12,.055,.12,C.dark,.015);}
+  cylinder(u,chairZ,.045,.45,.052,.037,C.metal,12);
+  rounded(u,.49,chairZ,.48,.10,.43,C.cloth,.065,true);
+  q(u,.72,chairZ-.20,.055,.38,.06,C.metal);
+  rounded(u,.84,chairZ-.21,.44,.39,.095,C.cloth,.05);
+  // Retain exact seat, public queue point and staff approach for the future ticket AI.
+  b.ticketStaffPoints.push({number:i+1,x:x+u,z:z+front*chairZ,f:0,fx:0,fz:front,
+   approach:{x:x+u,z:z+front*(staffZ-.34),f:0},customer:{x:x+u,z:z+front*(ticketZ+.88),f:0}});
+ }
+ // Employee passage is at the right end of the counter; no side gate or invisible collider.
+ const rearClear=ticketZ-deskHalf-(-hd+th/2);
+ if(rearClear<1.15||b.ticketStaffPoints.length!==3)throw Error('Station ticket staff clearance');
+ q(ticketX,2.50,ticketZ+.21,5.1,.42,.16,C.blue);lettering('КВИТКОВІ КАСИ',ticketX,2.56,ticketZ+.30,4.55,.19,C.white);
+ lettering('ТИМЧАСОВО ЗАЧИНЕНО',ticketX,2.39,ticketZ+.301,3.85,.105,C.gold);
+ // Direction label on the unobstructed employee-side approach.
+ q(ticketX+2.20,2.07,ticketZ-.45,.44,.22,.065,C.dark);
+ lettering('ПЕРСОНАЛ',ticketX+2.20,2.07,ticketZ-.409,.38,.075,C.white);
  section('ticket hall');
  // Suspended timetable, clear of glazing, with distinct information rows.
  const boardX=hw-3.35,boardZ=-hd+.30;
