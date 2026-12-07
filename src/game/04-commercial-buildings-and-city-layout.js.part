@@ -1233,7 +1233,7 @@ function orientStationNorthSouth(b,level,audit,layout,streetStart,solidStart,lam
 function buildRailStation(layout){
  const {x,z,w,d,front,blockX,blockZ,compact}=layout,hw=w/2,hd=d/2,y=base,th=.19,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[],retailRenderSpans:[]};
  const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Джонсон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
- const C=Object.fromEntries(Object.entries({stone:'d5c9b6',plinth:'7d8588',cream:'ede6d9',roof:'43535b',dark:'273940',glass:'a4cbd4',metal:'87989d',blue:'254f69',gold:'d7ab62',floor:'b8b6ac',tile:'e1ddd1',wood:'b18d66',cloth:'546e7b',green:'63806a',white:'fff7dc',steel:'aab3b7',rail:'70665c',gravel:'8d8980',sleeper:'a4a39c',yellow:'ddbc60'}).map(([k,v])=>[k,rgb(v)]));
+ const C=Object.fromEntries(Object.entries({stone:'cfc9bc',plinth:'626c72',cream:'f1eee5',roof:'344650',dark:'20343e',glass:'a4cbd4',metal:'87989d',blue:'254f69',gold:'d7ab62',floor:'b8b6ac',tile:'e1ddd1',wood:'b18d66',cloth:'346478',green:'63806a',white:'fff7dc',steel:'aab3b7',rail:'70665c',gravel:'8d8980',sleeper:'a4a39c',yellow:'ddbc60'}).map(([k,v])=>[k,rgb(v)]));
  const P=(a,h,c)=>[x+a,y+h,z+front*c];
  function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){
   if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid station geometry');
@@ -1272,83 +1272,168 @@ function buildRailStation(layout){
  // Solid envelope, matching openings and structural pillars. Both station faces
  // are accessible: city entrance on one side, platform exit on the other.
  q(0,-.105,0,w,.21,d,C.plinth);q(0,.021,0,w-.12,.042,d-.12,C.floor);
- const H=3.55,openings=[[-hw+.55,-hw+3.75],[-hw+4.3,-hw+7.5],[-2.1,2.1],[hw-7.5,hw-4.3],[hw-3.75,hw-.55]].filter(o=>o[1]-o[0]>.4).sort((a,b)=>a[0]-b[0]);
+ const H=4.75,openings=[[-hw+.55,-hw+3.75],[-hw+4.3,-hw+7.5],[-2.1,2.1],[hw-7.5,hw-4.3],[hw-3.75,hw-.55]].filter(o=>o[1]-o[0]>.4).sort((a,b)=>a[0]-b[0]);
  for(const side of [1,-1]){
   const cz=side*hd,face=(a,k,lo,hi,solid=true)=>{if(k-a>.001&&hi-lo>.001)wall((a+k)/2,(lo+hi)/2,cz,k-a,hi-lo,th,solid);};
   let last=-hw-th/2;
   for(const [a,k] of openings){
-   face(last,a,0,H);face(a,k,2.68,H,false);
-   if(a===-2.1){const width=k-a-.22,dr=registerDoor(b,level,'x',x,z+front*cz,width,side===1?'Вход · Вокзал':'Выход · Платформы',true);dr.panelTop=2.64;dr.panelBottom=.044;for(const u of [a+.055,k-.055])q(u,1.34,cz,.11,2.68,.23,C.dark,true);}
-   else{face(a,k,0,.57);emitBuildingWindow(level,'x',front*side,x,z+front*cz,y,a,k,.57,2.68,th,.07,C.dark,C.plinth,C.glass,true);solids.push({x:x+(a+k)/2,z:z+front*cz,w:(k-a)/2,d:th/2});}
+   face(last,a,0,H);face(a,k,3.28,H,false);
+   if(a===-2.1){const width=k-a-.22,dr=registerDoor(b,level,'x',x,z+front*cz,width,side===1?'Вход · Вокзал':'Выход · Платформы',true);dr.panelTop=2.64;dr.panelBottom=.044;for(const u of [a+.055,k-.055])q(u,1.34,cz,.11,2.68,.23,C.dark,true);q(0,2.72,cz,k-a,.08,.24,C.dark);emitBuildingWindow(level,'x',front*side,x,z+front*cz,y,a,k,2.77,3.28,th,.05,C.dark,C.plinth,C.glass,true);}
+   else{face(a,k,0,.57);emitBuildingWindow(level,'x',front*side,x,z+front*cz,y,a,k,.57,3.28,th,.07,C.dark,C.plinth,C.glass,true);solids.push({x:x+(a+k)/2,z:z+front*cz,w:(k-a)/2,d:th/2});}
    last=k;
   }
   face(last,hw+th/2,0,H);
-  q(0,3.43,cz+side*.115,w+.12,.24,.21,C.cream);
+  q(0,4.58,cz+side*.115,w+.12,.25,.21,C.cream);q(0,3.40,cz+side*.115,w+.12,.12,.18,C.plinth);
   for(const a of [-hw+.24,-hw+4.03,-3.05,3.05,hw-4.03,hw-.24]){
-   q(a,.21,cz+side*.12,.40,.42,.22,C.plinth);q(a,1.79,cz+side*.11,.29,2.75,.18,C.cream);q(a,3.23,cz+side*.12,.43,.15,.22,C.plinth);
+   q(a,.21,cz+side*.12,.40,.42,.22,C.plinth);q(a,2.35,cz+side*.11,.29,3.86,.18,C.cream);q(a,4.34,cz+side*.12,.43,.19,.22,C.plinth);
   }
  }
  for(const s of [-1,1])wall(s*hw,H/2,0,th,H,d-th);
- for(const s of [-1,1])for(let c=-hd+.35;c<hd-.2;c+=.65)q(s*(hw+.105),1.72,c,.035,3.08,.045,C.plinth);
- q(0,3.635,0,w+.24,.17,d+.23,C.roof);q(0,3.51,0,w-.12,.06,d-.12,C.tile);
- // Distinct raised central arch with metal standing seams and stone end panels.
- const arW=8.1,arR=arW/2,roofBase=3.72,rise=1.25;
- const arch=(t,c)=>P(arR*Math.cos(t),roofBase+rise*Math.sin(t),c);
- for(let i=0;i<20;i++){const t=i*Math.PI/20,k=(i+1)*Math.PI/20,m=(t+k)/2,n=norm([Math.cos(m)/arR,Math.sin(m)/rise,0]);quad(arch(t,-hd-.15),arch(k,-hd-.15),arch(k,hd+.15),arch(t,hd+.15),n,C.roof,0,mesh);
-  for(const side of [-1,1])tri(P(0,roofBase,side*hd),arch(t,side*hd),arch(k,side*hd),[0,0,front*side],C.stone,0,mesh);
- }
- for(let i=1;i<20;i+=2){const t=i*Math.PI/20;const a=arR*Math.cos(t),h=roofBase+rise*Math.sin(t);q(a,h+.015,0,.035,.035,d+.30,C.steel);}
+ for(const s of [-1,1])for(let c=-hd+.35;c<hd-.2;c+=.65)q(s*(hw+.105),2.26,c,.035,4.16,.045,C.plinth);
+ // Tall main nave, two flat-roofed wings, real open vaulted interior.
+ const arW=compact?7.8:9.2,arR=arW/2,roofBase=H+.05,rise=1.75;
+ const wingW=hw-arR+.12;
  for(const side of [-1,1]){
-  q(0,3.14,side*(hd+.15),7.70,.51,.18,C.blue);
-  lettering(side===1?'ДЖОНСОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.15,side*(hd+.245),7.05,.27,C.white,side);
-  clockFace(0,4.38,side*(hd+.025),side);
+  q(side*(arR+wingW/2-.06),H+.045,0,wingW,.14,d+.24,C.roof);
+  q(side*(arR+wingW/2-.06),H-.07,0,wingW,.085,d-.12,C.cream);
  }
- q(0,2.85,hd+.35,6.5,.10,.72,C.roof);
- for(const a of [-2.7,-.9,.9,2.7])q(a,2.78,hd+.35,.65,.035,.23,C.white,false,1.5);
+ const arch=(t,c,inner=false)=>P(arR*Math.cos(t),roofBase+rise*Math.sin(t)-(inner?.09:0),c);
+ for(let i=0;i<32;i++){
+  const t=i*Math.PI/32,k=(i+1)*Math.PI/32,m=(t+k)/2,n=norm([Math.cos(m)/arR,Math.sin(m)/rise,0]);
+  const skylight=i>=11&&i<21;
+  quad(arch(t,-hd-.14),arch(k,-hd-.14),arch(k,hd+.14),arch(t,hd+.14),n,skylight?C.glass:C.roof,skylight?.20:0,mesh);
+  quad(arch(t,-hd,true),arch(t,hd,true),arch(k,hd,true),arch(k,-hd,true),n.map(v=>-v),skylight?rgb('c2dce4'):C.cream,skylight?.24:0,mesh);
+  for(const side of [-1,1])tri(P(0,roofBase-.01,side*hd),arch(t,side*hd),arch(k,side*hd),[0,0,front*side],C.stone,0,mesh);
+ }
+ // Raised ribs along vault and transverse steel frames.
+ for(let i=0;i<=32;i+=4){const t=i*Math.PI/32;const a=arR*Math.cos(t),h=roofBase+rise*Math.sin(t);q(a,h+.02,0,.07,.08,d+.31,C.steel);}
+ for(const c of [-hd*.76,0,hd*.76]){
+  for(let i=0;i<24;i++){
+   const t=i*Math.PI/24,k=(i+1)*Math.PI/24,A=arch(t,c,true),B=arch(k,c,true),u=.065;
+   quad([A[0],A[1]-.14,A[2]-u],[B[0],B[1]-.14,B[2]-u],[B[0],B[1]-.14,B[2]+u],[A[0],A[1]-.14,A[2]+u],[0,-1,0],C.dark,0,mesh);
+   quad([A[0],A[1],A[2]-u],[B[0],B[1],B[2]-u],[B[0],B[1]-.14,B[2]-u],[A[0],A[1]-.14,A[2]-u],[0,0,-1],C.metal,0,mesh);
+   quad([A[0],A[1]-.14,A[2]+u],[B[0],B[1]-.14,B[2]+u],[B[0],B[1],B[2]+u],[A[0],A[1],A[2]+u],[0,0,1],C.metal,0,mesh);
+  }
+ }
+ // Prominent stone entrance portal, large station name and clock.
+ for(const side of [-1,1]){
+  const c=side*(hd+.16);
+  for(const a of [-2.52,2.52]){
+   q(a,2.30,c,.48,4.60,.52,C.plinth);q(a,.24,c,.65,.48,.64,C.dark);q(a,4.42,c,.65,.25,.66,C.cream);
+  }
+  q(0,3.78,c,5.65,.68,.42,C.blue);
+  lettering(side===1?'ДЖОНСОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.83,side*(hd+.385),5.18,.30,C.white,side);
+  lettering(side===1?'ЗАЛІЗНИЧНИЙ ВОКЗАЛ':'ПЛАТФОРМИ  1  •  2',0,3.57,side*(hd+.386),3.65,.13,C.gold,side);
+  clockFace(0,5.30,side*(hd+.025),side);
+  q(0,2.96,side*(hd+.55),5.4,.13,1.02,C.dark);
+  for(const a of [-1.85,0,1.85])q(a,2.865,side*(hd+.55),1.04,.045,.34,C.white,false,1.6);
+ }
  level.shellEnd=mesh.length;level.exteriorGlassEnd=glassMesh.length;
  let detailStart=mesh.length;
  function section(name){if(mesh.length>detailStart){level.retailRenderSpans.push({name,renderStart:detailStart,renderEnd:mesh.length});detailStart=mesh.length;}}
  rooms.push({name:'Зал ожидания',x,z,w:hw-.12,d:hd-.12,f:0,furniture:[]});
- // Continuous terrazzo tile surface and suspended lighting, no floating objects.
- for(let a=Math.ceil(-hw+.25);a<hw-.20;a++)q(a,.044,0,.012,.002,d-.18,C.plinth);
- for(let c=Math.ceil(-hd+.25);c<hd-.20;c++)q(0,.046,c,w-.18,.002,.012,C.plinth);
- for(let a=-hw+2;a<hw-1;a+=3.0){
-  for(const c of [-hd*.52,hd*.52]){q(a,3.30,c,.045,.34,.045,C.metal);rounded(a,3.12,c,1.45,.08,.34,C.dark,.016);q(a,3.065,c,1.33,.035,.27,C.white,false,1.7);}
- }
- section('floor and lighting');
- function bench(a,c){
-  for(const u of [-1.03,1.03]){cylinder(a+u,c,.045,.42,.055,.045,C.metal,10);rounded(a+u,.06,c,.24,.045,.48,C.dark,.015);}
-  for(let i=0;i<3;i++){
-   const u=a+(i-1)*.72;rounded(u,.48,c,.66,.12,.49,C.cloth,.045);rounded(u,.81,c-.23,.64,.52,.095,C.cloth,.04);
-   q(u,.50,c-.25,.055,.25,.055,C.steel);
+ // Terrazzo, stone perimeter bands, central route and architectural interior lighting.
+ const inlay=rgb('8c9da0'),lineCol=rgb('38515a');
+ q(0,.0435,0,3.9,.003,d-.16,rgb('d6ded9'));
+ for(const a of [-2.03,2.03])q(a,.046,0,.075,.003,d-.16,lineCol);
+ for(const c of [-hd+.24,hd-.24])q(0,.0455,c,w-.20,.003,.32,inlay);
+ for(let a=Math.ceil(-hw+.40);a<hw-.32;a++)if(Math.abs(a)>2.1)q(a,.0465,0,.012,.002,d-.20,C.plinth);
+ for(let c=Math.ceil(-hd+.35);c<hd-.28;c++)for(const side of [-1,1])q(side*(hw+2.12)/2,.048,c,hw-2.12,.002,.014,C.plinth);
+ for(const side of [-1,1]){
+  const c=side*(hd-.12);
+  for(const sign of [-1,1])q(sign*(hw+2.13)/2,.18,c,hw-2.13,.26,.14,C.plinth);
+  // Break skirting at the two real doorways.
+  // Perimeter cornice and concealed warm line light.
+  q(0,4.41,c,w-.18,.18,.22,C.cream);
+  q(0,4.29,c,w-.22,.038,.13,C.white,false,1.6);
+  for(const a of [-hw+.33,-hw+4.0, -3.08,3.08,hw-4.0,hw-.33]){
+   q(a,2.35,c,.25,3.94,.19,C.cream);q(a,.30,c,.35,.46,.24,C.plinth);
   }
-  for(const u of [-1.10,-.36,.36,1.10])rounded(a+u,.69,c,.055,.055,.42,C.steel,.012);
-  solids.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34});shapes.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34,color:'#546e7b'});
  }
- const rowZ=compact?.88:1.65;
- for(const side of [-1,1])for(const a of [4.15,7.0,9.85])if(a+1.2<hw-.35)bench(side*a,rowZ);
- section('waiting seats');
+ // Three layered pendant rings in the high central volume.
+ for(const c of [-hd*.50,0,hd*.50]){
+  q(0,5.60,c,.045,1.08,.045,C.metal);
+  const R=compact?.60:.82;
+  for(let i=0;i<20;i++){
+   const t=i*Math.PI/10,k=(i+1)*Math.PI/10,F=(r,h,a)=>P(r*Math.cos(a),h,c+r*Math.sin(a));
+   quad(F(R,5.04,t),F(R,5.04,k),F(R-.12,5.04,k),F(R-.12,5.04,t),[0,-1,0],C.white,2.0,mesh);
+   quad(F(R,5.04,t),F(R,5.12,t),F(R,5.12,k),F(R,5.04,k),norm([Math.cos((t+k)/2),0,front*Math.sin((t+k)/2)]),C.dark,0,mesh);
+  }
+ }
+ for(const side of [-1,1])for(let a=arR+1.2;a<hw-.8;a+=2.8){
+  const c=0;q(side*a,H-.23,c,.05,.32,.05,C.metal);rounded(side*a,H-.43,c,1.55,.09,compact?.62:1.02,C.dark,.04);q(side*a,H-.49,c,1.39,.035,compact?.51:.89,C.white,false,1.75);
+ }
+ section('terrazzo and lighting');
+ function bench(a,c,face=1){
+  for(const u of [-.91,.91]){
+   cylinder(a+u,c,.045,.40,.065,.047,C.metal,10);
+   rounded(a+u,.070,c,.29,.055,.48,C.dark,.015);
+  }
+  q(a,.37,c,2.05,.10,.12,C.dark);
+  for(let i=0;i<3;i++){
+   const u=a+(i-1)*.69;
+   rounded(u,.49,c,.62,.14,.48,C.cloth,.07);
+   rounded(u,.83,c-face*.25,.61,.53,.12,C.cloth,.055);
+   q(u,.60,c-face*.29,.055,.40,.055,C.steel);
+  }
+  for(const u of [-1.04,-.345,.345,1.04]){
+   q(a+u,.61,c,.055,.17,.052,C.metal);
+   rounded(a+u,.70,c,.08,.065,.40,C.dark,.022);
+  }
+  const o={x:x+a,z:z+front*(c-face*.035),w:1.10,d:.34};
+  solids.push(o);shapes.push({...o,color:'#346478'});
+ }
+ const rowZ=compact?.74:1.48;
+ // Leave the cross-axis entrance and ticket counter approach unobstructed.
+ for(const a of [4.10,6.75,9.40])if(a+1.15<hw-.72){
+  bench(a,rowZ,-1);if(!compact)bench(a,-rowZ,1);
+ }
+ for(const a of [-4.10,-6.75])if(Math.abs(a)+1.15<hw-.72)bench(a,rowZ,-1);
+ section('waiting lounge');
  // Ticket windows with curved counter, individual glazed service partitions and
  // terminals. Sales are deliberately inactive until the rail system is added.
- const ticketX=-hw+3.2,ticketZ=-hd+.77;
- rounded(ticketX,.48,ticketZ,4.9,.87,.66,C.blue,.10,true);rounded(ticketX,.95,ticketZ,5.0,.085,.75,C.wood,.03);
- for(const a of [-1.55,0,1.55]){
-  q(ticketX+a,1.49,ticketZ-.30,.035,1.01,.055,C.metal);
-  const zz=ticketZ-.30;quad(P(ticketX+a-.69,1.0,zz),P(ticketX+a+.69,1.0,zz),P(ticketX+a+.69,1.95,zz),P(ticketX+a-.69,1.95,zz),[0,0,front],C.glass,.1,glassMesh);
-  rounded(ticketX+a,1.14,ticketZ+.02,.36,.25,.055,C.dark,.015);q(ticketX+a,1.15,ticketZ+.052,.31,.19,.009,C.blue,false,.15);
+ const ticketX=-hw+3.0,ticketZ=-hd+.76;
+ rounded(ticketX,.49,ticketZ,5.02,.88,.76,C.blue,.10,true);
+ rounded(ticketX,.98,ticketZ,5.10,.10,.85,C.wood,.04);
+ q(ticketX,1.94,ticketZ-.32,5.04,.10,.09,C.dark);
+ for(let i=0;i<4;i++)q(ticketX-2.46+i*1.64,1.48,ticketZ-.32,.06,.96,.09,C.dark);
+ for(let i=0;i<3;i++){
+  const a=ticketX+(i-1)*1.64,zz=ticketZ-.32;
+  quad(P(a-.77,1.04,zz),P(a+.77,1.04,zz),P(a+.77,1.90,zz),P(a-.77,1.90,zz),[0,0,front],C.glass,.09,glassMesh);
+  rounded(a,1.14,ticketZ+.09,.35,.23,.08,C.dark,.018);q(a,1.15,ticketZ+.136,.30,.17,.012,rgb('73a7ae'),false,.26);
+  q(a,2.07,ticketZ-.28,.42,.22,.09,C.dark);lettering('0'+(i+1),a,2.07,ticketZ-.227,.24,.12,C.white);
  }
- q(ticketX,2.18,ticketZ,5.03,.35,.16,C.blue);lettering('КАСИ  •  НЕ ПРАЦЮЮТЬ',ticketX,2.18,ticketZ+.09,4.65,.16,C.white);
- section('ticket counters');
- const boardX=hw-3.35,boardZ=-hd+.22;
- rounded(boardX,2.02,boardZ,5.1,1.0,.16,C.dark,.03);lettering('ВІДПРАВЛЕННЯ',boardX,2.35,boardZ+.09,4.6,.16,C.gold);lettering('РУХ ПОЇЗДІВ ПРИЗУПИНЕНО',boardX,1.98,boardZ+.09,4.6,.12,C.white);
- for(let i=0;i<3;i++)q(boardX,1.82-i*.12,boardZ+.09,4.7,.012,.006,C.metal);
- for(const a of [hw-.75,-hw+.75]){
-  const c=-hd+2.2;cylinder(a,c,.045,.39,.17,.26,C.plinth,14);cylinder(a,c,.36,.40,.23,.23,C.wood,14);
-  for(let j=0;j<6;j++){const t=j*2.39996;const xx=a+Math.cos(t)*.16,zz=c+Math.sin(t)*.16;const Y=.48+j%3*.10;rounded(xx,Y,zz,.24,.31,.16,C.green,.055);}
-  solids.push({x:x+a,z:z+front*c,w:.28,d:.28});
+ q(ticketX,2.50,ticketZ-.28,5.1,.42,.16,C.blue);lettering('КВИТКОВІ КАСИ',ticketX,2.56,ticketZ-.19,4.55,.19,C.white);
+ lettering('ТИМЧАСОВО ЗАЧИНЕНО',ticketX,2.39,ticketZ-.189,3.85,.105,C.gold);
+ section('ticket hall');
+ // Suspended timetable, clear of glazing, with distinct information rows.
+ const boardX=hw-3.35,boardZ=-hd+.30;
+ q(boardX-2.05,4.10,boardZ,.055,1.0,.06,C.metal);
+ q(boardX+2.05,4.10,boardZ,.055,1.0,.06,C.metal);
+ rounded(boardX,3.36,boardZ,5.36,1.08,.18,C.dark,.04);
+ q(boardX,3.75,boardZ+.10,5.12,.22,.025,C.blue);
+ lettering('ВІДПРАВЛЕННЯ  /  DEPARTURES',boardX,3.75,boardZ+.12,4.65,.12,C.white);
+ for(let i=0;i<3;i++)q(boardX,3.46-i*.23,boardZ+.10,5.06,.014,.01,C.metal);
+ lettering('ПОЇЗД    НАПРЯМОК    КОЛІЯ',boardX,3.57,boardZ+.12,4.62,.09,C.gold);
+ lettering('РУХ ПОЇЗДІВ ПРИЗУПИНЕНО',boardX,3.29,boardZ+.12,4.60,.12,C.white);
+ lettering('СТЕЖТЕ ЗА ОГОЛОШЕННЯМИ',boardX,3.08,boardZ+.12,4.53,.10,C.gold);
+ // End-wall service signs and furnished information corner.
+ for(const side of [-1,1]){
+  const a=side*(hw-.72),c=0;
+  cylinder(a,c,.045,.52,.29,.34,C.plinth,14);cylinder(a,c,.52,.56,.34,.34,C.dark,14);
+  for(let j=0;j<8;j++){const t=j*2.39996,xx=a+Math.cos(t)*.18,zz=c+Math.sin(t)*.18;rounded(xx,.72+(j%3)*.12,zz,.26,.40,.17,C.green,.065);}
+  solids.push({x:x+a,z:z+front*c,w:.36,d:.36});
+ }
+ const infoX=hw-1.15,infoZ=-hd+.80;
+ rounded(infoX,.53,infoZ,.96,.94,.65,C.blue,.075,true);rounded(infoX,1.05,infoZ,1.02,.10,.72,C.wood,.04);
+ q(infoX,1.48,infoZ-.24,.06,.85,.06,C.metal);q(infoX,1.99,infoZ-.24,.78,.30,.13,C.blue);lettering('INFO',infoX,1.99,infoZ-.168,.56,.15,C.white);
+ // Waste and recycling bins against the wall, outside the main walking aisle.
+ for(const [a,c] of [[-hw+.60,hd-.65],[hw-.58,hd-.65]]){
+  cylinder(a,c,.045,.66,.18,.20,C.metal,12);cylinder(a,c,.65,.72,.21,.20,C.dark,12);
+  solids.push({x:x+a,z:z+front*c,w:.22,d:.22});
  }
  section('information and plants');
- const info={name:'Информация · Вокзал',x:x+hw-3.35,z:z+front*(-hd+1.3),building:b,f:0,actions:[],description:'Две колеи и две платформы. Движение поездов и продажа билетов пока не запущены.'};objects.push(info);roomObjects.push(info);
+ const info={name:'Информация · Вокзал',x:x+hw-1.15,z:z+front*(-hd+1.55),building:b,f:0,actions:[],description:'Вокзал Джонсон-Південний: центральный зал, кассы, справочная, две колеи и две платформы. Движение поездов пока не запущено.'};objects.push(info);roomObjects.push(info);
  level.shellTail=mesh.length;
  if(level.retailRenderSpans.some(p=>p.renderStart%30||p.renderEnd%30)||level.retailRenderSpans.reduce((n,p)=>n+p.renderEnd-p.renderStart,0)!==level.shellTail-level.shellEnd)throw Error('Invalid station mesh partition');
  b.place={x,z:b.entryZ+front*1.95,type:'station',name:b.name,front,building:b,actions:[],description:info.description};
@@ -1395,11 +1480,11 @@ function buildRailStation(layout){
   ground(0,edge,length-.22,.23,C.yellow,.029);
   for(let k=0;k<80;k++){const a=-length/2+.20+k*(length-.40)/79;ground(a,edge,.075,.14,rgb('d3a84b'),.031);}
   // Platform roof: gently pitched metal panels, beams and cylindrical posts.
-  const shelterW=compact?1.12:2.35,roofZ=zz-side*(pw*.11),L=20;
+  const shelterW=compact?1.12:2.35,roofZ=zz-side*(pw*.11),L=23;
   for(const s of [-1,1]){
    const A=[blockX-L/2,g+2.95,roofZ],D=[blockX+L/2,g+2.95,roofZ],E=[blockX+L/2,g+2.67,roofZ+s*shelterW/2],F=[blockX-L/2,g+2.67,roofZ+s*shelterW/2];
    quad(A,D,E,F,norm([0,1,s*.24]),C.roof);quad(F,E,D,A,norm([0,-1,-s*.24]),C.roof);
-   B(0,2.65,roofZ+s*shelterW/2,L,.10,.085,C.dark);
+   B(0,2.65,roofZ+s*shelterW/2,L,.10,.085,C.dark);for(let a=-10.5;a<=10.5;a+=1.5)B(a,2.79,roofZ+s*shelterW*.25,.055,.05,shelterW*.52,C.metal);
   }
   for(let a=-9;a<=9;a+=4.5){
    const postZ=zz-side*(pw*.30);parkCylinder(blockX+a,postZ,g,g+.10,.16,.14,C.plinth,10);parkCylinder(blockX+a,postZ,g+.10,g+2.69,.063,.055,C.metal,12);
@@ -1422,7 +1507,7 @@ function buildRailStation(layout){
    streetSolids.push({x:blockX+a,z:cc,w:.12,d:.12});
   }
   // Platform marker sign (Roman I and II) from simple extruded lettering.
-  const a=11.1,cc=zz-side*(pw*.24);
+  const a=11.9,cc=zz-side*(pw*.24);
   B(a,1.30,cc,.06,2.6,.06,C.metal);B(a,2.12,cc,1.18,.46,.09,C.blue);
   for(const t of [-1,1]){const c=cc+t*.051;for(let k=0;k<=i;k++)B(a+(k-i/2)*.17,2.12,c,.065,.27,.012,C.white, .2);B(a,2.27,c,i===0?.19:.36,.035,.012,C.white);B(a,1.97,c,i===0?.19:.36,.035,.012,C.white);}
   streetSolids.push({x:blockX+a,z:cc,w:.09,d:.09});stationAudit.platforms.push({x:blockX,z:zz,w:length,d:pw,number:i+1});
