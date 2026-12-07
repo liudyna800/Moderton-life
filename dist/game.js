@@ -2873,7 +2873,7 @@ function buildRailStation(layout){
  const ST=(pts,r,col,N=10)=>tube(pts.map(([a,h,c])=>[blockX+a-x,g+h-y,(c-z)/front]),r,col,N,S);
  const SC=(a,h,c,W,H,D,col,r=.02,glow=0)=>modertonFurnitureShape((u,v,k)=>[blockX+a+u,g+h+v,c+k],(A,B,D,E,n,col)=>E?quad(A,B,D,E,n,col,glow,S):tri(A,B,D,n,col,glow,S),0,0,0,W,H,D,col,r);
  const textStreet=(str,a,h,c,W,H,col,side=1)=>lettering(str,blockX+a-x,g+h-y,(c-z)/front,W,H,col,side*front,'z',S);
- const outsideAudit={canopyBays:0,platformClocks:0,platformSigns:0,forecourtFixtures:0,ballastFacets:0};
+ const outsideAudit={canopyBays:0,platformClocks:0,platformSigns:0,forecourtFixtures:0,ballastFacets:0,bufferStops:0,roofPanels:0};
  stationAudit.exterior=outsideAudit;
  // Decorative paving remains flat; objects are placed only within the rotated block's pavement.
  const stationScale=compact?.46:1,stationShift=compact?-9.1:0;
@@ -2919,39 +2919,67 @@ function buildRailStation(layout){
  // rail profiles per track. Avoid placing hidden box geometry on every stone.
  for(let t=0;t<2;t++){
   const zz=tracks[t],bedW=2.55;
-  ground(0,zz,railLength+.5,bedW,C.gravel,.008);
-  for(let k=0;k<640;k++){
-   const h=(k*1664525+t*1013904223+1729)>>>0,a=(h%1009)/1009*(railLength-.22)-railLength/2+.11,cc=zz+((Math.imul(h,69069)>>>0)%997)/997*(bedW-.18)-bedW/2+.09,r=.032+(k%5)*.012;
-   const col=rgb(['77766f','a3a098','918c83','6c6c67','b3ada0'][k%5]),A=[blockX+a-r,g+.013,cc-r*.55],D=[blockX+a+r,g+.013,cc-r*.30],E=[blockX+a+r*.2,g+.013,cc+r],top=[blockX+a,g+.022+(k%4)*.007,cc];
+  // Stone bed is a dark continuous base plus separate faceted aggregate.
+  ground(0,zz,railLength+.5,bedW,rgb('77746d'),.008);
+  for(const k of [-1,1])ground(0,zz+k*(bedW/2-.085),railLength+.46,.16,rgb('8a857b'),.010);
+  for(let k=0;k<1000;k++){
+   const h=(k*1664525+t*1013904223+1729)>>>0,a=(h%1009)/1009*(railLength-.22)-railLength/2+.11,cc=zz+((Math.imul(h,69069)>>>0)%997)/997*(bedW-.18)-bedW/2+.09,r=.039+(k%5)*.014;
+   const col=rgb(['77766f','a3a098','918c83','6c6c67','b3ada0'][k%5]),A=[blockX+a-r,g+.013,cc-r*.55],D=[blockX+a+r,g+.013,cc-r*.30],E=[blockX+a+r*.2,g+.013,cc+r],top=[blockX+a,g+.032+(k%4)*.008,cc];
    tri(A,D,top,[0,.8,-.6],col);tri(D,E,top,[.7,.7,0],col.map(v=>v*.86));tri(E,A,top,[-.6,.8,0],col.map(v=>v*.93));outsideAudit.ballastFacets+=3;
   }
   for(let a=-railLength/2+.32;a<railLength/2-.10;a+=.62){
-   B(a,.045,zz,.235,.071,2.28,C.sleeper);B(a,.084,zz,.21,.014,2.22,rgb('b8b7b0'));
+   SC(a,.049,zz,.238,.078,2.28,C.sleeper,.018);
+   B(a,.092,zz,.205,.009,2.19,rgb('b5b4ae'));
    for(const v of [-.99,.99])B(a,.094,zz+v,.19,.005,.18,granite);
    for(const side of [-1,1]){B(a,.092,zz+side*.76,.26,.026,.27,C.rail);for(const j of [-1,1]){B(a+j*.078,.118,zz+side*.76,.038,.025,.23,C.dark);B(a+j*.078,.137,zz+side*.76+j*.095,.044,.018,.045,C.steel);}}
    stationAudit.sleepers++;
   }
   for(const side of [-1,1]){
    const qz=zz+side*.76;
-   B(0,.104,qz,railLength,.036,.125,C.rail);B(0,.158,qz,railLength,.072,.048,C.rail);B(0,.214,qz,railLength,.043,.084,C.steel);
-   // Narrow polished running surface, darker rail sides and small rail joints.
-   ground(0,qz,railLength,.056,rgb('c9cecf'),.236);
+   // One closed extruded rail cross-section, no layered coplanar box faces.
+   const profile=[[-.065,.091],[.065,.091],[.065,.118],[.025,.135],[.025,.184],[.047,.196],[.047,.224],[.034,.236],[-.034,.236],[-.047,.224],[-.047,.196],[-.025,.184],[-.025,.135],[-.065,.118]];
+   const R=(a,p)=>[blockX+a,g+p[1],qz+p[0]];
+   for(let j=0;j<profile.length;j++){
+    const p=profile[j],v=profile[(j+1)%profile.length],n=norm([0,-(v[0]-p[0]),v[1]-p[1]]);
+    const col=p[1]>=.224&&v[1]>=.224?rgb('bec5c7'):p[1]>.18&&v[1]>.18?C.steel:C.rail;
+    quad(R(-railLength/2,p),R(railLength/2,p),R(railLength/2,v),R(-railLength/2,v),n,col);
+    for(const side of [-1,1])tri([blockX+side*railLength/2,g+.16,qz],R(side*railLength/2,p),R(side*railLength/2,v),[side,0,0],C.rail);
+   }
    for(let a=-10;a<=10;a+=10)B(a,.158,qz,.055,.06,.052,C.dark);
   }
+  // Three-dimensional open-frame railway buffer models, with a clearly visible
+  // crossbeam and round faces instead of a solid wall. All geometry stays inside the track ends.
   for(const sign of [-1,1]){
-   const a=sign*(railLength/2-.20);
-   // Freestanding modeled end stops stay on the track footprint.
+   const a=sign*(railLength/2-.43),foot=a-sign*(compact?1.50:1.12),head=.86;
    for(const v of [-.76,.76]){
-    B(a,.10,zz+v,.25,.16,.25,C.rail);
-    ST([[a,.13,zz+v],[a,.48,zz+v],[a,.78,zz+v]],.065,C.steel,10);
-    SC(a,.76,zz+v,.24,.21,.32,C.dark,.045);
-    B(a-sign*.132,.76,zz+v,.025,.12,.25,C.gold);
+    const cc=zz+v;
+    B(a,.128,cc,.35,.07,.22,navy);B(foot,.128,cc,.31,.07,.22,navy);
+    // Triangular steel frame: sloping brace plus upright, visible open space.
+    ST([[foot,.17,cc],[a-sign*.06,head-.04,cc]],.052,C.steel,12);
+    ST([[a,.17,cc],[a,head,cc]],.057,navy,12);
+    ST([[foot,.18,cc],[a,.18,cc]],.036,C.rail,10);
+    for(const u of [a-sign*.10,foot-sign*.07])B(u,.174,cc,.045,.027,.045,C.steel);
+    // Cylindrical buffer pads with front face oriented toward the track.
+    const F=(radius,t,dep)=>[blockX+a-sign*dep,g+head+radius*Math.cos(t),cc+radius*Math.sin(t)];
+    for(let j=0;j<20;j++){
+     const t=j*Math.PI/10,k=(j+1)*Math.PI/10,m=(t+k)/2;
+     quad(F(.14,t,.075),F(.14,k,.075),F(.14,k,.19),F(.14,t,.19),[0,Math.cos(m),Math.sin(m)],C.dark);
+     tri(F(0,0,.192),F(.14,t,.192),F(.14,k,.192),[-sign,0,0],rubber);
+     quad(F(.105,t,.195),F(.105,k,.195),F(.133,k,.195),F(.133,t,.195),[-sign,0,0],C.steel);
+    }
    }
-   SC(a,.78,zz,.22,.18,1.89,C.rail,.035);
-   B(a-sign*.12,.79,zz,.023,.095,.69,ivory);
+   SC(a,head,zz,.19,.20,1.84,navy,.025);
+   // Paint strips on the front face only, not intersecting the round pads.
+   for(let j=0;j<5;j++)B(a-sign*.103,head,zz-.48+j*.24,.012,.13,.225,j%2?navy:C.gold);
+   B(a,head+.135,zz,.11,.065,.12,C.steel);
+   // Compact reflector at the crossbeam center.
+   SC(a-sign*.111,head+.135,zz,.025,.065,.10,rgb('e8c9a0'),.009,.20);
+   const min=Math.min(a,foot)-.19,max=Math.max(a,foot)+.19;
+   streetSolids.push({x:blockX+(min+max)/2,z:zz-.76,w:(max-min)/2,d:.16});
+   streetSolids.push({x:blockX+(min+max)/2,z:zz+.76,w:(max-min)/2,d:.16});
+   streetSolids.push({x:blockX+a,z:zz,w:.13,d:.92});
+   outsideAudit.bufferStops++;
   }
-  // Open tracks: no fence geometry or invisible rail-bed barrier. Physical buffer stops only.
-  for(const sign of [-1,1])streetSolids.push({x:blockX+sign*(railLength/2-.20),z:zz,w:.13,d:.985});
   stationAudit.tracks.push({x:blockX,z:zz,w:railLength,d:bedW,gauge:1.52});
  }
  for(let i=0;i<2;i++){
@@ -2967,44 +2995,61 @@ function buildRailStation(layout){
   const side=i===0?-front:front,edge=zz+side*(pw/2-.19);
   ground(0,edge,length-.22,.23,C.yellow,.029);
   for(let k=0;k<80;k++){const a=-length/2+.20+k*(length-.40)/79;ground(a,edge,.075,.14,rgb('d3a84b'),.031);}
-  // Continuous barrel canopy: real curved metal roof with ribs, gutters, downpipes and braces.
-  const shelterW=compact?1.04:2.35,roofZ=zz-side*(pw*.11),L=23;
-  const roofY=t=>2.71+.34*Math.sqrt(Math.max(0,1-t*t));
+  // Closed, thick profiled roof shell: one surface per side, separate edge closures.
+  // A cosine profile gives a gentle continuous curve without the steep edge singularity.
+  const shelterW=compact?1.06:2.35,roofZ=zz-side*(pw*.11),L=23;
+  const roofY=t=>2.79+.29*Math.cos(t*Math.PI/2),thick=.075,N=18;
   const RP=(a,t,off=0)=>[blockX+a,g+roofY(t)+off,roofZ+t*shelterW/2];
-  for(let j=0;j<12;j++){
-   const t=-1+j/6,k=t+1/6,n=norm([0,1,(t+k)*.35]);
-   const col=j===5||j===6?rgb('6b8790'):C.roof;
-   quad(RP(-L/2,t),RP(L/2,t),RP(L/2,k),RP(-L/2,k),n,col);
-   quad(RP(-L/2,k,-.025),RP(L/2,k,-.025),RP(L/2,t,-.025),RP(-L/2,t,-.025),n.map(v=>-v),granite);
+  const roofNormal=t=>norm([0,1,.29*Math.PI/shelterW*Math.sin(t*Math.PI/2)]);
+  const roofCol=rgb('435965'),soffit=rgb('c6cdca'),edgeCol=rgb('263c49');
+  for(let j=0;j<N;j++){
+   const t=-1+2*j/N,k=-1+2*(j+1)/N,n=roofNormal((t+k)/2);
+   quad(RP(-L/2,t),RP(L/2,t),RP(L/2,k),RP(-L/2,k),n,roofCol);
+   quad(RP(-L/2,k,-thick),RP(L/2,k,-thick),RP(L/2,t,-thick),RP(-L/2,t,-thick),n.map(v=>-v),soffit);
+   for(const a of [-L/2,L/2]){
+    quad(RP(a,t),RP(a,k),RP(a,k,-thick),RP(a,t,-thick),[Math.sign(a),0,0],edgeCol);
+   }
+   outsideAudit.roofPanels++;
   }
-  for(const t of [-1,-.5,0,.5,1])ST([[-L/2,roofY(t)+.025,roofZ+t*shelterW/2],[L/2,roofY(t)+.025,roofZ+t*shelterW/2]],.022,C.steel,8);
   for(const k of [-1,1]){
-   const c=roofZ+k*shelterW/2;
-   ST([[-L/2,2.68,c],[L/2,2.68,c]],.045,navy,10);
-   B(0,2.60,c,L,.055,.09,bronze);
+   quad(RP(-L/2,k),RP(L/2,k),RP(L/2,k,-thick),RP(-L/2,k,-thick),[0,0,k],edgeCol);
+   const c=roofZ+k*(shelterW/2+.041);
+   // Distinct gutter and fascia are outside the skin, not coplanar with it.
+   ST([[-L/2,2.735,c],[L/2,2.735,c]],.037,navy,12);
+   B(0,2.659,c,L,.075,.075,bronze);
   }
-  for(let a=-10.5;a<=10.5;a+=1.5){
-   ST(Array.from({length:9},(_,j)=>{const t=-1+j/4;return [a,roofY(t)-.075,roofZ+t*shelterW/2];}),.028,C.steel,8);
+  // Raised standing seams run up the actual roof contour, rather than a second overlapping roof.
+  for(let a=-10.8;a<=10.81;a+=1.2){
+   ST(Array.from({length:19},(_,j)=>{const t=-1+j/9;return [a,roofY(t)+.024,roofZ+t*shelterW/2];}),.013,rgb('536e79'),8);
+  }
+  // Substantial curved ribs are attached to the underside and continuous longitudinal beams.
+  for(const k of [-1,1]){
+   const t=k*.66,c=roofZ+t*shelterW/2;
+   B(0,roofY(t)-thick-.075,c,L,.11,.095,navy);
+  }
+  for(let a=-10.5;a<=10.51;a+=1.5){
+   ST(Array.from({length:19},(_,j)=>{const t=-1+j/9;return [a,roofY(t)-thick-.025,roofZ+t*shelterW/2];}),.025,C.steel,10);
    outsideAudit.canopyBays++;
   }
   for(let a=-9;a<=9;a+=4.5){
    const postZ=zz-side*(pw*.30);
-   parkCylinder(blockX+a,postZ,g+.025,g+.13,.15,.12,granite,12);
-   parkCylinder(blockX+a,postZ,g+.13,g+2.51,.068,.055,C.metal,16);
-   SC(a,2.51,postZ,.21,.13,.21,navy,.025);
+   parkCylinder(blockX+a,postZ,g+.025,g+.14,.15,.12,granite,12);
+   parkCylinder(blockX+a,postZ,g+.14,g+2.52,.075,.065,C.metal,16);
+   SC(a,2.51,postZ,.22,.14,.22,navy,.025);
    for(const k of [-1,1]){
-    const edgeZ=roofZ+k*shelterW*.43;
-    ST([[a,2.15,postZ],[a,2.45,postZ+(edgeZ-postZ)*.55],[a,2.72,edgeZ]],.028,C.steel,10);
+    const t=k*.66,edgeZ=roofZ+t*shelterW/2,top=roofY(t)-thick-.12;
+    ST([[a,2.19,postZ],[a,2.43,postZ+(edgeZ-postZ)*.45],[a,top,edgeZ]],.035,C.steel,12);
    }
-   SC(a,2.57,roofZ,.94,.085,.25,navy,.03);
-   SC(a,2.515,roofZ,.82,.029,.17,C.white,.01,1.9);
-   for(const k of [-1,1])B(a+k*.082,.11,postZ,.028,.015,.028,C.steel);
+   // Lighting housing and suspension, mounted below the beam with no floating parts.
+   for(const u of [-.30,.30])ST([[a+u,2.90,roofZ],[a+u,2.65,roofZ]],.014,C.steel,8);
+   SC(a,2.63,roofZ,.96,.095,.23,navy,.03);
+   SC(a,2.568,roofZ,.84,.029,.16,C.white,.012,1.8);
+   for(const k of [-1,1])B(a+k*.082,.145,postZ,.028,.015,.028,C.steel);
    streetSolids.push({x:blockX+a,z:postZ,w:.15,d:.15});
   }
-  // Drainpipe follows an existing column and does not narrow the passenger lane.
   for(const a of [-9,9]){
-   const c=zz-side*(pw*.30);
-   ST([[a+.095,2.69,roofZ-side*shelterW/2],[a+.095,2.57,c],[a+.095,.20,c],[a+.16,.12,c]],.025,navy,8);
+   const c=zz-side*(pw*.30),out=roofZ-side*(shelterW/2+.041);
+   ST([[a+.095,2.735,out],[a+.095,2.60,out],[a+.095,2.48,c],[a+.095,.20,c],[a+.16,.12,c]],.024,navy,10);
   }
   if(!compact){
    for(const a of [-6.75,2.25,6.75]){
