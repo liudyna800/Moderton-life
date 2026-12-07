@@ -1652,15 +1652,66 @@ function buildRailStation(layout){
  const g=paveY,streetStart=S.length,solidStart=streetSolids.length,lampStart=lampRecords.length;
  const B=(a,h,c,W,H,D,col,glow=0)=>box(blockX+a,g+h,c,W,H,D,col,glow);
  const ground=(a,c,W,D,col,offset=.007)=>streetDecalQuad(blockX+a,c,W,D,col,g+offset);
+ // Reuse the swept model kit in the street batch, in original (pre-rotation) coordinates.
+ const ST=(pts,r,col,N=10)=>tube(pts.map(([a,h,c])=>[blockX+a-x,g+h-y,(c-z)/front]),r,col,N,S);
+ const SC=(a,h,c,W,H,D,col,r=.02,glow=0)=>modertonFurnitureShape((u,v,k)=>[blockX+a+u,g+h+v,c+k],(A,B,D,E,n,col)=>E?quad(A,B,D,E,n,col,glow,S):tri(A,B,D,n,col,glow,S),0,0,0,W,H,D,col,r);
+ const textStreet=(str,a,h,c,W,H,col,side=1)=>lettering(str,blockX+a-x,g+h-y,(c-z)/front,W,H,col,side*front,'z',S);
+ const outsideAudit={canopyBays:0,platformClocks:0,platformSigns:0,forecourtFixtures:0,ballastFacets:0};
+ stationAudit.exterior=outsideAudit;
+ // Decorative paving remains flat; objects are placed only within the rotated block's pavement.
+ const stationScale=compact?.46:1,stationShift=compact?-9.1:0;
+ function plazaClear(a,c,W,D){
+  const px=blockX+c-blockZ,pz=blockZ+stationShift-a*stationScale,rx=D/2,rz=W*stationScale/2;
+  for(const i of [-1,0,1])for(const j of [-1,0,1])if(!cityBounds(px+i*(rx+.12),pz+j*(rz+.12))||groundHeight(px+i*(rx+.12),pz+j*(rz+.12))!==paveY)return false;
+  return !buildings.some(o=>o!==b&&Math.abs(o.x-px)<o.w/2+rx+.35&&Math.abs(o.z-pz)<o.d/2+rz+.35)&&!streetSolids.slice(0,solidStart).some(o=>Math.abs(o.x-px)<o.w+rx+.25&&Math.abs(o.z-pz)<o.d+rz+.25)&&!treeRecords.some(o=>Math.abs(o.x-px)<(o.R||.4)+rx+.25&&Math.abs(o.z-pz)<(o.R||.4)+rz+.25);
+ }
+ function binStreet(a,c){
+  parkCylinder(blockX+a,c,g+.025,g+.085,.17,.19,C.plinth,14);
+  parkCylinder(blockX+a,c,g+.085,g+.62,.19,.21,C.metal,18);
+  const F=(r,h,t)=>[blockX+a+r*Math.cos(t),g+h,c+r*Math.sin(t)];
+  for(let j=0;j<18;j++){const t=j*Math.PI/9,k=(j+1)*Math.PI/9;
+   quad(F(.21,.62,t),F(.21,.62,k),F(.21,.69,k),F(.21,.69,t),[Math.cos((t+k)/2),0,Math.sin((t+k)/2)],navy);
+   quad(F(.21,.69,t),F(.21,.69,k),F(.145,.69,k),F(.145,.69,t),[0,1,0],C.steel);
+   quad(F(.145,.69,t),F(.145,.69,k),F(.145,.63,k),F(.145,.63,t),[-Math.cos((t+k)/2),0,-Math.sin((t+k)/2)],rubber);
+  }
+  parkCylinder(blockX+a,c,g+.621,g+.63,.142,.142,rubber,14);
+  for(let j=0;j<8;j++){const t=j*Math.PI/4;B(a+.205*Math.cos(t),.37,c+.205*Math.sin(t),.016,.28,.016,navy);}
+  streetSolids.push({x:blockX+a,z:c,w:.22,d:.22});
+ }
+ function clockStreet(a,h,c,R){
+  const F=(r,t,depth)=>[blockX+a+r*Math.cos(t),g+h+r*Math.sin(t),c+depth];
+  for(let j=0;j<24;j++){
+   const t=j*Math.PI/12,k=(j+1)*Math.PI/12;
+   quad(F(R,t,-.045),F(R,k,-.045),F(R,k,.045),F(R,t,.045),[Math.cos((t+k)/2),Math.sin((t+k)/2),0],navy);
+   for(const side of [-1,1]){
+    tri(F(0,0,side*.047),F(R*.87,t,side*.047),F(R*.87,k,side*.047),[0,0,side],ivory);
+    quad(F(R*.87,t,side*.048),F(R,t,side*.048),F(R,k,side*.048),F(R*.87,k,side*.048),[0,0,side],bronze);
+   }
+  }
+  for(const side of [-1,1]){
+   for(let j=0;j<12;j++){const t=j*Math.PI/6,dx=Math.cos(t),dy=Math.sin(t),r=R*.72,u=.009;
+    const A=[blockX+a+dx*r-dy*u,g+h+dy*r+dx*u,c+side*.051],D=[blockX+a+dx*R*.83-dy*u,g+h+dy*R*.83+dx*u,c+side*.051],E=[blockX+a+dx*R*.83+dy*u,g+h+dy*R*.83-dx*u,c+side*.051],F=[blockX+a+dx*r+dy*u,g+h+dy*r-dx*u,c+side*.051];quad(A,D,E,F,[0,0,side],navy);}
+   B(a,h+R*.24,c+side*.054,.018,R*.55,.009,navy);
+   B(a+side*R*.26,h,c+side*.058,R*.58,.018,.009,navy);
+   B(a,h,c+side*.065,.027,.027,.014,bronze);
+  }
+  outsideAudit.platformClocks++;
+ }
+
  // Actual individual textured ballast pieces, concrete sleepers and two
  // rail profiles per track. Avoid placing hidden box geometry on every stone.
  for(let t=0;t<2;t++){
   const zz=tracks[t],bedW=2.55;
   ground(0,zz,railLength+.5,bedW,C.gravel,.008);
-  for(let k=0;k<360;k++){const h=(k*1664525+t*1013904223+1729)>>>0;const a=(h%1009)/1009*(railLength-.12)-railLength/2,cc=zz+((Math.imul(h,69069)>>>0)%997)/997*(bedW-.1)-bedW/2,r=.04+(k%4)*.018,col=rgb(['77766f','a3a098','918c83','6c6c67','b3ada0'][k%5]);tri([blockX+a-r,g+.013,cc-r*.55],[blockX+a+r,g+.014,cc-r*.3],[blockX+a+r*.2,g+.018,cc+r],[0,1,0],col);}
+  for(let k=0;k<640;k++){
+   const h=(k*1664525+t*1013904223+1729)>>>0,a=(h%1009)/1009*(railLength-.22)-railLength/2+.11,cc=zz+((Math.imul(h,69069)>>>0)%997)/997*(bedW-.18)-bedW/2+.09,r=.032+(k%5)*.012;
+   const col=rgb(['77766f','a3a098','918c83','6c6c67','b3ada0'][k%5]),A=[blockX+a-r,g+.013,cc-r*.55],D=[blockX+a+r,g+.013,cc-r*.30],E=[blockX+a+r*.2,g+.013,cc+r],top=[blockX+a,g+.022+(k%4)*.007,cc];
+   tri(A,D,top,[0,.8,-.6],col);tri(D,E,top,[.7,.7,0],col.map(v=>v*.86));tri(E,A,top,[-.6,.8,0],col.map(v=>v*.93));outsideAudit.ballastFacets+=3;
+  }
   for(let a=-railLength/2+.32;a<railLength/2-.10;a+=.62){
    B(a,.045,zz,.235,.071,2.28,C.sleeper);B(a,.084,zz,.21,.014,2.22,rgb('b8b7b0'));
-   for(const side of [-1,1]){B(a,.092,zz+side*.76,.26,.026,.27,C.rail);for(const j of [-1,1])B(a+j*.078,.118,zz+side*.76,.038,.025,.23,C.dark);}
+   for(const v of [-.99,.99])B(a,.094,zz+v,.19,.005,.18,granite);
+   for(const side of [-1,1]){B(a,.092,zz+side*.76,.26,.026,.27,C.rail);for(const j of [-1,1]){B(a+j*.078,.118,zz+side*.76,.038,.025,.23,C.dark);B(a+j*.078,.137,zz+side*.76+j*.095,.044,.018,.045,C.steel);}}
    stationAudit.sleepers++;
   }
   for(const side of [-1,1]){
@@ -1671,8 +1722,16 @@ function buildRailStation(layout){
    for(let a=-10;a<=10;a+=10)B(a,.158,qz,.055,.06,.052,C.dark);
   }
   for(const sign of [-1,1]){
-   const a=sign*(railLength/2-.20);B(a,.42,zz,.20,.78,1.90,C.dark);B(a,.83,zz,.26,.16,1.97,C.rail);
-   for(const s of [-1,1])B(a,.83,zz+s*.65,.28,.17,.30,C.gold);
+   const a=sign*(railLength/2-.20);
+   // Freestanding modeled end stops stay on the track footprint.
+   for(const v of [-.76,.76]){
+    B(a,.10,zz+v,.25,.16,.25,C.rail);
+    ST([[a,.13,zz+v],[a,.48,zz+v],[a,.78,zz+v]],.065,C.steel,10);
+    SC(a,.76,zz+v,.24,.21,.32,C.dark,.045);
+    B(a-sign*.132,.76,zz+v,.025,.12,.25,C.gold);
+   }
+   SC(a,.78,zz,.22,.18,1.89,C.rail,.035);
+   B(a-sign*.12,.79,zz,.023,.095,.69,ivory);
   }
   // Open tracks: no fence geometry or invisible rail-bed barrier. Physical buffer stops only.
   for(const sign of [-1,1])streetSolids.push({x:blockX+sign*(railLength/2-.20),z:zz,w:.13,d:.985});
@@ -1681,6 +1740,9 @@ function buildRailStation(layout){
  for(let i=0;i<2;i++){
   const zz=platforms[i],pw=platformWidths[i],length=31.3;
   ground(0,zz,length,pw,C.tile,.023);
+  // Alternating large-format stone panels and drainage lines, without raised trip edges.
+  for(let a=-length/2+.55;a<length/2-.40;a+=1.12){ground(a,zz,1.09,pw-.26,Math.round((a+length/2)/1.12)%2?rgb('c7c9c4'):rgb('d5d6d0'),.024);}
+  ground(0,zz+(i===0?front:-front)*(pw/2-.15),length-.4,.085,C.plinth,.028);
   for(const k of [-1,1])ground(0,zz+k*(pw/2-.035),length,.065,granite,.025);
   for(let a=-length/2+.42;a<length/2-.30;a+=1.4)ground(a,zz,.035,pw-.18,ivory,.027);
   // Surface joint grid and continuous tactile safety strips at the track side.
@@ -1688,22 +1750,44 @@ function buildRailStation(layout){
   const side=i===0?-front:front,edge=zz+side*(pw/2-.19);
   ground(0,edge,length-.22,.23,C.yellow,.029);
   for(let k=0;k<80;k++){const a=-length/2+.20+k*(length-.40)/79;ground(a,edge,.075,.14,rgb('d3a84b'),.031);}
-  // Platform roof: gently pitched metal panels, beams and cylindrical posts.
-  const shelterW=compact?1.12:2.35,roofZ=zz-side*(pw*.11),L=23;
-  for(const s of [-1,1]){
-   const A=[blockX-L/2,g+2.95,roofZ],D=[blockX+L/2,g+2.95,roofZ],E=[blockX+L/2,g+2.67,roofZ+s*shelterW/2],F=[blockX-L/2,g+2.67,roofZ+s*shelterW/2];
-   quad(A,D,E,F,norm([0,1,s*.24]),C.roof);quad(F,E,D,A,norm([0,-1,-s*.24]),C.roof);
-   B(0,2.65,roofZ+s*shelterW/2,L,.10,.085,C.dark);
-   B(0,2.60,roofZ+s*shelterW/2,L,.045,.10,bronze);
-   for(let a=-10.5;a<=10.5;a+=1.5)B(a,2.73,roofZ+s*shelterW*.25,.065,.06,shelterW*.48,C.metal);
+  // Continuous barrel canopy: real curved metal roof with ribs, gutters, downpipes and braces.
+  const shelterW=compact?1.04:2.35,roofZ=zz-side*(pw*.11),L=23;
+  const roofY=t=>2.71+.34*Math.sqrt(Math.max(0,1-t*t));
+  const RP=(a,t,off=0)=>[blockX+a,g+roofY(t)+off,roofZ+t*shelterW/2];
+  for(let j=0;j<12;j++){
+   const t=-1+j/6,k=t+1/6,n=norm([0,1,(t+k)*.35]);
+   const col=j===5||j===6?rgb('6b8790'):C.roof;
+   quad(RP(-L/2,t),RP(L/2,t),RP(L/2,k),RP(-L/2,k),n,col);
+   quad(RP(-L/2,k,-.025),RP(L/2,k,-.025),RP(L/2,t,-.025),RP(-L/2,t,-.025),n.map(v=>-v),granite);
+  }
+  for(const t of [-1,-.5,0,.5,1])ST([[-L/2,roofY(t)+.025,roofZ+t*shelterW/2],[L/2,roofY(t)+.025,roofZ+t*shelterW/2]],.022,C.steel,8);
+  for(const k of [-1,1]){
+   const c=roofZ+k*shelterW/2;
+   ST([[-L/2,2.68,c],[L/2,2.68,c]],.045,navy,10);
+   B(0,2.60,c,L,.055,.09,bronze);
+  }
+  for(let a=-10.5;a<=10.5;a+=1.5){
+   ST(Array.from({length:9},(_,j)=>{const t=-1+j/4;return [a,roofY(t)-.075,roofZ+t*shelterW/2];}),.028,C.steel,8);
+   outsideAudit.canopyBays++;
   }
   for(let a=-9;a<=9;a+=4.5){
-   const postZ=zz-side*(pw*.30);parkCylinder(blockX+a,postZ,g,g+.10,.16,.14,C.plinth,10);parkCylinder(blockX+a,postZ,g+.10,g+2.69,.063,.055,C.metal,12);
-   B(a,2.68,roofZ,.12,.12,shelterW,C.metal);
-   B(a,2.59,roofZ,.91,.085,.22,C.dark);B(a,2.535,roofZ,.80,.025,.16,C.white,1.9);
-   B(a,.13,postZ,.27,.16,.27,granite);
-   B(a,2.49,postZ,.19,.13,.19,bronze);
-   streetSolids.push({x:blockX+a,z:postZ,w:.12,d:.12});
+   const postZ=zz-side*(pw*.30);
+   parkCylinder(blockX+a,postZ,g+.025,g+.13,.15,.12,granite,12);
+   parkCylinder(blockX+a,postZ,g+.13,g+2.51,.068,.055,C.metal,16);
+   SC(a,2.51,postZ,.21,.13,.21,navy,.025);
+   for(const k of [-1,1]){
+    const edgeZ=roofZ+k*shelterW*.43;
+    ST([[a,2.15,postZ],[a,2.45,postZ+(edgeZ-postZ)*.55],[a,2.72,edgeZ]],.028,C.steel,10);
+   }
+   SC(a,2.57,roofZ,.94,.085,.25,navy,.03);
+   SC(a,2.515,roofZ,.82,.029,.17,C.white,.01,1.9);
+   for(const k of [-1,1])B(a+k*.082,.11,postZ,.028,.015,.028,C.steel);
+   streetSolids.push({x:blockX+a,z:postZ,w:.15,d:.15});
+  }
+  // Drainpipe follows an existing column and does not narrow the passenger lane.
+  for(const a of [-9,9]){
+   const c=zz-side*(pw*.30);
+   ST([[a+.095,2.69,roofZ-side*shelterW/2],[a+.095,2.57,c],[a+.095,.20,c],[a+.16,.12,c]],.025,navy,8);
   }
   if(!compact){
    for(const a of [-6.75,2.25,6.75]){
@@ -1717,22 +1801,38 @@ function buildRailStation(layout){
    }
   }
   for(const a of [-13.25,13.25]){
-   const cc=zz-side*(pw*.28);parkCylinder(blockX+a,cc,g,g+.12,.12,.10,C.plinth,10);parkCylinder(blockX+a,cc,g+.12,g+2.35,.055,.04,C.metal,12);
-   parkCylinder(blockX+a,cc,g+2.35,g+2.56,.13,.18,C.white,12,streetLampLens);
+   const cc=zz-side*(pw*.28);parkCylinder(blockX+a,cc,g+.025,g+.15,.14,.10,C.plinth,14);parkCylinder(blockX+a,cc,g+.15,g+2.35,.054,.039,C.metal,16);
+   parkCylinder(blockX+a,cc,g+2.35,g+2.41,.11,.16,navy,16);
+   parkCylinder(blockX+a,cc,g+2.41,g+2.53,.155,.13,C.white,20,streetLampLens);
+   parkCylinder(blockX+a,cc,g+2.53,g+2.59,.165,.095,navy,16);
    lampRecords.push({x:blockX+a,z:cc,g,headX:blockX+a,headY:g+2.47,headZ:cc,model:'park'});
    streetSolids.push({x:blockX+a,z:cc,w:.12,d:.12});
   }
-  // Public platform clock and information sign, attached to a canopy support.
+  // Readable double-sided platform signs and circular clocks, supported by the canopy.
   const signPostZ=zz-side*(pw*.30);
-  B(0,2.17,signPostZ,.48,.42,.10,navy);
-  for(const k of [-1,1]){const c=signPostZ+k*.057;B(0,2.17,c,.32,.30,.012,ivory);B(0,2.17,c+k*.009,.018,.21,.01,C.dark);B(.065,2.17,c+k*.012,.14,.018,.01,C.dark);}
-  // Platform marker sign (Roman I and II) from simple extruded lettering.
+  clockStreet(0,2.19,signPostZ,.24);
   const a=11.9,cc=zz-side*(pw*.24);
-  B(a,1.30,cc,.06,2.6,.06,C.metal);B(a,2.12,cc,1.18,.46,.09,C.blue);
-  for(const t of [-1,1]){const c=cc+t*.051;for(let k=0;k<=i;k++)B(a+(k-i/2)*.17,2.12,c,.065,.27,.012,C.white, .2);B(a,2.27,c,i===0?.19:.36,.035,.012,C.white);B(a,1.97,c,i===0?.19:.36,.035,.012,C.white);}
-  // Add high-contrast destination plaque on the same support, not in the walkway.
-  B(a,1.78,cc,1.18,.20,.09,navy);
-  for(const k of [-1,1]){const c=cc+k*.052;for(let j=0;j<4;j++)B(a-.34+j*.23,1.78,c,.14,.045,.012,ivory);}
+  parkCylinder(blockX+a,cc,g+.025,g+.12,.12,.09,granite,12);
+  parkCylinder(blockX+a,cc,g+.12,g+2.6,.055,.045,C.metal,12);
+  SC(a,2.17,cc,1.30,.55,.12,navy,.045);
+  for(const k of [-1,1]){
+   const c=cc+k*.067;
+   B(a,2.33,c,1.20,.18,.008,C.blue);
+   textStreet('ПЛАТФОРМА '+(i+1),a,2.33,c+k*.006,1.04,.105,C.white,k);
+   textStreet('ДЖОНСОН',a,2.07,c+k*.006,1.02,.135,ivory,k);
+   textStreet('ПІВДЕННИЙ',a,1.94,c+k*.006,.90,.075,C.gold,k);
+  }
+  outsideAudit.platformSigns++;
+  if(!compact){
+   // Small litter bin at the end of the canopy, aligned with the furniture strip.
+   binStreet(-11.9,zz-side*(pw*.30));
+   // A second hanging route marker along the central canopy bay.
+   const c=roofZ;
+   ST([[-4.95,2.72,c],[-4.95,2.38,c]],.018,C.metal,8);
+   ST([[-4.05,2.72,c],[-4.05,2.38,c]],.018,C.metal,8);
+   SC(-4.5,2.28,c,1.02,.23,.08,navy,.02);
+   for(const k of [-1,1])textStreet('КОЛІЯ '+(i+1),-4.5,2.28,c+k*.048,.78,.12,C.white,k);
+  }
   streetSolids.push({x:blockX+a,z:cc,w:.09,d:.09});stationAudit.platforms.push({x:blockX,z:zz,w:length,d:pw,number:i+1});
  }
  // Both end walkways connect the platforms without crossing track geometry.
@@ -1741,10 +1841,14 @@ function buildRailStation(layout){
  for(const sign of [-1,1]){
   const a=sign*16.0,ww=2.0,cz=(pathStart+pathEnd)/2,dd=Math.abs(pathStart-pathEnd);
   ground(a,cz,ww,dd,C.tile,.033);stationAudit.walkways.push({x:blockX+a,z:cz,w:ww,d:dd});
+  for(let k=-dd/2+.45;k<dd/2-.25;k+=.75)ground(a,cz+k,ww-.12,.025,granite,.035);
+  ground(a,cz,.29,dd-.12,ivory,.0355);
   for(const u of [-.87,.87])ground(a+u,cz,.035,dd,C.yellow,.036);
  }
  const apronEnd=platforms[0],apronCenter=(rear+apronEnd)/2,apronDepth=Math.abs(rear-apronEnd)+.4;
  ground(0,apronCenter,4.5,apronDepth,C.tile,.034);stationAudit.walkways.push({x:blockX,z:apronCenter,w:4.5,d:apronDepth});
+ for(const a of [-2.05,2.05])ground(a,apronCenter,.09,apronDepth-.08,bronze,.037);
+ for(let c=-apronDepth/2+.35;c<apronDepth/2-.25;c+=.68)ground(0,apronCenter+c,4.25,.015,granite,.036);
  const nearEdge=platforms[0]+front*(platformWidths[0]/2-.23),crossWidth=compact?.72:1.20;
  ground(0,nearEdge,33.5,crossWidth,C.tile,.034);stationAudit.walkways.push({x:blockX,z:nearEdge,w:33.5,d:crossWidth});
  if(!compact){
@@ -1753,6 +1857,27 @@ function buildRailStation(layout){
   for(let a=-hw+.5;a<hw;a+=1.25)ground(a,z+front*(hd+2.44),.76,.07,bronze,.022);
   for(let a=-hw-.5;a<hw+.5;a+=1.0)ground(a,z+front*(hd+1.3),.016,2.48,C.plinth,.016);
   for(const s of [-1,1])ground(s*15.7,z-front*hd*.7,2.3,d+3.2,C.tile,.014);
+  // Forecourt: low stone planters at the edges, never across doors or public route.
+  for(const k of [-1,1]){
+   const a=k*(hw-1.55),c=z+front*(hd+1.70);
+   if(!plazaClear(a,c,1.55,.56))continue;
+   SC(a,.20,c,1.50,.35,.54,granite,.06);SC(a,.38,c,1.54,.085,.58,ivory,.025);
+   B(a,.43,c,1.34,.032,.40,rgb('655843'));
+   for(let j=0;j<7;j++){
+    const u=a-.55+j*.18,cc=c+Math.sin(j*2.4)*.10,h=.58+(j%3)*.07;
+    ST([[u,.44,cc],[u+.04,h-.04,cc],[u,h+.10,cc]],.008,C.green,6);
+    for(let m=0;m<4;m++){const t=m*Math.PI/2+j*.7,dx=Math.cos(t),dz=Math.sin(t),A=[blockX+u,g+h-.04,cc],D=[blockX+u+dx*.15-dz*.035,g+h+.06,cc+dz*.15+dx*.035],E=[blockX+u+dx*.19,g+h+.02,cc+dz*.19],F=[blockX+u+dx*.15+dz*.035,g+h+.06,cc+dz*.15-dx*.035];quad(A,D,E,F,[0,1,0],m%2?C.green:rgb('779758'));}
+   }
+   streetSolids.push({x:blockX+a,z:c,w:.78,d:.30});outsideAudit.forecourtFixtures++;
+  }
+  // Slim station direction pylons by the facade, away from the main entrance.
+  for(const k of [-1,1]){
+   const a=k*(hw-4.3),c=z+front*(hd+1.85);
+   if(!plazaClear(a,c,.48,.45))continue;
+   SC(a,.10,c,.48,.15,.45,granite,.03);SC(a,1.00,c,.34,1.78,.16,navy,.045);
+   for(const side of [-1,1]){const cc=c+side*.086;B(a,1.67,cc,.29,.22,.012,C.blue);textStreet('ВОКЗАЛ',a,1.67,cc+side*.01,.25,.07,ivory,side);textStreet('1 • 2',a,1.28,cc+side*.01,.22,.12,C.gold,side);}
+   streetSolids.push({x:blockX+a,z:c,w:.24,d:.23});outsideAudit.forecourtFixtures++;
+  }
  }
  orientStationNorthSouth(b,level,stationAudit,layout,streetStart,solidStart,lampStart);
  packSuburbStreet(streetStart);
