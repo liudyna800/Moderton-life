@@ -2449,7 +2449,7 @@ function orientStationNorthSouth(b,level,audit,layout,streetStart,solidStart,lam
 }
 function buildRailStation(layout){
  const {x,z,w,d,front,blockX,blockZ,compact}=layout,hw=w/2,hd=d/2,y=base,th=.19,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[],retailRenderSpans:[]};
- const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Модертон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
+ const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Джонсон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
  const C=Object.fromEntries(Object.entries({stone:'d5c9b6',plinth:'7d8588',cream:'ede6d9',roof:'43535b',dark:'273940',glass:'a4cbd4',metal:'87989d',blue:'254f69',gold:'d7ab62',floor:'b8b6ac',tile:'e1ddd1',wood:'b18d66',cloth:'546e7b',green:'63806a',white:'fff7dc',steel:'aab3b7',rail:'70665c',gravel:'8d8980',sleeper:'a4a39c',yellow:'ddbc60'}).map(([k,v])=>[k,rgb(v)]));
  const P=(a,h,c)=>[x+a,y+h,z+front*c];
  function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){
@@ -2481,8 +2481,8 @@ function buildRailStation(layout){
   for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(K(i,j),K(k,j),K(k,j+2),K(i,j+2),[0,0,front*side],col,.4,mesh);i=k;}
  }
  function clockFace(a,h,c,side){
-  const R=.52,T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
-  for(let i=0;i<32;i++){const t=i*Math.PI/16,k=(i+1)*Math.PI/16;tri(P(a,h,c),T(R,t),T(R,k),[0,0,side*front],C.cream,0,mesh);quad(T(.49,t),T(.55,t),T(.55,k),T(.49,k),[0,0,side*front],C.dark,0,mesh);}
+  const T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
+  for(let i=0;i<32;i++){const t=i*Math.PI/16,k=(i+1)*Math.PI/16;tri(P(a,h,c),T(.49,t),T(.49,k),[0,0,side*front],C.cream,0,mesh);quad(T(.49,t),T(.55,t),T(.55,k),T(.49,k),[0,0,side*front],C.dark,0,mesh);}
   for(let i=0;i<12;i++){let t=i*Math.PI/6;const R0=.39,R1=.46,n=.018;const F=(r,u)=>P(a+r*Math.cos(t)-u*Math.sin(t),h+r*Math.sin(t)+u*Math.cos(t),c+side*.003);quad(F(R0,-n),F(R1,-n),F(R1,n),F(R0,n),[0,0,side*front],C.dark,0,mesh);}
   for(const [t,R,W] of [[Math.PI*.67,.27,.026],[Math.PI*.12,.39,.017]]){const F=(r,u)=>P(a+r*Math.cos(t)-u*Math.sin(t),h+r*Math.sin(t)+u*Math.cos(t),c+side*.006);quad(F(-.035,-W),F(R,-W),F(R,W),F(-.035,W),[0,0,side*front],C.blue,0,mesh);}
  }
@@ -2507,9 +2507,9 @@ function buildRailStation(layout){
  }
  for(const s of [-1,1])wall(s*hw,H/2,0,th,H,d-th);
  for(const s of [-1,1])for(let c=-hd+.35;c<hd-.2;c+=.65)q(s*(hw+.105),1.72,c,.035,3.08,.045,C.plinth);
- q(0,3.60,0,w+.24,.17,d+.23,C.roof);q(0,3.52,0,w-.12,.06,d-.12,C.tile);
+ q(0,3.635,0,w+.24,.17,d+.23,C.roof);q(0,3.51,0,w-.12,.06,d-.12,C.tile);
  // Distinct raised central arch with metal standing seams and stone end panels.
- const arW=8.1,arR=arW/2,roofBase=3.68,rise=1.25;
+ const arW=8.1,arR=arW/2,roofBase=3.72,rise=1.25;
  const arch=(t,c)=>P(arR*Math.cos(t),roofBase+rise*Math.sin(t),c);
  for(let i=0;i<20;i++){const t=i*Math.PI/20,k=(i+1)*Math.PI/20,m=(t+k)/2,n=norm([Math.cos(m)/arR,Math.sin(m)/rise,0]);quad(arch(t,-hd-.15),arch(k,-hd-.15),arch(k,hd+.15),arch(t,hd+.15),n,C.roof,0,mesh);
   for(const side of [-1,1])tri(P(0,roofBase,side*hd),arch(t,side*hd),arch(k,side*hd),[0,0,front*side],C.stone,0,mesh);
@@ -2517,7 +2517,7 @@ function buildRailStation(layout){
  for(let i=1;i<20;i+=2){const t=i*Math.PI/20;const a=arR*Math.cos(t),h=roofBase+rise*Math.sin(t);q(a,h+.015,0,.035,.035,d+.30,C.steel);}
  for(const side of [-1,1]){
   q(0,3.14,side*(hd+.15),7.70,.51,.18,C.blue);
-  lettering(side===1?'МОДЕРТОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.15,side*(hd+.245),7.05,.27,C.white,side);
+  lettering(side===1?'ДЖОНСОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.15,side*(hd+.245),7.05,.27,C.white,side);
   clockFace(0,4.38,side*(hd+.025),side);
  }
  q(0,2.85,hd+.35,6.5,.10,.72,C.roof);
@@ -2528,7 +2528,7 @@ function buildRailStation(layout){
  rooms.push({name:'Зал ожидания',x,z,w:hw-.12,d:hd-.12,f:0,furniture:[]});
  // Continuous terrazzo tile surface and suspended lighting, no floating objects.
  for(let a=Math.ceil(-hw+.25);a<hw-.20;a++)q(a,.044,0,.012,.002,d-.18,C.plinth);
- for(let c=Math.ceil(-hd+.25);c<hd-.20;c++)q(0,.043,c,w-.18,.002,.012,C.plinth);
+ for(let c=Math.ceil(-hd+.25);c<hd-.20;c++)q(0,.046,c,w-.18,.002,.012,C.plinth);
  for(let a=-hw+2;a<hw-1;a+=3.0){
   for(const c of [-hd*.52,hd*.52]){q(a,3.30,c,.045,.34,.045,C.metal);rounded(a,3.12,c,1.45,.08,.34,C.dark,.016);q(a,3.065,c,1.33,.035,.27,C.white,false,1.7);}
  }
@@ -2540,9 +2540,9 @@ function buildRailStation(layout){
    q(u,.50,c-.25,.055,.25,.055,C.steel);
   }
   for(const u of [-1.10,-.36,.36,1.10])rounded(a+u,.69,c,.055,.055,.42,C.steel,.012);
-  solids.push({x:x+a,z:z+front*c,w:1.13,d:.28});shapes.push({x:x+a,z:z+front*c,w:1.13,d:.28,color:'#546e7b'});
+  solids.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34});shapes.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34,color:'#546e7b'});
  }
- const rowZ=compact?.92:1.8;
+ const rowZ=compact?.88:1.65;
  for(const side of [-1,1])for(const a of [4.15,7.0,9.85])if(a+1.2<hw-.35)bench(side*a,rowZ);
  section('waiting seats');
  // Ticket windows with curved counter, individual glazed service partitions and
@@ -2599,17 +2599,9 @@ function buildRailStation(layout){
    const a=sign*(railLength/2-.20);B(a,.42,zz,.20,.78,1.90,C.dark);B(a,.83,zz,.26,.16,1.97,C.rail);
    for(const s of [-1,1])B(a,.83,zz+s*.65,.28,.17,.30,C.gold);
   }
-  streetSolids.push({x:blockX,z:zz,w:railLength/2+.15,d:bedW/2});
+  // Open tracks: no fence geometry or invisible rail-bed barrier. Physical buffer stops only.
+  for(const sign of [-1,1])streetSolids.push({x:blockX+sign*(railLength/2-.20),z:zz,w:.13,d:.985});
   stationAudit.tracks.push({x:blockX,z:zz,w:railLength,d:bedW,gauge:1.52});
-  // Separate rail enclosures leave both public platforms and end paths open.
-  const fenceColor=rgb('53636a'),topColor=rgb('89979a'),half=railLength/2+.18,edge=bedW/2+.055;
-  function fence(a0,c0,a1,c1){
-   const W=Math.abs(a1-a0),D=Math.abs(c1-c0),L=Math.hypot(W,D),ax=(a0+a1)/2,cz=(c0+c1)/2;
-   for(const h of [.17,.91,1.12])B(ax,h,cz,Math.max(.065,W),.052,Math.max(.065,D),h===1.12?topColor:fenceColor);
-   const steps=Math.ceil(L/.24);for(let k=0;k<=steps;k++){const u=k/steps,a=a0+(a1-a0)*u,c=c0+(c1-c0)*u,post=k===0||k===steps||k%10===0;B(a,.60,c,post?.085:.027,1.12,post?.085:.027,fenceColor);}
-   const r={x:blockX+ax,z:cz,w:Math.max(.045,W/2),d:Math.max(.045,D/2)};streetSolids.push(r);stationAudit.fences.push({...r,w:r.w*2,d:r.d*2});
-  }
-  for(const sign of [-1,1]){fence(-half,zz+sign*edge,half,zz+sign*edge);fence(sign*half,zz-edge,sign*half,zz+edge);}
  }
  for(let i=0;i<2;i++){
   const zz=platforms[i],pw=platformWidths[i],length=31.3;
@@ -2647,7 +2639,7 @@ function buildRailStation(layout){
    streetSolids.push({x:blockX+a,z:cc,w:.12,d:.12});
   }
   // Platform marker sign (Roman I and II) from simple extruded lettering.
-  const a=10.6,cc=zz-side*(pw*.24);
+  const a=11.1,cc=zz-side*(pw*.24);
   B(a,1.30,cc,.06,2.6,.06,C.metal);B(a,2.12,cc,1.18,.46,.09,C.blue);
   for(const t of [-1,1]){const c=cc+t*.051;for(let k=0;k<=i;k++)B(a+(k-i/2)*.17,2.12,c,.065,.27,.012,C.white, .2);B(a,2.27,c,i===0?.19:.36,.035,.012,C.white);B(a,1.97,c,i===0?.19:.36,.035,.012,C.white);}
   streetSolids.push({x:blockX+a,z:cc,w:.09,d:.09});stationAudit.platforms.push({x:blockX,z:zz,w:length,d:pw,number:i+1});
@@ -3649,8 +3641,11 @@ function planCitizen(n,task){const current=buildingAt(n),target=task.b||null;con
  return path;
 }
 const {dialogueBank,greetings,farewells,replyGreetings,expandedDialogue,everydayDialogue,everydayAliases}=modertonDialogue;
+const worldLocation=Object.freeze({city:'Джонсон',state:'Модертон'});
+for(const n of npcs){n.city=worldLocation.city;n.stateName=worldLocation.state;}
 const dialogueTopics=Object.fromEntries(Object.entries(dialogueBank).map(([k,v])=>[k,v.split('\n').map(l=>l.split('|'))]));
 for(const [topic,pairs] of Object.entries(expandedDialogue)){dialogueTopics[topic]=(dialogueTopics[topic]||[]).concat(pairs);}
+for(const topic of ['street','general','neighbors','travel']){(dialogueTopics[topic]||=[]).push(['Мы ведь в Джонсоне?','Да, Джонсон — город в штате Модертон.'],['Ты местный житель?','Да, я живу в Джонсоне.']);}
 
 const speechAudit={started:0,completed:0,lines:0,topics:{},activityKinds:{}};let speechClock=0,socialCursor=0;const conversations=new Set(),speechLog=[];let speechSerial=0;
 const speechPick=a=>a[Math.floor(Math.random()*a.length)];
@@ -3663,7 +3658,7 @@ function recordDialogueActivity(n){
 function citizenGender(n){return feminineFirstNames.has(String(n.name||'').split(' ')[0])?'женщина':'мужчина';}
 function citizenIdentity(n){
  const h=n.household,work=n.work?.building,brain=n.brain,room=buildingAt(n)?.floors[n.floor||0]?.rooms.find(r=>Math.abs(n.x-r.x)<r.w&&Math.abs(n.z-r.z)<r.d);
- return {id:n.id,name:n.name,gender:citizenGender(n),job:n.job,character:n.life?.p?.name||n.personality,
+ return {id:n.id,name:n.name,city:worldLocation.city,state:worldLocation.state,gender:citizenGender(n),job:n.job,character:n.life?.p?.name||n.personality,
   home:h?{building:h.b.name,apartment:h.number,floor:h.f+1}:null,
   work:work?{building:work.name,floor:(n.workFloor||0)+1,role:n.workAction,shift:n.shiftEnd>n.shiftStart?fmtNpcTime(n.shiftStart)+'–'+fmtNpcTime(n.shiftEnd):'свободный график',daysWorked:n.daysWorked||0}:null,
   current:{building:buildingAt(n)?.name||parkAt(n)?.name||'улица',floor:(n.floor||0)+1,room:room?.name||null,state:n.state,task:n.task?.state||null,plan:h?actualPlan(n):n.state},
@@ -3677,11 +3672,11 @@ function citizenIdentity(n){
 function dialogueCityFacts(n){
  const venues=buildings.filter(b=>b.type!=='home'&&b.type!=='residence').map(b=>({name:b.name,type:b.type,open:b.business?publicHours(b):null,hours:b.business?businessHours(b):null,floors:b.levels}));
  const homesNear=buildings.filter(b=>b.type==='home'||b.type==='residence').sort((a,b)=>dist(a,n)-dist(b,n)).slice(0,6).map(b=>b.name);
- return {name:'Модертон',day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
+ return {name:worldLocation.city,state:worldLocation.state,day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
   parks:parks.map(p=>p.name||'Городской парк'),bank:{name:'ПриватБанк',services:['счёт','наличные','банкоматы','карты Visa и MasterCard','игровые кредиты и ипотека для игрока']},
   restaurant:{name:mcdonalds.name,menu:citizenMenu.map(x=>({name:x.name,price:x.price}))},
   shops:{groceryPrices:groceryCatalog.map(g=>({name:g.name,price:g.price})),multimarket:auroraMarket?.name||'Аврора'},
-  facts:'Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
+  facts:'Джонсон — город, Модертон — штат. Все постоянные жители живут в Джонсоне. Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
 }
 function fullDialogueFacts(n,question,baseline,other=null){
  const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
@@ -3691,7 +3686,7 @@ function fullDialogueFacts(n,question,baseline,other=null){
   conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};
 }
 function dialogueFacts(n,question,baseline,other=null){
- try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,person:{name:n.name,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
+ try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,city:{name:worldLocation.city,state:worldLocation.state},person:{name:n.name,city:worldLocation.city,homeState:worldLocation.state,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
 }
 // Generate each conversational turn in sequence, using the actual previous utterance.
 function quietChurch(n){const b=buildingAt(n);return Boolean(b?.church&&['concert','prayer','service'].includes(churchPeriod(minutes)));}
@@ -7652,7 +7647,7 @@ function editionNotes(){
 }
 function forecastPanel(fromMenu=false){
  const nextHour=Math.floor(minutes/60)*60;
- panel('<div class="journalTag">МЕТЕОСЛУЖБА МОДЕРТОНА</div><h2 class="journalTitle">Погода в городе</h2><p>День '+day+' · '+fmtNpcTime(Math.floor(minutes))+' · '+weather.name+'</p><div class="forecastRows" id="forecastRows"></div><button id="back">'+(fromMenu?'В меню':'Вернуться на улицу')+'</button>');
+ panel('<div class="journalTag">МЕТЕОСЛУЖБА ДЖОНСОНА</div><h2 class="journalTitle">Погода в городе</h2><p>День '+day+' · '+fmtNpcTime(Math.floor(minutes))+' · '+weather.name+'</p><div class="forecastRows" id="forecastRows"></div><button id="back">'+(fromMenu?'В меню':'Вернуться на улицу')+'</button>');
  for(let k=1;k<=5;k++){
   const at=nextHour+k*60,d=day+Math.floor(at/1440),clock=at%1440,w=weatherAt(d,clock+10),btn=document.createElement('button');
   btn.innerHTML='<span>'+fmtNpcTime(clock)+'</span><strong>'+w.icon+' '+w.name+'</strong><small>Подождать</small>';
@@ -7675,7 +7670,7 @@ function newspaperPanel(){
  ['Встречаемся под часами','На автобусных остановках появились часы. Если начнётся дождь, под тем же навесом можно встретить соседей.'],
  ['Город в мелочах','Номер на зелёном указателе поможет узнать квартал. Присмотритесь к асфальту во дворах — там встречаются классики.']
  ][(day-1)%3];
- panel('<article class="paper"><div class="paperRule">МЕСТНАЯ ПРЕССА <span>ВЫПУСК № '+String(day).padStart(3,'0')+'</span></div><h2>Модертонский вестник</h2><div class="paperRule">Городская газета <span>День '+day+'</span></div><h3>'+report[0]+'</h3><p>'+report[1]+'</p><h4>Город сейчас · '+fmtNpcTime(Math.floor(minutes))+'</h4><p>На рабочих местах '+busy+' жителей. Открыто заведений — '+open.length+' из '+businessBuildings.length+'.</p><h4>Бюро погоды</h4><p>Сейчас '+weather.name.toLowerCase()+'. Прогноз на следующий час — '+next.name.toLowerCase()+'.</p><div class="paperRule">Прочитано выпусков <span>'+papersRead+'</span></div></article><button id="back">Свернуть газету</button>');
+ panel('<article class="paper"><div class="paperRule">МЕСТНАЯ ПРЕССА <span>ВЫПУСК № '+String(day).padStart(3,'0')+'</span></div><h2>Вестник Джонсона</h2><div class="paperRule">Городская газета <span>День '+day+'</span></div><h3>'+report[0]+'</h3><p>'+report[1]+'</p><h4>Город сейчас · '+fmtNpcTime(Math.floor(minutes))+'</h4><p>На рабочих местах '+busy+' жителей. Открыто заведений — '+open.length+' из '+businessBuildings.length+'.</p><h4>Бюро погоды</h4><p>Сейчас '+weather.name.toLowerCase()+'. Прогноз на следующий час — '+next.name.toLowerCase()+'.</p><div class="paperRule">Прочитано выпусков <span>'+papersRead+'</span></div></article><button id="back">Свернуть газету</button>');
  $('back').onclick=hidePanel;
 }
 
@@ -8021,8 +8016,8 @@ function drawMiniNavigation(b,level){
  map.fillStyle='#e8f7ec';map.font='bold 10px system-ui';map.textAlign='left';map.fillText('ЭТАЖ '+(player.floor+1),7,13);
 }
 function cityMapPanel(){
- panel(`<section class="navigationPanel cityAtlas"><div class="atlasHeader"><div><div class="atlasKicker">MODERTON · НАВИГАЦИЯ</div><h2>Карта города</h2><span class="atlasSub">Районы, адреса и пешие маршруты</span></div><button id="navClose" aria-label="Закрыть карту">В игру <span>×</span></button></div>
- <div class="atlasLayout"><div class="atlasMapColumn"><div class="cityMapFrame atlasFrame"><canvas id="cityMap" width="960" height="780" aria-label="Интерактивная карта Модертона"></canvas>
+ panel(`<section class="navigationPanel cityAtlas"><div class="atlasHeader"><div><div class="atlasKicker">ДЖОНСОН · ШТАТ МОДЕРТОН</div><h2>Карта Джонсона</h2><span class="atlasSub">Районы, адреса и пешие маршруты</span></div><button id="navClose" aria-label="Закрыть карту">В игру <span>×</span></button></div>
+ <div class="atlasLayout"><div class="atlasMapColumn"><div class="cityMapFrame atlasFrame"><canvas id="cityMap" width="960" height="780" aria-label="Интерактивная карта Джонсона"></canvas>
  <div class="navZoom"><button id="navPlus" aria-label="Приблизить">+</button><button id="navMinus" aria-label="Отдалить">−</button><button id="navLocate" aria-label="Моё положение">◎</button><button id="navReset" aria-label="Весь город">▣</button></div><span id="navScale" class="atlasScale"></span><span class="atlasNorth">Север сверху</span></div>
  <div class="atlasRoute"><div><span class="atlasKicker">МАРШРУТ</span><p id="navStatus" role="status"></p></div><button id="removePin">Сбросить</button></div></div>
  <aside class="atlasSidebar"><label class="atlasSearch"><span>Поиск места</span><input id="navSearch" type="search" placeholder="Дом, магазин, банкомат…" autocomplete="off"></label>
@@ -8262,7 +8257,7 @@ function openCitizenChat(n){if(!canPauseCitizen(n)){notify('Поговорите
    if(!relationships[n.name])met++;relationships[n.name]=(relationships[n.name]||0)+1;cityLife?.contact(n);n.social=clamp(n.social+8,0,100);stats.mood=clamp(stats.mood+2,0,100);save();
   });
  }
- const questions=[['Как дела?',()=>n.energy<35?'Сегодня немного устал, хочу отдохнуть.':n.food<45?'Проголодался, думаю о перекусе.':speechPick(['Всё хорошо, спасибо!','Неплохо, день довольно насыщенный.','Вполне спокойно, занимаюсь делами.'])],['Куда идёшь?',()=>actualPlan(n)],['Расскажи о себе',()=>`Моя профессия — ${n.job}. Живу в доме «${n.household.b.name}», кв. ${n.household.number}.`],['Что нового?',()=>n.life.memory.length?n.life.memory[n.life.memory.length-1].text+'.':actualPlan(n)],['Что любишь делать?',()=>({Домосед:'Люблю домашние дела и спокойный отдых.',Общительный:'Люблю беседы и встречаться с людьми.',Активный:'Люблю прогулки и спорт.',Любознательный:'Люблю книги и узнавать новое.',Практичный:'Люблю порядок и планировать покупки.'})[n.life.p.name]],['Какие планы?',()=>smartPlanText(n)]];const localPair=realDialogue(player,n,speechContext(n,null));questions.push([localPair[0],()=>localPair[1]]);if(n.work.building.civic){questions[2]=['Какой у вас отдел?',()=>n.mayor?'Мой кабинет на втором этаже. Занимаюсь городскими вопросами.':`Я — ${n.job}. Мой кабинет: ${n.desk?.room.name||'администрация'}, этаж ${n.workFloor+1}.`];questions[3]=['Когда работает рада?',()=> 'Рабочие часы администрации — '+businessHours(n.work.building)+'.'];questions[4]=['Где получить справку?',()=> 'На первом этаже, в отделе справок или у стойки приёма граждан.'];questions[5]=[n.mayor?'Что обсуждает городской совет?':'Чем сейчас занимаетесь?',()=>n.mayor?'В зале заседаний обсуждают благоустройство, бюджет и обращения горожан.':actualPlan(n)];}
+ const questions=[['Как дела?',()=>n.energy<35?'Сегодня немного устал, хочу отдохнуть.':n.food<45?'Проголодался, думаю о перекусе.':speechPick(['Всё хорошо, спасибо!','Неплохо, день довольно насыщенный.','Вполне спокойно, занимаюсь делами.'])],['Куда идёшь?',()=>actualPlan(n)],['Расскажи о себе',()=>`Моя профессия — ${n.job}. Живу в Джонсоне, штат Модертон, в доме «${n.household.b.name}», кв. ${n.household.number}.`],['Что нового?',()=>n.life.memory.length?n.life.memory[n.life.memory.length-1].text+'.':actualPlan(n)],['Что любишь делать?',()=>({Домосед:'Люблю домашние дела и спокойный отдых.',Общительный:'Люблю беседы и встречаться с людьми.',Активный:'Люблю прогулки и спорт.',Любознательный:'Люблю книги и узнавать новое.',Практичный:'Люблю порядок и планировать покупки.'})[n.life.p.name]],['Какие планы?',()=>smartPlanText(n)]];questions.push(['В каком городе мы?',()=> 'Мы в Джонсоне, штат Модертон. Я живу здесь.']);if(n.work.building.civic){questions[2]=['Какой у вас отдел?',()=>n.mayor?'Мой кабинет на втором этаже. Занимаюсь городскими вопросами.':`Я — ${n.job}. Мой кабинет: ${n.desk?.room.name||'администрация'}, этаж ${n.workFloor+1}.`];questions[3]=['Когда работает рада?',()=> 'Рабочие часы администрации — '+businessHours(n.work.building)+'.'];questions[4]=['Где получить справку?',()=> 'На первом этаже, в отделе справок или у стойки приёма граждан.'];questions[5]=[n.mayor?'Что обсуждает городской совет?':'Чем сейчас занимаетесь?',()=>n.mayor?'В зале заседаний обсуждают благоустройство, бюджет и обращения горожан.':actualPlan(n)];}
  const snack=groceryCatalog.find(g=>['apple','bread','cheese'].includes(g.id)&&(inventory[g.id]||0)>0);
  if(snack)questions.push(['Предложить перекус · '+snack.name,()=>{
   if(n.food>=64)return 'Спасибо! Я уже поел, оставь себе.';
@@ -8313,8 +8308,8 @@ function target(){if(player.stairActive)return null;let b=buildingAt(player),f=p
 function liftPanel(o){let b=o.building,isStairs=o.transport==='stairs';panel(`<div class="brand">${b.name}</div><h2>${isStairs?'Сходи':'Лифт'}</h2><p>${isStairs?`Текущий этаж: ${player.floor+1}. Переход между этажами по лестнице.`:`Текущий этаж: ${player.floor+1}. Все этажи доступны.`}</p><div id="options"></div><button id="back">Назад</button>`);for(let f=0;f<b.levels;f++){let btn=document.createElement('button');btn.textContent=`${isStairs?(f>player.floor?'Подняться':'Спуститься'):'Этаж'} ${f+1}${player.floor===f?' · здесь':''}`;btn.disabled=f===player.floor;btn.onclick=()=>{const landing=liftPoint(b,f);resetJump();player.floor=f;player.x=landing.x;player.z=landing.z;hidePanel();save();notify((isStairs?'Переход по лестнице · этаж ':'Этаж ')+(f+1))};$('options').appendChild(btn)}$('back').onclick=hidePanel}
 function shopPanel(b){panel(`<div class="brand">${b.name} · ПРОДУКТЫ</div><h2>Покупки</h2><p id="shopBalance"></p><div id="shopProducts" style="display:grid;grid-template-columns:1fr 1fr;gap:6px"></div><h3>Ваша сумка</h3><div id="shopBag"></div><button id="back">Выйти</button>`);function refresh(){ $('shopBalance').textContent='Баланс: ₴ '+Math.floor(cash)+' · Остаток магазина: '+groceryCatalog.reduce((s,g)=>s+b.stock[g.id],0);const list=$('shopProducts');list.replaceChildren();for(const g of groceryCatalog){const btn=document.createElement('button');btn.innerHTML='<b>'+g.name+'</b> · ₴ '+g.price+'<br><small>Наличие: '+b.stock[g.id]+' · Сытость +'+g.food+'</small>';btn.disabled=b.stock[g.id]<=0||cash<g.price;btn.onclick=()=>{if(purchaseProduct(b,g.id)){notify('Куплено: '+g.name);refresh();}};list.appendChild(btn);}const bag=$('shopBag');bag.replaceChildren();for(const g of groceryCatalog){if(!(inventory[g.id]>0))continue;const btn=document.createElement('button');btn.textContent=g.name+' × '+inventory[g.id]+' · съесть';btn.onclick=()=>{eatProduct(g.id);refresh();};bag.appendChild(btn);}if(!bag.children.length)bag.textContent='Пока пусто';}$('back').onclick=hidePanel;refresh();}
 function eatProduct(id){const g=groceryCatalog.find(g=>g.id===id);if(!g||!Number.isFinite(inventory[id])||inventory[id]<1)return false;inventory[id]--;stats.food=clamp(stats.food+g.food,0,100);save();cityAudio?.event('eat',null,'ui',.9);notify('Использовано: '+g.name);return true;}
-function bankCardHtml(card,mini=false){const num=card.number||'**** **** **** ****',holder=escapeChat(card.holder||'Житель Модертона'),type=(card.type||'visa').toLowerCase();const brand=type==='mastercard'?`<span class="cardBrand master"><i></i><b></b><span>mastercard</span></span>`:`<span class="cardBrand visa">VISA</span>`;return mini?`<div class="phoneMiniCard">${type==='mastercard'?'MasterCard':'Visa'} <b>${escapeChat(num.slice(-4))}</b><br><span>${holder}</span></div>`:`<div class="bankCard ${type==='mastercard'?'master':''}"><small>PrivatBank · ${type==='mastercard'?'MasterCard':'Visa'} Debit</small>${brand}<strong>${escapeChat(num)}</strong><em>${holder}</em></div>`;}
-function issueBankCard(type='visa'){type=(type||'visa').toLowerCase();const holder='Игрок Модертона';if(bankCards.some(c=>c.type===type))return false;const digits=''+Math.floor(1000+Math.random()*9000);bankCards.push({type,holder,number:(type==='mastercard'?'5346':'4275')+' 19'+digits.slice(0,2)+' '+Math.floor(1000+Math.random()*9000)+' '+Math.floor(1000+Math.random()*9000)});save();cityAudio?.event('register',null,'ui',.72);return true;}
+function bankCardHtml(card,mini=false){const num=card.number||'**** **** **** ****',holder=escapeChat(card.holder||'Житель Джонсона'),type=(card.type||'visa').toLowerCase();const brand=type==='mastercard'?`<span class="cardBrand master"><i></i><b></b><span>mastercard</span></span>`:`<span class="cardBrand visa">VISA</span>`;return mini?`<div class="phoneMiniCard">${type==='mastercard'?'MasterCard':'Visa'} <b>${escapeChat(num.slice(-4))}</b><br><span>${holder}</span></div>`:`<div class="bankCard ${type==='mastercard'?'master':''}"><small>PrivatBank · ${type==='mastercard'?'MasterCard':'Visa'} Debit</small>${brand}<strong>${escapeChat(num)}</strong><em>${holder}</em></div>`;}
+function issueBankCard(type='visa'){type=(type||'visa').toLowerCase();const holder='Житель Джонсона';if(bankCards.some(c=>c.type===type))return false;const digits=''+Math.floor(1000+Math.random()*9000);bankCards.push({type,holder,number:(type==='mastercard'?'5346':'4275')+' 19'+digits.slice(0,2)+' '+Math.floor(1000+Math.random()*9000)+' '+Math.floor(1000+Math.random()*9000)});save();cityAudio?.event('register',null,'ui',.72);return true;}
 function bankTransfer(amount,deposit){if(!Number.isSafeInteger(amount)||amount<=0||amount>1000000)return false;if(deposit?(cash<amount||bankBalance+amount>1e9):(bankBalance<amount))return false;cash+=deposit?-amount:amount;bankBalance+=deposit?amount:-amount;cityLife?.money(deposit?-amount:amount,deposit?"Пополнение банковского счёта":"Снятие с банковского счёта","transfer");save();cityAudio?.event("coins",null,"ui",.8);return true;}
 function bankPanel(o){panel(`<div class="brand" style="color:#8cce69">ПриватБанк · Ігрове відділення</div><h2>${o.name}</h2><p class="small">Игровая банковская система Moderton: наличные, счёт, банкоматы, карты Visa и MasterCard. Реальные данные не требуются.</p><p id="bankInfo"></p><div id="bankCards" class="phoneCardList"></div><div class="bankCardInline"><button id="issueVisa">Оформить Visa</button><button id="issueMaster">Оформить MasterCard</button></div><div id="bankOptions"></div><button id="bankLoans">Кредиты и ипотека</button><button id="back">Выйти</button>`);function refresh(){ $('bankInfo').innerHTML='Наличные: <b>₴ '+Math.floor(cash)+'</b> · Счёт: <b>₴ '+Math.floor(bankBalance)+'</b>';const cards=$('bankCards');cards.innerHTML=bankCards.length?bankCards.map(c=>bankCardHtml(c,false)).join(''):'<p class="small">У вас пока нет игровых банковских карт. Оформите Visa или MasterCard ниже.</p>';const list=$('bankOptions');list.replaceChildren();for(const deposit of [true,false])for(const amount of [50,100,500,1000]){const b=document.createElement('button');b.textContent=(deposit?'Пополнить счёт':'Снять наличные')+' · ₴ '+amount;b.disabled=deposit?cash<amount:bankBalance<amount;b.onclick=()=>{if(bankTransfer(amount,deposit)){notify('Игровая операция выполнена');refresh();}};list.appendChild(b);}const info=document.createElement('div');info.className='bankCardInline';info.innerHTML='<span class="bankChip">Принимаются: VISA</span><span class="bankChip">Принимаются: MasterCard</span><span class="bankChip">Уличные банкоматы доступны по всему городу</span>';list.appendChild(info);$('issueVisa').disabled=bankCards.some(c=>c.type==='visa');$('issueMaster').disabled=bankCards.some(c=>c.type==='mastercard');$('issueVisa').onclick=()=>{if(issueBankCard('visa')){notify('Оформлена карта Visa');refresh();}};$('issueMaster').onclick=()=>{if(issueBankCard('mastercard')){notify('Оформлена карта MasterCard');refresh();}};}$('bankLoans').onclick=()=>cityLife?.open('money');$('back').onclick=hidePanel;refresh();}
 let marketStock={},marketBag={},marketCart={},marketReceipt=null,marketStockDay=0;
@@ -8567,7 +8562,7 @@ function flatStreetDetails(){
 function renderStreetActions(planes){const out=streetActionMesh(planes);if(!out.length)return;uploadDynamic(effectsBuffer,out);draw(effectsBuffer,out.length);}
 let hudQuestMarkup=null,hudLabelMarkup=null;
 function setHudText(id,text){const el=$(id);if(el.textContent!==text)el.textContent=text;}
-function updateUI(m){renderSpeech(m);setHudText('weatherGlyph',weather.icon);setHudText('weatherWord',weather.name+' ›');if($('weatherBtn').title!==weather.name)$('weatherBtn').title=weather.name;let bld=buildingAt(player),level=bld?bld.floors[player.floor||0]:null,room=level?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);let locationText=bld?`${bld.name} · этаж ${player.floor+1} · ${room?`${room.apartment?"кв. "+room.apartment+" · ":""}${room.name}`:((bld.type==='home'||bld.type==='residence')&&Math.abs(player.x-bld.x)>1.325?`Квартира №${(player.floor||0)*2+(player.x<bld.x?1:2)} · прихожая`:"Коридор")}`:(parkAt(player)?.name||(player.x>95&&player.z>=-40&&player.z<=-5?"Площадь міської ради":"Улица · город Модертон"));if(bld?.privateHouse){locationText=bld.name+' · '+(room?.name||'Прихожая')+' · интерьер '+bld.interiorRevision+' · '+bld.interiorStyle;}else if(bld&&(bld.type==='home'||bld.type==='residence')&&(room?.apartment||Math.abs(player.x-bld.x)>1.37)){
+function updateUI(m){renderSpeech(m);setHudText('weatherGlyph',weather.icon);setHudText('weatherWord',weather.name+' ›');if($('weatherBtn').title!==weather.name)$('weatherBtn').title=weather.name;let bld=buildingAt(player),level=bld?bld.floors[player.floor||0]:null,room=level?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);let locationText=bld?`${bld.name} · этаж ${player.floor+1} · ${room?`${room.apartment?"кв. "+room.apartment+" · ":""}${room.name}`:((bld.type==='home'||bld.type==='residence')&&Math.abs(player.x-bld.x)>1.325?`Квартира №${(player.floor||0)*2+(player.x<bld.x?1:2)} · прихожая`:"Коридор")}`:(parkAt(player)?.name||(player.x>95&&player.z>=-40&&player.z<=-5?"Площадь міської ради":"Улица · Джонсон, штат Модертон"));if(bld?.privateHouse){locationText=bld.name+' · '+(room?.name||'Прихожая')+' · интерьер '+bld.interiorRevision+' · '+bld.interiorStyle;}else if(bld&&(bld.type==='home'||bld.type==='residence')&&(room?.apartment||Math.abs(player.x-bld.x)>1.37)){
  const unit=housingUnitAt(bld,player.floor||0,player.x,player.z);
  locationText+=unit?(cityLife?.housingAccess(unit,player)?' · МОЯ КВАРТИРА':' · СВОБОДНАЯ КВАРТИРА'):' · КВАРТИРА ЖИТЕЛЕЙ';
  }if(bld?.business)locationText+=' · '+(publicHours(bld)?'Открыто':bld.business.phase==='closing'?'Закрывается':'Закрыто')+' '+businessHours(bld);setHudText('where',locationText);let hour=Math.floor(minutes/60),min=Math.floor(minutes%60);setHudText('clock',String(hour).padStart(2,'0')+':'+String(min).padStart(2,'0'));setHudText('date',`День ${day} · ${hour<6?'ночь':hour<12?'утро':hour<18?'день':hour<22?'вечер':'ночь'}`);setHudText('money','₴ '+Math.round(cash));for(let k in stats){setHudText('v'+k,Math.round(stats[k])+'%');$('b'+k).style.width=stats[k]+'%';$('b'+k).style.background=stats[k]<25?'#e88b78':'#80d6c3'}const questMarkup=`<b>Работа и задания</b><br>Смен и подработок: ${worked}<br>Знакомых: ${met}<br>Репутация: ${cityLife?.snapshot().career.rep??0}<br>Цели в телефоне · J<br><br>Жители: ${npcs.length}<br>Здания: ${visited.size}/${buildings.length}<br><span style="color:#a9bacb">${bld?"E — дверь, предмет или переход":(parkAt(player)?"E — отдых и занятия":"E — открыть / закрыть дверь")}</span>`;if(questMarkup!==hudQuestMarkup){$('quest').innerHTML=questMarkup;hudQuestMarkup=questMarkup;}near=target();$('prompt').style.display=near&&!paused?'block':'none';if(activeTalk)$('prompt').style.display='none';if(near)$('prompt').textContent=near.kind==='npc'?`Поговорить · ${near.obj.name}${mobile?'':' · E'}`:near.kind==='door'?`${near.obj.entry&&near.obj.building.business&&!publicHours(near.obj.building)&&buildingAt(player)!==near.obj.building?'Закрыто · '+businessHours(near.obj.building):near.obj.target?'Закрыть':'Открыть'} · ${near.obj.name}${mobile?'':' · E'}`:(near.obj.name==='Кровать'?'Поспать / отдохнуть':near.obj.name)+(mobile?'':' · E / Действие');if(performance.now()>toastUntil)$('toast').style.opacity=0;updateGuidanceHUD();drawMiniNavigation(bld,level);$('jump').setAttribute('aria-disabled',String(!!jumpOrigin||!!player.stairActive));let labels=[];if(level)for(const o of level.objects){if(dist(o,player)>4)continue;let point=project(m,o.x,base+level.f*floorH+1.25,o.z);if(point&&visiblePoint(o,player))labels.push(`<div class="name" style="left:${point[0]}px;top:${point[1]}px;color:#a7f3db">${o.name}</div>`)}for(let p of places){if(bld||dist(p,player)>(mobile?15:22))continue;let point=project(m,p.x,3.4,p.z);if(point&&visiblePoint(p,player))labels.push(`<div class="name" style="left:${point[0]}px;top:${point[1]}px;color:${mapColors[p.type]}">${p.name}</div>`)}if(!bld&&parkAt(player))for(const q of parkSpots){if(dist(q,player)>5||!visiblePoint(q,player))continue;const pt=project(m,q.x,groundHeight(q.x,q.z)+1.05,q.z);if(pt)labels.push(`<div class="name" style="left:${pt[0]}px;top:${pt[1]}px;color:#a7f3db">${q.name}</div>`);}const nameSpots=[],nearbyNames=[];for(const n of npcs.concat(trafficVisitors)){if((n.speech&&n.speech.until>speechClock)||n.liftRide||n.floor!==player.floor)continue;const distance=dist(n,player);if(distance<=(mobile?9:15)&&buildingAt(n)===bld)nearbyNames.push({n,distance});}nearbyNames.sort((a,b)=>a.distance-b.distance);for(const {n} of nearbyNames){let point=project(m,n.pose?.rx??n.x,actorGround(n)+(n.appearance?.height||1)*1.79+.12-(n.pose?.sit||0)*.40,n.pose?.rz??n.z);if(point&&visiblePoint(n,player)&&!nameSpots.some(p=>Math.abs(p[0]-point[0])<125&&Math.abs(p[1]-point[1])<22)){nameSpots.push(point);labels.push(`<div class="name" style="left:${point[0]}px;top:${point[1]}px">${n.name} · ${n.state}</div>`)}}const labelMarkup=fallback?'':labels.slice(0,mobile?5:16).join('')+(cityLife?.marker(m,bld)||'')+(cityLife?.careerMarker(m)||'');if(labelMarkup!==hudLabelMarkup){$('labels').innerHTML=labelMarkup;hudLabelMarkup=labelMarkup;}}
@@ -9266,7 +9261,7 @@ cityLife=(()=>{
  const districtKey=()=>player.x>95?'east':(player.z<0?'n':'s')+(player.x<0?'w':'e');
  const dailySets=[[['walk','Пройти пешком 120 м',120,45],['visit','Посетить 2 здания',2,35],['chat','Поговорить с 2 жителями',2,30]],[['walk','Пройти 180 м',180,50],['park','Посетить парк',1,30],['clean','Сдать 2 предмета на переработку',2,45]],[['delivery','Завершить доставку',1,60],['chat','Поговорить с жителем',1,20],['walk','Пройти 100 м',100,30]]];
  const goals=()=>dailySets[(day-1)%dailySets.length];
- const medals=[['walk','Первый километр',()=>s.meters>=1000],['tour','Путешественник',()=>s.tourDone>=1],['city','Пять адресов',()=>Object.keys(s.visits).length>=5],['social','Пять знакомых',()=>Object.keys(s.contacts).length>=5],['deliver','Курьер',()=>s.deliveries>=3],['green','Чистый город',()=>s.recycled>=10],['week','Семь дней подряд',()=>s.streak>=7],['club','Городской клуб',()=>Object.values(s.clubs).reduce((a,b)=>a+b,0)>=5],['district','Весь Модертон',()=>Object.keys(s.districts).length>=5],['save','Копилка',()=>s.goal>0&&bankBalance>=s.goal]];
+ const medals=[['walk','Первый километр',()=>s.meters>=1000],['tour','Путешественник',()=>s.tourDone>=1],['city','Пять адресов',()=>Object.keys(s.visits).length>=5],['social','Пять знакомых',()=>Object.keys(s.contacts).length>=5],['deliver','Курьер',()=>s.deliveries>=3],['green','Чистый город',()=>s.recycled>=10],['week','Семь дней подряд',()=>s.streak>=7],['club','Городской клуб',()=>Object.values(s.clubs).reduce((a,b)=>a+b,0)>=5],['district','Весь Джонсон',()=>Object.keys(s.districts).length>=5],['save','Копилка',()=>s.goal>0&&bankBalance>=s.goal]];
  function checkMedals(){for(const [key,label,test] of medals)if(!s.medals.includes(key)&&test()){s.medals.push(key);xp(35);notify('Достижение: '+label);cityAudio?.event('success',null,'ui',.6);}}
  function claim(key){roll();const g=goals().find(g=>g[0]===key);if(!g||s.daily.claimed.includes(key)||(s.daily.counts[key]||0)<g[2])return false;s.daily.claimed.push(key);s.career.rep++;reward(g[3],'Ежедневная цель: '+g[1]);if(s.daily.claimed.length===3&&s.lastGoalDay!==day){s.streak=s.lastGoalDay===day-1?s.streak+1:1;s.lastGoalDay=day;xp(25);}save();return true;}
  function claimWeek(){roll();if(s.weekly.claimed||(s.weekly.counts.walk||0)<800||(s.weekly.counts.delivery||0)<2||(s.weekly.counts.clean||0)<5)return false;s.weekly.claimed=true;s.career.rep+=3;reward(300,'Недельный вызов');save();return true;}
@@ -9346,7 +9341,7 @@ cityLife=(()=>{
    <p>Доставлено: ${s.deliveries} · не выполнено: ${s.failed}</p>${btn('К вакансиям','tab','jobs')}`;
  }
  const tabs=[['home','Профиль'],['housing','Жильё'],['goals','Цели'],['map','Места'],['jobs','Работа'],['courier','Курьер'],['clubs','Досуг'],['money','Финансы'],['social','Связи'],['news','Город']];
- function body(){roll();if(tab==='housing')return housingMarkup();if(tab==='home')return `<div class="city95hero"><span>ПАСПОРТ МОДЕРТОНА</span><h2>Уровень ${1+Math.floor(s.xp/100)}</h2><p>${fmt(s.xp)} XP · ${fmt(s.xp%100)}/100 до следующего уровня</p>${bar(s.xp%100,100)}</div><div class="city95tiles">${[['Пешком',fmt(s.meters)+' м'],['Бегом',fmt(s.run)+' м'],['Адреса',Object.keys(s.visits).length+' / '+buildings.length],['Районы',Object.keys(s.districts).length+' / 5'],['Доставки',s.deliveries],['Серия дней',s.streak]].map(([a,b])=>`<div><small>${a}</small><strong>${b}</strong></div>`).join('')}</div><h3>Достижения · ${s.medals.length}/${medals.length}</h3>${medals.map(([k,n])=>line(n,s.medals.includes(k)?'Получено · 35 XP':'В процессе')).join('')}<h3>Печати посещений</h3>${Object.keys(s.visits).length?Object.entries(s.visits).map(([k,d])=>line(name(k),'Последний визит: день '+d,btn('Маршрут','nav',k))).join(''):'<p>Зайдите в любое здание, чтобы получить печать.</p>'}`;
+ function body(){roll();if(tab==='housing')return housingMarkup();if(tab==='home')return `<div class="city95hero"><span>ДЖОНСОН · ШТАТ МОДЕРТОН</span><h2>Уровень ${1+Math.floor(s.xp/100)}</h2><p>${fmt(s.xp)} XP · ${fmt(s.xp%100)}/100 до следующего уровня</p>${bar(s.xp%100,100)}</div><div class="city95tiles">${[['Пешком',fmt(s.meters)+' м'],['Бегом',fmt(s.run)+' м'],['Адреса',Object.keys(s.visits).length+' / '+buildings.length],['Районы',Object.keys(s.districts).length+' / 5'],['Доставки',s.deliveries],['Серия дней',s.streak]].map(([a,b])=>`<div><small>${a}</small><strong>${b}</strong></div>`).join('')}</div><h3>Достижения · ${s.medals.length}/${medals.length}</h3>${medals.map(([k,n])=>line(n,s.medals.includes(k)?'Получено · 35 XP':'В процессе')).join('')}<h3>Печати посещений</h3>${Object.keys(s.visits).length?Object.entries(s.visits).map(([k,d])=>line(name(k),'Последний визит: день '+d,btn('Маршрут','nav',k))).join(''):'<p>Зайдите в любое здание, чтобы получить печать.</p>'}`;
  if(tab==='goals')return `<h3>Городские задания · репутация ${s.career.rep}</h3>${cityContracts.map(([id,title,description,target,pay,rep,count])=>{const done=s.career.claims.includes(id),n=count();return line(title,description+' · '+Math.min(n,target)+'/'+target+' · ₴ '+pay+' · +'+rep+' репутации',btn(done?'Получено':'Забрать','careerClaim',id,done||n<target))+bar(n,target)+tutorial(id);}).join('')}<h3>Ежедневные задания · день ${day}</h3>${goals().map(([k,label,target,pay])=>{const count=s.daily.counts[k]||0,claimed=s.daily.claimed.includes(k);return line(label,`${fmt(Math.min(count,target))}/${target} · ₴ ${pay}`,btn(claimed?'Получено':'Забрать','claim',k,claimed||count<target))+bar(count,target)+tutorial(k);}).join('')}<p>Серия: ${s.streak} дней. Выполняйте все три задания каждый игровой день.</p><h3>Недельный вызов · неделя ${s.weekly.week}</h3>${line('800 м пешком',fmt(s.weekly.counts.walk||0)+' / 800')+tutorial('walk')+line('2 доставки',(s.weekly.counts.delivery||0)+' / 2')+tutorial('delivery')+line('5 предметов на переработку',(s.weekly.counts.clean||0)+' / 5')+tutorial('clean')}${btn(s.weekly.claimed?'Награда получена':'Получить ₴ 300','week','',s.weekly.claimed||(s.weekly.counts.walk||0)<800||(s.weekly.counts.delivery||0)<2||(s.weekly.counts.clean||0)<5)}`;
  if(tab==='map'){let list=directory().filter(p=>(filter==='all'||filter==='fav'&&s.favorites.includes(p.key)||p.type===filter)&&(!onlyOpen||opened(p))&&p.name.toLowerCase().includes(query.toLowerCase()));return `<div class="city95tools"><input id="citySearch" placeholder="Поиск места" value="${esc(query)}"><select id="cityFilter">${[['all','Все места'],['fav','Избранное'],...Object.entries(cityMapTypes).map(([k,v])=>[k,v.label])].map(([k,v])=>`<option value="${k}" ${k===filter?'selected':''}>${esc(v)}</option>`).join('')}</select><label><input id="cityOpen" type="checkbox" ${onlyOpen?'checked':''}> Только открытые</label></div>${btn('Применить','filter')}${btn('Домой','homeRoute')}${btn('Ближайшее открытое','nearest')}<h3>Маршрут из нескольких точек · ${s.itinerary.length}/5${s.tourActive?" · активен":""}</h3>${s.itinerary.map(k=>line(name(k),'Следующая остановка',btn('Убрать','tourRemove',k))).join('')}${btn('Начать маршрут','tourStart','',!s.itinerary.length)}${btn('Очистить','tourClear','',!s.itinerary.length)}<h3>Справочник · ${list.length}</h3>${list.sort((a,b)=>dist(player,a)-dist(player,b)).map(p=>line(p.name,`${opened(p)?'Открыто':'Закрыто'} · ${fmt(dist(player,p))} м${p.building?.business?' · '+businessHours(p.building):''}`,btn('Идти','nav',p.key)+btn(s.favorites.includes(p.key)?'★':'☆','favorite',p.key)+btn('+ Маршрут','tourAdd',p.key,s.itinerary.includes(p.key)||s.itinerary.length>=5))).join('')}`;}
  if(tab==='courier')return courierMarkup();

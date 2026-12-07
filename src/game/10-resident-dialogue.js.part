@@ -1,5 +1,8 @@
+const worldLocation=Object.freeze({city:'Джонсон',state:'Модертон'});
+for(const n of npcs){n.city=worldLocation.city;n.stateName=worldLocation.state;}
 const dialogueTopics=Object.fromEntries(Object.entries(dialogueBank).map(([k,v])=>[k,v.split('\n').map(l=>l.split('|'))]));
 for(const [topic,pairs] of Object.entries(expandedDialogue)){dialogueTopics[topic]=(dialogueTopics[topic]||[]).concat(pairs);}
+for(const topic of ['street','general','neighbors','travel']){(dialogueTopics[topic]||=[]).push(['Мы ведь в Джонсоне?','Да, Джонсон — город в штате Модертон.'],['Ты местный житель?','Да, я живу в Джонсоне.']);}
 
 const speechAudit={started:0,completed:0,lines:0,topics:{},activityKinds:{}};let speechClock=0,socialCursor=0;const conversations=new Set(),speechLog=[];let speechSerial=0;
 const speechPick=a=>a[Math.floor(Math.random()*a.length)];
@@ -12,7 +15,7 @@ function recordDialogueActivity(n){
 function citizenGender(n){return feminineFirstNames.has(String(n.name||'').split(' ')[0])?'женщина':'мужчина';}
 function citizenIdentity(n){
  const h=n.household,work=n.work?.building,brain=n.brain,room=buildingAt(n)?.floors[n.floor||0]?.rooms.find(r=>Math.abs(n.x-r.x)<r.w&&Math.abs(n.z-r.z)<r.d);
- return {id:n.id,name:n.name,gender:citizenGender(n),job:n.job,character:n.life?.p?.name||n.personality,
+ return {id:n.id,name:n.name,city:worldLocation.city,state:worldLocation.state,gender:citizenGender(n),job:n.job,character:n.life?.p?.name||n.personality,
   home:h?{building:h.b.name,apartment:h.number,floor:h.f+1}:null,
   work:work?{building:work.name,floor:(n.workFloor||0)+1,role:n.workAction,shift:n.shiftEnd>n.shiftStart?fmtNpcTime(n.shiftStart)+'–'+fmtNpcTime(n.shiftEnd):'свободный график',daysWorked:n.daysWorked||0}:null,
   current:{building:buildingAt(n)?.name||parkAt(n)?.name||'улица',floor:(n.floor||0)+1,room:room?.name||null,state:n.state,task:n.task?.state||null,plan:h?actualPlan(n):n.state},
@@ -26,11 +29,11 @@ function citizenIdentity(n){
 function dialogueCityFacts(n){
  const venues=buildings.filter(b=>b.type!=='home'&&b.type!=='residence').map(b=>({name:b.name,type:b.type,open:b.business?publicHours(b):null,hours:b.business?businessHours(b):null,floors:b.levels}));
  const homesNear=buildings.filter(b=>b.type==='home'||b.type==='residence').sort((a,b)=>dist(a,n)-dist(b,n)).slice(0,6).map(b=>b.name);
- return {name:'Модертон',day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
+ return {name:worldLocation.city,state:worldLocation.state,day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
   parks:parks.map(p=>p.name||'Городской парк'),bank:{name:'ПриватБанк',services:['счёт','наличные','банкоматы','карты Visa и MasterCard','игровые кредиты и ипотека для игрока']},
   restaurant:{name:mcdonalds.name,menu:citizenMenu.map(x=>({name:x.name,price:x.price}))},
   shops:{groceryPrices:groceryCatalog.map(g=>({name:g.name,price:g.price})),multimarket:auroraMarket?.name||'Аврора'},
-  facts:'Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
+  facts:'Джонсон — город, Модертон — штат. Все постоянные жители живут в Джонсоне. Только вымышленный игровой город; не выдумывать реальные адреса, номера карт или неподтверждённые события.'};
 }
 function fullDialogueFacts(n,question,baseline,other=null){
  const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
@@ -40,7 +43,7 @@ function fullDialogueFacts(n,question,baseline,other=null){
   conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};
 }
 function dialogueFacts(n,question,baseline,other=null){
- try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,person:{name:n.name,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
+ try{return fullDialogueFacts(n,question,baseline,other);}catch(error){console.warn('NPC context fallback:',error?.name||'Error');return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),question,baseline,city:{name:worldLocation.city,state:worldLocation.state},person:{name:n.name,city:worldLocation.city,homeState:worldLocation.state,job:n.job,gender:citizenGender(n),state:n.state,cash:Math.floor(n.wallet||0),balance:Math.floor(n.npcBank||0)},other:other?{id:other.id,name:other.name}:null,conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};}
 }
 // Generate each conversational turn in sequence, using the actual previous utterance.
 function quietChurch(n){const b=buildingAt(n);return Boolean(b?.church&&['concert','prayer','service'].includes(churchPeriod(minutes)));}

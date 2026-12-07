@@ -1232,7 +1232,7 @@ function orientStationNorthSouth(b,level,audit,layout,streetStart,solidStart,lam
 }
 function buildRailStation(layout){
  const {x,z,w,d,front,blockX,blockZ,compact}=layout,hw=w/2,hd=d/2,y=base,th=.19,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[],retailRenderSpans:[]};
- const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Модертон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
+ const b={id:buildings.length,x,z,w,d,front,type:'station',station:true,name:'Залізничний вокзал · Джонсон-Південний',levels:1,floors:[level],entryZ:z+front*hd};
  const C=Object.fromEntries(Object.entries({stone:'d5c9b6',plinth:'7d8588',cream:'ede6d9',roof:'43535b',dark:'273940',glass:'a4cbd4',metal:'87989d',blue:'254f69',gold:'d7ab62',floor:'b8b6ac',tile:'e1ddd1',wood:'b18d66',cloth:'546e7b',green:'63806a',white:'fff7dc',steel:'aab3b7',rail:'70665c',gravel:'8d8980',sleeper:'a4a39c',yellow:'ddbc60'}).map(([k,v])=>[k,rgb(v)]));
  const P=(a,h,c)=>[x+a,y+h,z+front*c];
  function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){
@@ -1264,8 +1264,8 @@ function buildRailStation(layout){
   for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(K(i,j),K(k,j),K(k,j+2),K(i,j+2),[0,0,front*side],col,.4,mesh);i=k;}
  }
  function clockFace(a,h,c,side){
-  const R=.52,T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
-  for(let i=0;i<32;i++){const t=i*Math.PI/16,k=(i+1)*Math.PI/16;tri(P(a,h,c),T(R,t),T(R,k),[0,0,side*front],C.cream,0,mesh);quad(T(.49,t),T(.55,t),T(.55,k),T(.49,k),[0,0,side*front],C.dark,0,mesh);}
+  const T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
+  for(let i=0;i<32;i++){const t=i*Math.PI/16,k=(i+1)*Math.PI/16;tri(P(a,h,c),T(.49,t),T(.49,k),[0,0,side*front],C.cream,0,mesh);quad(T(.49,t),T(.55,t),T(.55,k),T(.49,k),[0,0,side*front],C.dark,0,mesh);}
   for(let i=0;i<12;i++){let t=i*Math.PI/6;const R0=.39,R1=.46,n=.018;const F=(r,u)=>P(a+r*Math.cos(t)-u*Math.sin(t),h+r*Math.sin(t)+u*Math.cos(t),c+side*.003);quad(F(R0,-n),F(R1,-n),F(R1,n),F(R0,n),[0,0,side*front],C.dark,0,mesh);}
   for(const [t,R,W] of [[Math.PI*.67,.27,.026],[Math.PI*.12,.39,.017]]){const F=(r,u)=>P(a+r*Math.cos(t)-u*Math.sin(t),h+r*Math.sin(t)+u*Math.cos(t),c+side*.006);quad(F(-.035,-W),F(R,-W),F(R,W),F(-.035,W),[0,0,side*front],C.blue,0,mesh);}
  }
@@ -1290,9 +1290,9 @@ function buildRailStation(layout){
  }
  for(const s of [-1,1])wall(s*hw,H/2,0,th,H,d-th);
  for(const s of [-1,1])for(let c=-hd+.35;c<hd-.2;c+=.65)q(s*(hw+.105),1.72,c,.035,3.08,.045,C.plinth);
- q(0,3.60,0,w+.24,.17,d+.23,C.roof);q(0,3.52,0,w-.12,.06,d-.12,C.tile);
+ q(0,3.635,0,w+.24,.17,d+.23,C.roof);q(0,3.51,0,w-.12,.06,d-.12,C.tile);
  // Distinct raised central arch with metal standing seams and stone end panels.
- const arW=8.1,arR=arW/2,roofBase=3.68,rise=1.25;
+ const arW=8.1,arR=arW/2,roofBase=3.72,rise=1.25;
  const arch=(t,c)=>P(arR*Math.cos(t),roofBase+rise*Math.sin(t),c);
  for(let i=0;i<20;i++){const t=i*Math.PI/20,k=(i+1)*Math.PI/20,m=(t+k)/2,n=norm([Math.cos(m)/arR,Math.sin(m)/rise,0]);quad(arch(t,-hd-.15),arch(k,-hd-.15),arch(k,hd+.15),arch(t,hd+.15),n,C.roof,0,mesh);
   for(const side of [-1,1])tri(P(0,roofBase,side*hd),arch(t,side*hd),arch(k,side*hd),[0,0,front*side],C.stone,0,mesh);
@@ -1300,7 +1300,7 @@ function buildRailStation(layout){
  for(let i=1;i<20;i+=2){const t=i*Math.PI/20;const a=arR*Math.cos(t),h=roofBase+rise*Math.sin(t);q(a,h+.015,0,.035,.035,d+.30,C.steel);}
  for(const side of [-1,1]){
   q(0,3.14,side*(hd+.15),7.70,.51,.18,C.blue);
-  lettering(side===1?'МОДЕРТОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.15,side*(hd+.245),7.05,.27,C.white,side);
+  lettering(side===1?'ДЖОНСОН-ПІВДЕННИЙ':'ВИХІД ДО ПЛАТФОРМ',0,3.15,side*(hd+.245),7.05,.27,C.white,side);
   clockFace(0,4.38,side*(hd+.025),side);
  }
  q(0,2.85,hd+.35,6.5,.10,.72,C.roof);
@@ -1311,7 +1311,7 @@ function buildRailStation(layout){
  rooms.push({name:'Зал ожидания',x,z,w:hw-.12,d:hd-.12,f:0,furniture:[]});
  // Continuous terrazzo tile surface and suspended lighting, no floating objects.
  for(let a=Math.ceil(-hw+.25);a<hw-.20;a++)q(a,.044,0,.012,.002,d-.18,C.plinth);
- for(let c=Math.ceil(-hd+.25);c<hd-.20;c++)q(0,.043,c,w-.18,.002,.012,C.plinth);
+ for(let c=Math.ceil(-hd+.25);c<hd-.20;c++)q(0,.046,c,w-.18,.002,.012,C.plinth);
  for(let a=-hw+2;a<hw-1;a+=3.0){
   for(const c of [-hd*.52,hd*.52]){q(a,3.30,c,.045,.34,.045,C.metal);rounded(a,3.12,c,1.45,.08,.34,C.dark,.016);q(a,3.065,c,1.33,.035,.27,C.white,false,1.7);}
  }
@@ -1323,9 +1323,9 @@ function buildRailStation(layout){
    q(u,.50,c-.25,.055,.25,.055,C.steel);
   }
   for(const u of [-1.10,-.36,.36,1.10])rounded(a+u,.69,c,.055,.055,.42,C.steel,.012);
-  solids.push({x:x+a,z:z+front*c,w:1.13,d:.28});shapes.push({x:x+a,z:z+front*c,w:1.13,d:.28,color:'#546e7b'});
+  solids.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34});shapes.push({x:x+a,z:z+front*c-front*.04,w:1.13,d:.34,color:'#546e7b'});
  }
- const rowZ=compact?.92:1.8;
+ const rowZ=compact?.88:1.65;
  for(const side of [-1,1])for(const a of [4.15,7.0,9.85])if(a+1.2<hw-.35)bench(side*a,rowZ);
  section('waiting seats');
  // Ticket windows with curved counter, individual glazed service partitions and
@@ -1382,17 +1382,9 @@ function buildRailStation(layout){
    const a=sign*(railLength/2-.20);B(a,.42,zz,.20,.78,1.90,C.dark);B(a,.83,zz,.26,.16,1.97,C.rail);
    for(const s of [-1,1])B(a,.83,zz+s*.65,.28,.17,.30,C.gold);
   }
-  streetSolids.push({x:blockX,z:zz,w:railLength/2+.15,d:bedW/2});
+  // Open tracks: no fence geometry or invisible rail-bed barrier. Physical buffer stops only.
+  for(const sign of [-1,1])streetSolids.push({x:blockX+sign*(railLength/2-.20),z:zz,w:.13,d:.985});
   stationAudit.tracks.push({x:blockX,z:zz,w:railLength,d:bedW,gauge:1.52});
-  // Separate rail enclosures leave both public platforms and end paths open.
-  const fenceColor=rgb('53636a'),topColor=rgb('89979a'),half=railLength/2+.18,edge=bedW/2+.055;
-  function fence(a0,c0,a1,c1){
-   const W=Math.abs(a1-a0),D=Math.abs(c1-c0),L=Math.hypot(W,D),ax=(a0+a1)/2,cz=(c0+c1)/2;
-   for(const h of [.17,.91,1.12])B(ax,h,cz,Math.max(.065,W),.052,Math.max(.065,D),h===1.12?topColor:fenceColor);
-   const steps=Math.ceil(L/.24);for(let k=0;k<=steps;k++){const u=k/steps,a=a0+(a1-a0)*u,c=c0+(c1-c0)*u,post=k===0||k===steps||k%10===0;B(a,.60,c,post?.085:.027,1.12,post?.085:.027,fenceColor);}
-   const r={x:blockX+ax,z:cz,w:Math.max(.045,W/2),d:Math.max(.045,D/2)};streetSolids.push(r);stationAudit.fences.push({...r,w:r.w*2,d:r.d*2});
-  }
-  for(const sign of [-1,1]){fence(-half,zz+sign*edge,half,zz+sign*edge);fence(sign*half,zz-edge,sign*half,zz+edge);}
  }
  for(let i=0;i<2;i++){
   const zz=platforms[i],pw=platformWidths[i],length=31.3;
@@ -1430,7 +1422,7 @@ function buildRailStation(layout){
    streetSolids.push({x:blockX+a,z:cc,w:.12,d:.12});
   }
   // Platform marker sign (Roman I and II) from simple extruded lettering.
-  const a=10.6,cc=zz-side*(pw*.24);
+  const a=11.1,cc=zz-side*(pw*.24);
   B(a,1.30,cc,.06,2.6,.06,C.metal);B(a,2.12,cc,1.18,.46,.09,C.blue);
   for(const t of [-1,1]){const c=cc+t*.051;for(let k=0;k<=i;k++)B(a+(k-i/2)*.17,2.12,c,.065,.27,.012,C.white, .2);B(a,2.27,c,i===0?.19:.36,.035,.012,C.white);B(a,1.97,c,i===0?.19:.36,.035,.012,C.white);}
   streetSolids.push({x:blockX+a,z:cc,w:.09,d:.09});stationAudit.platforms.push({x:blockX,z:zz,w:length,d:pw,number:i+1});

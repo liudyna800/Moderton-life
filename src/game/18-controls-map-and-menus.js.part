@@ -110,7 +110,7 @@ function editionNotes(){
 }
 function forecastPanel(fromMenu=false){
  const nextHour=Math.floor(minutes/60)*60;
- panel('<div class="journalTag">МЕТЕОСЛУЖБА МОДЕРТОНА</div><h2 class="journalTitle">Погода в городе</h2><p>День '+day+' · '+fmtNpcTime(Math.floor(minutes))+' · '+weather.name+'</p><div class="forecastRows" id="forecastRows"></div><button id="back">'+(fromMenu?'В меню':'Вернуться на улицу')+'</button>');
+ panel('<div class="journalTag">МЕТЕОСЛУЖБА ДЖОНСОНА</div><h2 class="journalTitle">Погода в городе</h2><p>День '+day+' · '+fmtNpcTime(Math.floor(minutes))+' · '+weather.name+'</p><div class="forecastRows" id="forecastRows"></div><button id="back">'+(fromMenu?'В меню':'Вернуться на улицу')+'</button>');
  for(let k=1;k<=5;k++){
   const at=nextHour+k*60,d=day+Math.floor(at/1440),clock=at%1440,w=weatherAt(d,clock+10),btn=document.createElement('button');
   btn.innerHTML='<span>'+fmtNpcTime(clock)+'</span><strong>'+w.icon+' '+w.name+'</strong><small>Подождать</small>';
@@ -133,7 +133,7 @@ function newspaperPanel(){
  ['Встречаемся под часами','На автобусных остановках появились часы. Если начнётся дождь, под тем же навесом можно встретить соседей.'],
  ['Город в мелочах','Номер на зелёном указателе поможет узнать квартал. Присмотритесь к асфальту во дворах — там встречаются классики.']
  ][(day-1)%3];
- panel('<article class="paper"><div class="paperRule">МЕСТНАЯ ПРЕССА <span>ВЫПУСК № '+String(day).padStart(3,'0')+'</span></div><h2>Модертонский вестник</h2><div class="paperRule">Городская газета <span>День '+day+'</span></div><h3>'+report[0]+'</h3><p>'+report[1]+'</p><h4>Город сейчас · '+fmtNpcTime(Math.floor(minutes))+'</h4><p>На рабочих местах '+busy+' жителей. Открыто заведений — '+open.length+' из '+businessBuildings.length+'.</p><h4>Бюро погоды</h4><p>Сейчас '+weather.name.toLowerCase()+'. Прогноз на следующий час — '+next.name.toLowerCase()+'.</p><div class="paperRule">Прочитано выпусков <span>'+papersRead+'</span></div></article><button id="back">Свернуть газету</button>');
+ panel('<article class="paper"><div class="paperRule">МЕСТНАЯ ПРЕССА <span>ВЫПУСК № '+String(day).padStart(3,'0')+'</span></div><h2>Вестник Джонсона</h2><div class="paperRule">Городская газета <span>День '+day+'</span></div><h3>'+report[0]+'</h3><p>'+report[1]+'</p><h4>Город сейчас · '+fmtNpcTime(Math.floor(minutes))+'</h4><p>На рабочих местах '+busy+' жителей. Открыто заведений — '+open.length+' из '+businessBuildings.length+'.</p><h4>Бюро погоды</h4><p>Сейчас '+weather.name.toLowerCase()+'. Прогноз на следующий час — '+next.name.toLowerCase()+'.</p><div class="paperRule">Прочитано выпусков <span>'+papersRead+'</span></div></article><button id="back">Свернуть газету</button>');
  $('back').onclick=hidePanel;
 }
 
@@ -479,8 +479,8 @@ function drawMiniNavigation(b,level){
  map.fillStyle='#e8f7ec';map.font='bold 10px system-ui';map.textAlign='left';map.fillText('ЭТАЖ '+(player.floor+1),7,13);
 }
 function cityMapPanel(){
- panel(`<section class="navigationPanel cityAtlas"><div class="atlasHeader"><div><div class="atlasKicker">MODERTON · НАВИГАЦИЯ</div><h2>Карта города</h2><span class="atlasSub">Районы, адреса и пешие маршруты</span></div><button id="navClose" aria-label="Закрыть карту">В игру <span>×</span></button></div>
- <div class="atlasLayout"><div class="atlasMapColumn"><div class="cityMapFrame atlasFrame"><canvas id="cityMap" width="960" height="780" aria-label="Интерактивная карта Модертона"></canvas>
+ panel(`<section class="navigationPanel cityAtlas"><div class="atlasHeader"><div><div class="atlasKicker">ДЖОНСОН · ШТАТ МОДЕРТОН</div><h2>Карта Джонсона</h2><span class="atlasSub">Районы, адреса и пешие маршруты</span></div><button id="navClose" aria-label="Закрыть карту">В игру <span>×</span></button></div>
+ <div class="atlasLayout"><div class="atlasMapColumn"><div class="cityMapFrame atlasFrame"><canvas id="cityMap" width="960" height="780" aria-label="Интерактивная карта Джонсона"></canvas>
  <div class="navZoom"><button id="navPlus" aria-label="Приблизить">+</button><button id="navMinus" aria-label="Отдалить">−</button><button id="navLocate" aria-label="Моё положение">◎</button><button id="navReset" aria-label="Весь город">▣</button></div><span id="navScale" class="atlasScale"></span><span class="atlasNorth">Север сверху</span></div>
  <div class="atlasRoute"><div><span class="atlasKicker">МАРШРУТ</span><p id="navStatus" role="status"></p></div><button id="removePin">Сбросить</button></div></div>
  <aside class="atlasSidebar"><label class="atlasSearch"><span>Поиск места</span><input id="navSearch" type="search" placeholder="Дом, магазин, банкомат…" autocomplete="off"></label>
