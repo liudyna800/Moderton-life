@@ -2476,19 +2476,35 @@ function buildRailStation(layout){
  // Shared geometry kit for contoured upholstery and bent metal frames.
  const modelAudit={tubes:0,contours:0};
  function tube(points,radius,col,N=10,out=mesh,glow=0){
-  const pts=points.map(p=>P(...p)),rings=[];
-  for(let i=0;i<pts.length;i++){
-   const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],v=norm(b.map((x,k)=>x-a[k])),axis=Math.abs(v[1])>.9?[1,0,0]:[0,1,0];
-   const U=norm([v[1]*axis[2]-v[2]*axis[1],v[2]*axis[0]-v[0]*axis[2],v[0]*axis[1]-v[1]*axis[0]]);
-   const V=[v[1]*U[2]-v[2]*U[1],v[2]*U[0]-v[0]*U[2],v[0]*U[1]-v[1]*U[0]];
-   rings.push(Array.from({length:N},(_,j)=>{const t=j*2*Math.PI/N,n=U.map((u,k)=>u*Math.cos(t)+V[k]*Math.sin(t));return {p:pts[i].map((x,k)=>x+n[k]*radius),n};}));
-  }
-  for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){
-   const k=(j+1)%N,A=rings[i][j],B=rings[i][k],D=rings[i+1][k],E=rings[i+1][j];
-   quad(A.p,B.p,D.p,E.p,norm(A.n.map((x,k)=>x+B.n[k]+D.n[k]+E.n[k])),col,glow,out);
-  }
-  modelAudit.tubes++;
+ const pts=[];
+ for(const p of points.map(p=>P(...p)))if(!pts.length||Math.hypot(...p.map((v,k)=>v-pts[pts.length-1][k]))>1e-6)pts.push(p);
+ if(pts.length<2||radius<=0)return;
+ const dot=(a,b)=>a.reduce((sum,v,k)=>sum+v*b[k],0),cross3=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const sub=(a,b)=>a.map((v,k)=>v-b[k]),unit=v=>{const L=Math.hypot(...v);return L>1e-8?v.map(a=>a/L):[0,0,0];};
+ const rings=[],tangents=[];let U=null;
+ for(let i=0;i<pts.length;i++){
+  const incoming=i?unit(sub(pts[i],pts[i-1])):unit(sub(pts[1],pts[0])),outgoing=i<pts.length-1?unit(sub(pts[i+1],pts[i])):incoming;
+  let T=unit(incoming.map((v,k)=>v+outgoing[k]));if(Math.hypot(...T)<.5)T=outgoing;
+  // Transport the previous frame instead of changing its reference axis at a
+  // fixed slope. This avoids twisted and crossed rings on upright braces.
+  const ref=Math.abs(T[1])>.85?[1,0,0]:[0,1,0];
+  const prior=U;
+  if(U){const projection=dot(U,T);U=unit(U.map((v,k)=>v-projection*T[k]));}
+  if(!U||Math.hypot(...U)<.5)U=unit(cross3(T,ref));
+  if(prior&&dot(prior,U)<0)U=U.map(v=>-v);
+  const V=unit(cross3(T,U));tangents.push(T);
+  rings.push(Array.from({length:N},(_,j)=>{const t=j*2*Math.PI/N,n=U.map((u,k)=>u*Math.cos(t)+V[k]*Math.sin(t));return {p:pts[i].map((v,k)=>v+n[k]*radius),n};}));
  }
+ // Use shared rings, consistent winding, and independent finite face normals.
+ for(let i=0;i<rings.length-1;i++)for(let j=0;j<N;j++){
+  const k=(j+1)%N,A=rings[i][j],B=rings[i][k],D=rings[i+1][k],E=rings[i+1][j];
+  const expected=unit(A.n.map((v,k)=>v+B.n[k]+D.n[k]+E.n[k]));
+  const face=(a,b,c)=>{let n=unit(cross3(sub(b,a),sub(c,a)));if(Math.hypot(...n)<.5)return;if(dot(n,expected)<0){n=n.map(v=>-v);tri(a,c,b,n,col,glow,out);}else tri(a,b,c,n,col,glow,out);};
+  face(A.p,B.p,D.p);face(A.p,D.p,E.p);
+ }
+ // Do not emit internal caps where separate metal components meet.
+ modelAudit.tubes++;
+}
  function cushion(a,c,face,rows,col){
   const N=16,rings=rows.map(([h,ww,dd,offset])=>Array.from({length:N},(_,j)=>{
    const t=j*Math.PI*2/N,f=v=>Math.sign(v)*Math.pow(Math.abs(v),.42);
@@ -2873,7 +2889,22 @@ function buildRailStation(layout){
  const ST=(pts,r,col,N=10)=>tube(pts.map(([a,h,c])=>[blockX+a-x,g+h-y,(c-z)/front]),r,col,N,S);
  const SC=(a,h,c,W,H,D,col,r=.02,glow=0)=>modertonFurnitureShape((u,v,k)=>[blockX+a+u,g+h+v,c+k],(A,B,D,E,n,col)=>E?quad(A,B,D,E,n,col,glow,S):tri(A,B,D,n,col,glow,S),0,0,0,W,H,D,col,r);
  const textStreet=(str,a,h,c,W,H,col,side=1)=>lettering(str,blockX+a-x,g+h-y,(c-z)/front,W,H,col,side*front,'z',S);
- const outsideAudit={canopyBays:0,platformClocks:0,platformSigns:0,forecourtFixtures:0,ballastFacets:0,bufferStops:0,roofPanels:0};
+ // One continuous turned profile per support, with no coincident disk at
+ // the shaft/foot/collar seams. Preserve the original metal and stone palette.
+ function streetPost(a,c,rings,N=20){
+  const F=(r,h,t)=>[blockX+a+r*Math.cos(t),g+h,c+r*Math.sin(t)];
+  for(let k=1;k<rings.length;k++){
+   const [lo,r0]=rings[k-1],[hi,r1,col]=rings[k];
+   for(let j=0;j<N;j++){
+    const t=j*2*Math.PI/N,u=(j+1)*2*Math.PI/N,m=(t+u)/2;
+    const n=hi===lo?[0,r1<r0?1:-1,0]:norm([Math.cos(m),(r0-r1)/(hi-lo),Math.sin(m)]);
+    quad(F(r0,lo,t),F(r0,lo,u),F(r1,hi,u),F(r1,hi,t),n,col);
+   }
+  }
+  const [h,r,col]=rings[rings.length-1];
+  for(let j=0;j<N;j++)tri([blockX+a,g+h,c],F(r,h,j*2*Math.PI/N),F(r,h,(j+1)*2*Math.PI/N),[0,1,0],col);
+ }
+ const outsideAudit={canopyBays:0,platformClocks:0,platformSigns:0,forecourtFixtures:0,ballastFacets:0,bufferStops:0,roofPanels:0,continuousSupports:0,stableTubeFrames:true};
  stationAudit.exterior=outsideAudit;
  // Decorative paving remains flat; objects are placed only within the rotated block's pavement.
  const stationScale=compact?.46:1,stationShift=compact?-9.1:0;
@@ -3033,9 +3064,10 @@ function buildRailStation(layout){
   }
   for(let a=-9;a<=9;a+=4.5){
    const postZ=zz-side*(pw*.30);
-   parkCylinder(blockX+a,postZ,g+.025,g+.14,.15,.12,granite,12);
-   parkCylinder(blockX+a,postZ,g+.14,g+2.52,.075,.065,C.metal,16);
-   SC(a,2.51,postZ,.22,.14,.22,navy,.025);
+   streetPost(a,postZ,[[.026,.15,granite],[.065,.15,granite],[.14,.12,granite],[.14,.075,granite],[.18,.075,C.metal],[2.43,.065,C.metal],[2.47,.09,navy],[2.56,.09,navy]],20);
+   // The shaft ends under the collar; support profile has no overlapping caps.
+   SC(a,2.595,postZ,.22,.07,.22,navy,.015);
+   outsideAudit.continuousSupports++;
    for(const k of [-1,1]){
     const t=k*.66,edgeZ=roofZ+t*shelterW/2,top=roofY(t)-thick-.12;
     ST([[a,2.19,postZ],[a,2.43,postZ+(edgeZ-postZ)*.45],[a,top,edgeZ]],.035,C.steel,12);
@@ -3044,41 +3076,54 @@ function buildRailStation(layout){
    for(const u of [-.30,.30])ST([[a+u,2.90,roofZ],[a+u,2.65,roofZ]],.014,C.steel,8);
    SC(a,2.63,roofZ,.96,.095,.23,navy,.03);
    SC(a,2.568,roofZ,.84,.029,.16,C.white,.012,1.8);
-   for(const k of [-1,1])B(a+k*.082,.145,postZ,.028,.015,.028,C.steel);
+   for(const k of [-1,1])B(a+k*.101,.151,postZ,.025,.022,.025,C.steel);
    streetSolids.push({x:blockX+a,z:postZ,w:.15,d:.15});
   }
   for(const a of [-9,9]){
    const c=zz-side*(pw*.30),out=roofZ-side*(shelterW/2+.041);
-   ST([[a+.095,2.735,out],[a+.095,2.60,out],[a+.095,2.48,c],[a+.095,.20,c],[a+.16,.12,c]],.024,navy,10);
+   ST([[a+.16,2.735,out],[a+.16,2.60,out],[a+.16,2.48,c],[a+.16,.20,c],[a+.22,.12,c]],.024,navy,12);
+   for(const h of [.48,1.35,2.18])B(a+.105,h,c,.065,.024,.045,C.metal);
   }
   if(!compact){
    for(const a of [-6.75,2.25,6.75]){
     const cc=zz-side*.64;
-    for(const u of [-.75,.75]){const xx=blockX+a+u,localA=xx-x,localC=(cc-z)/front;
-     tube([[localA,g-y+.07,localC-side*.14/front],[localA,g-y+.24,localC],[localA,g-y+.46,localC],[localA,g-y+.70,localC-side*.21/front]],.035,C.steel,10,S);
-     B(a+u,.055,cc,.22,.07,.34,C.dark);}
-    for(let j=0;j<4;j++){B(a,.47,cc+(j-1.5)*.092,1.88,.062,.082,C.wood);for(const k of [-.75,.75])B(a+k,.506,cc+(j-1.5)*.092,.022,.009,.022,C.steel);}
-    for(let j=0;j<3;j++)B(a,.65+j*.103,cc-side*(.20+j*.014),1.88,.085,.059,C.wood);
+    for(const u of [-.75,.75]){
+     const leg=a+u;
+     // Bent tubular bench legs and backrest struts, one continuous sweep
+     // each, with the ends embedded in distinct mounting plates.
+     ST([[leg,.083,cc-side*.14],[leg,.24,cc],[leg,.40,cc],[leg,.455,cc-side*.03],[leg,.58,cc-side*.19],[leg,.83,cc-side*.23]],.032,C.steel,12);
+     SC(leg,.056,cc,.22,.066,.34,C.dark,.012);
+     B(leg,.423,cc,.12,.036,.34,navy);
+    }
+    for(let j=0;j<4;j++){const c=cc+(j-1.5)*.092;SC(a,.47,c,1.88,.062,.082,C.wood,.012);for(const k of [-.75,.75])B(a+k,.506,c,.022,.009,.022,C.steel);}
+    for(let j=0;j<3;j++)SC(a,.65+j*.103,cc-side*(.20+j*.014),1.88,.085,.059,C.wood,.010);
     streetSolids.push({x:blockX+a,z:cc,w:.96,d:.30});
    }
   }
   for(const a of [-13.25,13.25]){
-   const cc=zz-side*(pw*.28);parkCylinder(blockX+a,cc,g+.025,g+.15,.14,.10,C.plinth,14);parkCylinder(blockX+a,cc,g+.15,g+2.35,.054,.039,C.metal,16);
-   parkCylinder(blockX+a,cc,g+2.35,g+2.41,.11,.16,navy,16);
-   parkCylinder(blockX+a,cc,g+2.41,g+2.53,.155,.13,C.white,20,streetLampLens);
-   parkCylinder(blockX+a,cc,g+2.53,g+2.59,.165,.095,navy,16);
+   const cc=zz-side*(pw*.28);
+   streetPost(a,cc,[[.026,.14,C.plinth],[.15,.10,C.plinth],[.15,.054,C.plinth],[2.32,.039,C.metal],[2.35,.075,navy],[2.405,.16,navy]],20);
+   // Noncoincident interfaces between the lamp lens and its metal housing.
+   parkCylinder(blockX+a,cc,g+2.405,g+2.53,.155,.13,C.white,20,streetLampLens,false);
+   parkCylinder(blockX+a,cc,g+2.53,g+2.59,.165,.095,navy,20);
+   outsideAudit.continuousSupports++;
    lampRecords.push({x:blockX+a,z:cc,g,headX:blockX+a,headY:g+2.47,headZ:cc,model:'park'});
    streetSolids.push({x:blockX+a,z:cc,w:.12,d:.12});
   }
   // Readable double-sided platform signs and circular clocks, supported by the canopy.
   const signPostZ=zz-side*(pw*.30);
-  clockStreet(0,2.19,signPostZ,.24);
+  // The old clock face occupied the shaft itself. Move it beside the column
+  // and attach a short mounting arm to the clock's rim.
+  const clockA=.39;
+  ST([[.060,2.19,signPostZ],[clockA-.215,2.19,signPostZ]],.027,navy,12);
+  clockStreet(clockA,2.19,signPostZ,.24);
   const a=11.9,cc=zz-side*(pw*.24);
-  parkCylinder(blockX+a,cc,g+.025,g+.12,.12,.09,granite,12);
-  parkCylinder(blockX+a,cc,g+.12,g+2.6,.055,.045,C.metal,12);
-  SC(a,2.17,cc,1.30,.55,.12,navy,.045);
+  streetPost(a,cc,[[.026,.12,granite],[.12,.09,granite],[.12,.055,granite],[1.92,.048,C.metal]],16);
+  // Sign sits on its post; the shaft cannot protrude through the printed faces.
+  SC(a,2.17,cc,1.30,.55,.14,navy,.032);
+  outsideAudit.continuousSupports++;
   for(const k of [-1,1]){
-   const c=cc+k*.067;
+   const c=cc+k*.078;
    B(a,2.33,c,1.20,.18,.008,C.blue);
    textStreet('ПЛАТФОРМА '+(i+1),a,2.33,c+k*.006,1.04,.105,C.white,k);
    textStreet('ДЖОНСОН',a,2.07,c+k*.006,1.02,.135,ivory,k);
@@ -8681,7 +8726,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 231</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 226 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 239</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 239 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
