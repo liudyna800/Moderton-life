@@ -426,7 +426,7 @@ function updateSunShadow(atm,now){
   // Move surfaces away from their own light-depth samples, especially at low sun angles.
   gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.7,6);
   function caster(buffer,count){
-   if(!count)return;
+   if(!count)return;buffer=resolveWorldStatic(buffer);if(!buffer)return;
    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,12);
    const index=gpuIndexRecords.get(buffer);
    if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);gl.drawElements(gl.TRIANGLES,index.n,index.type,0);}

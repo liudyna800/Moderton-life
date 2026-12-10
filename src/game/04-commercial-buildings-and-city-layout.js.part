@@ -923,10 +923,12 @@ const stationCompact=stationHomeSites.length!==2;
 const stationLayout=stationBlock?{blockX:stationBlock.x,blockZ:stationBlock.z,x:stationBlock.x,z:stationBlock.z+(stationCompact?-13:9.4),w:stationCompact?24:26,d:stationCompact?5.0:8.4,front:stationCompact?-1:1,compact:stationCompact,relocated:stationHomeSites.map(p=>({x:p.x,z:p.z}))}:null;
 // Compact the preexisting street geometry once before the large suburban loop.
 packSuburbStreet();
+let bootHouseCounter=0;
 for(const slot of [-1,1])for(const block of suburbBlocks){
  const region=block.z<-90?'Север':block.z>90?'Юг':block.x<-90?'Запад':'Восток';
  if(block===stationBlock&&stationHomeSites.length===2){const site=stationHomeSites[slot===-1?0:1];buildPrivateHouse(site.x,site.z,privateHouses.length,'Восток · перенесённый квартал');}
  else buildPrivateHouse(block.x+slot*9.2,block.z+(block===stationBlock?8.5:0),privateHouses.length,region+' · '+block.ring+' кольцо');
+ if(lowMemoryBoot&&++bootHouseCounter%3===0){window.modertonBoot?.stage(11.1+.25*bootHouseCounter/(suburbBlocks.length*2),'Создание районов',bootHouseCounter+' / '+suburbBlocks.length*2+' домов');await bootYield();}
 }
 
 // 210: working suburban services, using the same city systems and existing house IDs.

@@ -430,6 +430,7 @@ try{
  if(Object.hasOwn(graphicsPresets,pref))qualityMode=pref;
  if(pref==='auto')localStorage.setItem('moderton-quality-v18',qualityMode);
 }catch{}
+if(safeBoot)qualityMode='fast';
 let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxMode=qualityMode==='megaMax',megaMode=megaMaxMode||qualityMode==='mega',ultraMode=megaMode||qualityMode==='ultra',maxMode=ultraMode||qualityMode==='max',highMode=maxMode||qualityMode==='high',fpsValue=0,frameCount=0,measureStart=0,lastRender=0;
 let npcAccumulator=0, simulationMs=0, simulationTicks=0;
 // Adapt only simulation cadence when CPU time is high, independent of rendering preset.

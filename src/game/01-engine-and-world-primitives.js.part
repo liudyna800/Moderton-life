@@ -1,4 +1,4 @@
-(()=>{'use strict';
+(async()=>{'use strict';
 var cityAudio=null,cityLife=null;
 const npcDialogueAI=modertonDialogueAI();
 // Chrome on Windows can pay an extra resolve cost when compositing the game canvas.
@@ -10,6 +10,9 @@ function useDesktopCanvasAntialiasing(mobile,navigator){
  return !chrome;
 }
 const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
+const safeBoot=new URLSearchParams(location.search).get('safe')==='1';
+const lowMemoryBoot=mobile||safeBoot||(Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4);
+const bootYield=()=>new Promise(resolve=>setTimeout(resolve,0));
 const {VS, FS, shadowUniforms, shadowLighting, waterUniforms, waterHelpers}=modertonWorldShaders;
 function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}const fullFragmentPrecision=!realGL||Boolean(gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision);
 let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
