@@ -14,8 +14,14 @@ function uploadDynamic(buffer, vertices){
 function deleteStaticBuffer(buffer){if(!buffer)return;const index=gpuIndexRecords.get(buffer),vao=gpuVaos.get(buffer);if(vao&&gpuVaoExt)gpuVaoExt.deleteVertexArrayOES(vao);if(index?.ib)gl.deleteBuffer(index.ib);gl.deleteBuffer(buffer);gpuVaos.delete(buffer);gpuIndexRecords.delete(buffer);}const gpuAudit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
 function uploadStatic(data){const buffer=gl.createBuffer();if(fallback)return buffer;const src=data instanceof Float32Array?data:new Float32Array(data),n=src.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
  if(n<90||(!gpuIndexExt&&n>65535)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n),heads=new Map(),next=new Int32Array(n);let u=0;
- for(let i=0;i<n;i++){let off=i*10,h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);let j=heads.get(h);while(j!==undefined&&j>=0){let equal=true;for(let k=0;k<10;k++)if(ob[j*10+k]!==bits[off+k]){equal=false;break;}if(equal)break;j=next[j];}if(j===undefined||j<0){j=u++;next[j]=heads.get(h)??-1;heads.set(h,j);for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;}
+ // Typed open-addressing hash table avoids per-vertex Map objects.
+ const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n);
+ let tableSize=1;while(tableSize<n*1.5)tableSize*=2;
+ const heads=new Uint32Array(tableSize),mask=tableSize-1;let u=0;
+ for(let i=0;i<n;i++){const off=i*10;let h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);
+  let slot=(h^(h>>>16))&mask,j=-1;while(heads[slot]){const candidate=heads[slot]-1;let equal=true;for(let k=0;k<10;k++)if(ob[candidate*10+k]!==bits[off+k]){equal=false;break;}if(equal){j=candidate;break;}slot=(slot+1)&mask;}
+  if(j<0){j=u++;heads[slot]=j+1;for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;
+ }
  const use16=u<=65536,idx=use16?new Uint16Array(indices):indices;const cost=u*40+idx.byteLength;if(cost>=src.byteLength||(!use16&&!gpuIndexExt)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
  gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,u*10),gl.STATIC_DRAW);const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuIndexRecords.set(buffer,{ib,n,type:use16?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});gpuAudit.originalVertices+=n;gpuAudit.uniqueVertices+=u;gpuAudit.indexedMeshes++;gpuAudit.bytesSaved+=src.byteLength-cost;return buffer;
 }
@@ -141,19 +147,24 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
-function packStreetChunks(sources){
- const bins=new Map();
- const keyFor=(a,i)=>Math.floor((a[i]+a[i+10]+a[i+20])/67.5)+','+Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5);
- for(const a of sources)for(let i=0;i<a.length;i+=30){const key=keyFor(a,i);let b=bins.get(key);if(!b)bins.set(key,b={length:0,offset:0,data:null});b.length+=30;}
- for(const b of bins.values())b.data=new Float32Array(b.length);
- for(const a of sources)for(let i=0;i<a.length;i+=30){const b=bins.get(keyFor(a,i));for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;}
- return bins;
+function streamStreetChunks(sources,emit,cap=90000){
+ cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
+ const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
+ for(let si=0;si<sources.length;si++){const a=sources[si];if(!a)continue;
+  for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
+   let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
+   for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
+  }
+  sources[si]=null;if(Array.isArray(a))a.length=0;
+ }
+ for(const [key,b] of bins){flush(b);bins.delete(key);}return {peak,emitted};
 }
 if(!fallback){
- const bins=packStreetChunks([...packedSuburbStreet,S]);
- packedSuburbStreet.length=0;S.length=0;
- for(const [key,b] of bins){const ar=b.data;streetChunks.push({buffer:uploadStatic(ar),count:ar.length,bounds:meshBounds(ar)});bins.delete(key);}
-}else{packedSuburbStreet.length=0;S.length=0;}
+ packedSuburbStreet.push(S);
+ const report=streamStreetChunks(packedSuburbStreet,ar=>streetChunks.push({buffer:uploadStatic(ar),count:ar.length,bounds:meshBounds(ar)}));
+ bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
+}
+packedSuburbStreet.length=0;S.length=0;
 function appendShellGlass(out,glass){
  const seen=new Set();
  for(let i=0;i+29<glass.length;i+=30){
@@ -195,13 +206,13 @@ function privateInteriorBuffer(f){
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
  while(privateInteriorCache.size>=privateInteriorLimit()){
   const victim=privateInteriorCache.keys().next().value;
-  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.byteLength;
+  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.length*4;
   victim.buffer=null;privateInteriorCache.delete(victim);privateInteriorAudit.evictions++;
  }
  // Avoid expensive per-frame index construction on a newly visible house.
  f.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,f.buffer);
- gl.bufferData(gl.ARRAY_BUFFER,f.privateInteriorData,gl.STATIC_DRAW);
- privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.byteLength;
+ gl.bufferData(gl.ARRAY_BUFFER,unpackHouseVertices(f.privateInteriorData),gl.STATIC_DRAW);
+ privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.length*4;
  return f.buffer;
 }
 function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
@@ -227,18 +238,19 @@ function createRoomRenderBuffers(b,f,data){
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=part.data;}else if((b.centralRetail||b.station)){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
+  if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
   part.data=null;
  }
  return split.common;
 }
 for(const b of buildings)for(const f of b.floors){
+ if(f.packedHouse)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
  if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=uploadStatic(exterior);f.glassCount=exterior.length;

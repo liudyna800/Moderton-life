@@ -579,11 +579,36 @@ function packSuburbStreet(start=0){
  for(let i=0;i<data.length;i++)data[i]=S[start+i];
  packedSuburbStreet.push(data);suburbAudit.packedStreetBytes+=data.byteLength;S.length=start;
 }
+// Exact float32 vertex packing; release temporary house geometry immediately.
+const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,streetStagingPeakBytes:0,interiorRawBytes:0,interiorPackedBytes:0};
+function packHouseVertices(data){
+ const n=data.length/10,xyz=new Float32Array(n*3),ids=new Uint16Array(n),dict=[],lookup=new Map(),links=[];
+ const attr=new Float32Array(7),bits=new Uint32Array(attr.buffer);
+ for(let i=0;i<n;i++){
+  const a=i*10,p=i*3;xyz[p]=data[a];xyz[p+1]=data[a+1];xyz[p+2]=data[a+2];
+  let hash=2166136261;
+  for(let k=0;k<7;k++){attr[k]=data[a+3+k];hash=Math.imul(hash^bits[k],16777619);}
+  let id=lookup.get(hash);
+  while(id!==undefined&&id>=0){let same=true;for(let k=0;k<7;k++)if(!Object.is(attr[k],dict[id*7+k])){same=false;break;}if(same)break;id=links[id];}
+  if(id===undefined||id<0){id=dict.length/7;if(id>=65536)return data instanceof Float32Array?data:new Float32Array(data);links[id]=lookup.get(hash)??-1;lookup.set(hash,id);for(let k=0;k<7;k++)dict.push(attr[k]);}
+  ids[i]=id;
+ }
+ const attributes=new Float32Array(dict),byteLength=xyz.byteLength+ids.byteLength+attributes.byteLength;
+ return byteLength<data.length*4?{xyz,ids,attributes,length:data.length,byteLength}:data instanceof Float32Array?data:new Float32Array(data);
+}
+function unpackHouseVertices(data){
+ if(data instanceof Float32Array)return data;
+ const out=new Float32Array(data.length),{xyz,ids,attributes}=data;
+ for(let i=0;i<ids.length;i++){const a=i*10,p=i*3,d=ids[i]*7;out[a]=xyz[p];out[a+1]=xyz[p+1];out[a+2]=xyz[p+2];for(let k=0;k<7;k++)out[a+3+k]=attributes[d+k];}
+ return out;
+}
 function packHouseFloor(b,f){
  // Complete trim before packing; future GPU preparation must not append to typed arrays.
  modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
- f.mesh=new Float32Array(f.mesh);
+ const rawBytes=f.mesh.length*4;
+ f.mesh=packHouseVertices(f.mesh);
  f.packedHouse=true;suburbAudit.packedHouseBytes+=f.mesh.byteLength;
+ bootMemoryAudit.houseRawBytes+=rawBytes;bootMemoryAudit.housePackedBytes+=f.mesh.byteLength;
 }
 
 function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}

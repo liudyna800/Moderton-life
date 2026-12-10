@@ -1796,11 +1796,36 @@ function packSuburbStreet(start=0){
  for(let i=0;i<data.length;i++)data[i]=S[start+i];
  packedSuburbStreet.push(data);suburbAudit.packedStreetBytes+=data.byteLength;S.length=start;
 }
+// Exact float32 vertex packing; release temporary house geometry immediately.
+const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,streetStagingPeakBytes:0,interiorRawBytes:0,interiorPackedBytes:0};
+function packHouseVertices(data){
+ const n=data.length/10,xyz=new Float32Array(n*3),ids=new Uint16Array(n),dict=[],lookup=new Map(),links=[];
+ const attr=new Float32Array(7),bits=new Uint32Array(attr.buffer);
+ for(let i=0;i<n;i++){
+  const a=i*10,p=i*3;xyz[p]=data[a];xyz[p+1]=data[a+1];xyz[p+2]=data[a+2];
+  let hash=2166136261;
+  for(let k=0;k<7;k++){attr[k]=data[a+3+k];hash=Math.imul(hash^bits[k],16777619);}
+  let id=lookup.get(hash);
+  while(id!==undefined&&id>=0){let same=true;for(let k=0;k<7;k++)if(!Object.is(attr[k],dict[id*7+k])){same=false;break;}if(same)break;id=links[id];}
+  if(id===undefined||id<0){id=dict.length/7;if(id>=65536)return data instanceof Float32Array?data:new Float32Array(data);links[id]=lookup.get(hash)??-1;lookup.set(hash,id);for(let k=0;k<7;k++)dict.push(attr[k]);}
+  ids[i]=id;
+ }
+ const attributes=new Float32Array(dict),byteLength=xyz.byteLength+ids.byteLength+attributes.byteLength;
+ return byteLength<data.length*4?{xyz,ids,attributes,length:data.length,byteLength}:data instanceof Float32Array?data:new Float32Array(data);
+}
+function unpackHouseVertices(data){
+ if(data instanceof Float32Array)return data;
+ const out=new Float32Array(data.length),{xyz,ids,attributes}=data;
+ for(let i=0;i<ids.length;i++){const a=i*10,p=i*3,d=ids[i]*7;out[a]=xyz[p];out[a+1]=xyz[p+1];out[a+2]=xyz[p+2];for(let k=0;k<7;k++)out[a+3+k]=attributes[d+k];}
+ return out;
+}
 function packHouseFloor(b,f){
  // Complete trim before packing; future GPU preparation must not append to typed arrays.
  modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
- f.mesh=new Float32Array(f.mesh);
+ const rawBytes=f.mesh.length*4;
+ f.mesh=packHouseVertices(f.mesh);
  f.packedHouse=true;suburbAudit.packedHouseBytes+=f.mesh.byteLength;
+ bootMemoryAudit.houseRawBytes+=rawBytes;bootMemoryAudit.housePackedBytes+=f.mesh.byteLength;
 }
 
 function suburbSurface(x,z,w,d,color){box(x,paveY-.12,z,w,.24,d,color);}
@@ -3267,8 +3292,14 @@ function uploadDynamic(buffer, vertices){
 function deleteStaticBuffer(buffer){if(!buffer)return;const index=gpuIndexRecords.get(buffer),vao=gpuVaos.get(buffer);if(vao&&gpuVaoExt)gpuVaoExt.deleteVertexArrayOES(vao);if(index?.ib)gl.deleteBuffer(index.ib);gl.deleteBuffer(buffer);gpuVaos.delete(buffer);gpuIndexRecords.delete(buffer);}const gpuAudit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
 function uploadStatic(data){const buffer=gl.createBuffer();if(fallback)return buffer;const src=data instanceof Float32Array?data:new Float32Array(data),n=src.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
  if(n<90||(!gpuIndexExt&&n>65535)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n),heads=new Map(),next=new Int32Array(n);let u=0;
- for(let i=0;i<n;i++){let off=i*10,h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);let j=heads.get(h);while(j!==undefined&&j>=0){let equal=true;for(let k=0;k<10;k++)if(ob[j*10+k]!==bits[off+k]){equal=false;break;}if(equal)break;j=next[j];}if(j===undefined||j<0){j=u++;next[j]=heads.get(h)??-1;heads.set(h,j);for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;}
+ // Typed open-addressing hash table avoids per-vertex Map objects.
+ const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n);
+ let tableSize=1;while(tableSize<n*1.5)tableSize*=2;
+ const heads=new Uint32Array(tableSize),mask=tableSize-1;let u=0;
+ for(let i=0;i<n;i++){const off=i*10;let h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);
+  let slot=(h^(h>>>16))&mask,j=-1;while(heads[slot]){const candidate=heads[slot]-1;let equal=true;for(let k=0;k<10;k++)if(ob[candidate*10+k]!==bits[off+k]){equal=false;break;}if(equal){j=candidate;break;}slot=(slot+1)&mask;}
+  if(j<0){j=u++;heads[slot]=j+1;for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;
+ }
  const use16=u<=65536,idx=use16?new Uint16Array(indices):indices;const cost=u*40+idx.byteLength;if(cost>=src.byteLength||(!use16&&!gpuIndexExt)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
  gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,u*10),gl.STATIC_DRAW);const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuIndexRecords.set(buffer,{ib,n,type:use16?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});gpuAudit.originalVertices+=n;gpuAudit.uniqueVertices+=u;gpuAudit.indexedMeshes++;gpuAudit.bytesSaved+=src.byteLength-cost;return buffer;
 }
@@ -3394,19 +3425,24 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
-function packStreetChunks(sources){
- const bins=new Map();
- const keyFor=(a,i)=>Math.floor((a[i]+a[i+10]+a[i+20])/67.5)+','+Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5);
- for(const a of sources)for(let i=0;i<a.length;i+=30){const key=keyFor(a,i);let b=bins.get(key);if(!b)bins.set(key,b={length:0,offset:0,data:null});b.length+=30;}
- for(const b of bins.values())b.data=new Float32Array(b.length);
- for(const a of sources)for(let i=0;i<a.length;i+=30){const b=bins.get(keyFor(a,i));for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;}
- return bins;
+function streamStreetChunks(sources,emit,cap=90000){
+ cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
+ const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
+ for(let si=0;si<sources.length;si++){const a=sources[si];if(!a)continue;
+  for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
+   let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
+   for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
+  }
+  sources[si]=null;if(Array.isArray(a))a.length=0;
+ }
+ for(const [key,b] of bins){flush(b);bins.delete(key);}return {peak,emitted};
 }
 if(!fallback){
- const bins=packStreetChunks([...packedSuburbStreet,S]);
- packedSuburbStreet.length=0;S.length=0;
- for(const [key,b] of bins){const ar=b.data;streetChunks.push({buffer:uploadStatic(ar),count:ar.length,bounds:meshBounds(ar)});bins.delete(key);}
-}else{packedSuburbStreet.length=0;S.length=0;}
+ packedSuburbStreet.push(S);
+ const report=streamStreetChunks(packedSuburbStreet,ar=>streetChunks.push({buffer:uploadStatic(ar),count:ar.length,bounds:meshBounds(ar)}));
+ bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
+}
+packedSuburbStreet.length=0;S.length=0;
 function appendShellGlass(out,glass){
  const seen=new Set();
  for(let i=0;i+29<glass.length;i+=30){
@@ -3448,13 +3484,13 @@ function privateInteriorBuffer(f){
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
  while(privateInteriorCache.size>=privateInteriorLimit()){
   const victim=privateInteriorCache.keys().next().value;
-  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.byteLength;
+  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.length*4;
   victim.buffer=null;privateInteriorCache.delete(victim);privateInteriorAudit.evictions++;
  }
  // Avoid expensive per-frame index construction on a newly visible house.
  f.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,f.buffer);
- gl.bufferData(gl.ARRAY_BUFFER,f.privateInteriorData,gl.STATIC_DRAW);
- privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.byteLength;
+ gl.bufferData(gl.ARRAY_BUFFER,unpackHouseVertices(f.privateInteriorData),gl.STATIC_DRAW);
+ privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.length*4;
  return f.buffer;
 }
 function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
@@ -3480,18 +3516,19 @@ function createRoomRenderBuffers(b,f,data){
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=part.data;}else if((b.centralRetail||b.station)){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
+  if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=uploadStatic(part.data);
   part.data=null;
  }
  return split.common;
 }
 for(const b of buildings)for(const f of b.floors){
+ if(f.packedHouse)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
  if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=common instanceof Float32Array?common:new Float32Array(common);f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=uploadStatic(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=uploadStatic(shell);}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=uploadStatic(exterior);f.glassCount=exterior.length;
@@ -9985,5 +10022,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={bootMemoryAudit,railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })();
