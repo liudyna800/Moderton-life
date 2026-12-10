@@ -1795,9 +1795,15 @@ const privateHouses=[],suburbLots=[],suburbLanes=[],suburbAudit={houses:0,rooms:
 const packedSuburbStreet=[];
 function packSuburbStreet(start=0){
  if(S.length<=start)return;
- const data=new Float32Array(S.length-start);
- for(let i=0;i<data.length;i++)data[i]=S[start+i];
- packedSuburbStreet.push(data);suburbAudit.packedStreetBytes+=data.byteLength;S.length=start;
+ // Bound temporary allocations even when the whole city centre is in S.
+ const step=180000;
+ for(let from=start;from<S.length;from+=step){
+  const end=Math.min(S.length,from+step),raw=new Float32Array(end-from);
+  for(let i=0;i<raw.length;i++)raw[i]=S[from+i];
+  const data=lowMemoryBoot?packHouseVertices(raw):raw;
+  packedSuburbStreet.push(data);suburbAudit.packedStreetBytes+=data.byteLength;
+ }
+ S.length=start;
 }
 // Exact float32 vertex packing; release temporary house geometry immediately.
 const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,streetStagingPeakBytes:0,interiorRawBytes:0,interiorPackedBytes:0};
@@ -1941,15 +1947,16 @@ function buildPrivateHouse(x,z,index,region){
  }
  // Build with the same bevelled models and ceramic bowls as the apartments.
  // Collision uses a single conservative footprint, not each decorative component.
- function furnish(label,a,c,W,D,H,fx=1,fz=0){
+ function furnish(label,a,c,W,D,H,fx=1,fz=0,output=null){
+  const target=output||mesh;
   const rightX=fz,rightZ=-fx;
   const point=(u,v,t)=>[x+a+u*rightX+t*fx,y+.048+v,z+c+u*rightZ+t*fz];
-  const emit=(A,B,C,E,n,col,g=0)=>E?quad(A,B,C,E,n,col,g,mesh):tri(A,B,C,n,col,g,mesh);
-  function p(u,v,t,ww,hh,dd,col,g=0){const P=point(u,v,t);box(P[0],P[1],P[2],fx?dd:ww,hh,fx?ww:dd,col,g,mesh);}
+  const emit=(A,B,C,E,n,col,g=0)=>E?quad(A,B,C,E,n,col,g,target):tri(A,B,C,n,col,g,target);
+  function p(u,v,t,ww,hh,dd,col,g=0){const P=point(u,v,t);box(P[0],P[1],P[2],fx?dd:ww,hh,fx?ww:dd,col,g,target);}
   p.r=(u,v,t,ww,hh,dd,col,R=.03)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R);
   p.b=(u,v,t,ww,hh,dd,col,R=.04,T=.045)=>modertonFurnitureShape(point,emit,u,v,t,ww,hh,dd,col,R,true,T);
   p.t=(u,v,t,rings,col,N=12,g=0)=>modertonLathe(point,(A,B,C,E,n,color)=>emit(A,B,C,E,n,color,g),u,v,t,rings,col,Math.min(N,12));
-  const before=mesh.length;
+  const before=target.length;
   // Strongly differentiated upholstery, cabinets, and ceramic fixtures.
   const C=label==='Кухонная плита'||label==='Кухонная мойка'?{...colors,timber:accent,stone:rgb('343d40')}:colors;
   if(!modertonFurnitureModel(label,p,fx?D:W,fx?W:D,H,C,false))throw Error('Missing private house furniture: '+label);
@@ -1967,11 +1974,23 @@ function buildPrivateHouse(x,z,index,region){
   }
   // Check real generated geometry, including handles and model bevels.
   let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity;
-  for(let i=before;i<mesh.length;i+=10){minX=Math.min(minX,mesh[i]);maxX=Math.max(maxX,mesh[i]);minY=Math.min(minY,mesh[i+1]);minZ=Math.min(minZ,mesh[i+2]);maxZ=Math.max(maxZ,mesh[i+2]);}
+  for(let i=before;i<target.length;i+=10){minX=Math.min(minX,target[i]);maxX=Math.max(maxX,target[i]);minY=Math.min(minY,target[i+1]);minZ=Math.min(minZ,target[i+2]);maxZ=Math.max(maxZ,target[i+2]);}
   const sx=Math.min(1,W/(maxX-minX)),sz=Math.min(1,D/(maxZ-minZ)),cx=(minX+maxX)/2,cz=(minZ+maxZ)/2;
-  for(let i=before;i<mesh.length;i+=10){mesh[i]=x+a+(mesh[i]-cx)*sx;mesh[i+2]=z+c+(mesh[i+2]-cz)*sz;mesh[i+1]+=y+.048-minY;
-   const n=norm([mesh[i+3]/sx,mesh[i+4],mesh[i+5]/sz]);mesh[i+3]=n[0];mesh[i+4]=n[1];mesh[i+5]=n[2];}
-  furnitureGeometry.push({label,vertices:(mesh.length-before)/10,x:x+a,z:z+c,w:W/2,d:D/2,begin:before,end:mesh.length});
+  for(let i=before;i<target.length;i+=10){target[i]=x+a+(target[i]-cx)*sx;target[i+2]=z+c+(target[i+2]-cz)*sz;target[i+1]+=y+.048-minY;
+   const n=norm([target[i+3]/sx,target[i+4],target[i+5]/sz]);target[i+3]=n[0];target[i+4]=n[1];target[i+5]=n[2];}
+  if(!output)furnitureGeometry.push({label,vertices:(target.length-before)/10,x:x+a,z:z+c,w:W/2,d:D/2,begin:before,end:target.length});
+ }
+ // Store only the furnishing recipe during mobile startup. Collision,
+ // interaction targets, room layout and styles are still created immediately.
+ function placeFurnitureModel(r,label,a,c,W,D,H,fx,fz){
+  if(!lowMemoryBoot){furnish(label,a,c,W,D,H,fx,fz);return;}
+  (r.deferredFurniture??=[]).push([label,a,c,W,D,H,fx,fz]);
+  if(!r.generateFurniture)r.generateFurniture=()=>{
+   const output=[];
+   for(const args of r.deferredFurniture)furnish(...args,output);
+   return new Float32Array(output);
+  };
+  bootMemoryAudit.deferredFurniture=(bootMemoryAudit.deferredFurniture||0)+1;
  }
  function validFurniture(r,a,c,W,D){
   const p={x:x+a,z:z+c,w:W/2,d:D/2};
@@ -1981,7 +2000,7 @@ function buildPrivateHouse(x,z,index,region){
  }
  function fixture(r,name,a,c,W,D,H,actions,fx,fz=0){
   if(!validFurniture(r,a,c,W,D))throw Error('Invalid private furniture layout: '+name);
-  furnish(name==='Ванна'?'Ванна / душ':name,a,c,W,D,H,fx,fz);
+  placeFurnitureModel(r,name==='Ванна'?'Ванна / душ':name,a,c,W,D,H,fx,fz);
   const bound={x:x+a,z:z+c,w:W/2,d:D/2};
   const flatColor=name==='Диван'||name==='Кровать'?upholstery:name==='Ванна'||name==='Раковина'||name==='Унитаз'||name==='Холодильник'?white:timber;
   solids.push(bound);shapes.push({...bound,y:y+H/2,h:H/2,color:'rgb('+flatColor.map(v=>Math.round(v*255)).join(',')+')',kind:'furniture',furnitureLabel:name});
@@ -1993,7 +2012,7 @@ function buildPrivateHouse(x,z,index,region){
  }
  function extra(r,label,a,c,W,D,H,fx,fz){
   if(!validFurniture(r,a,c,W,D))return false;
-  furnish(label,a,c,W,D,H,fx,fz);
+  placeFurnitureModel(r,label,a,c,W,D,H,fx,fz);
   const p={x:x+a,z:z+c,w:W/2,d:D/2};
   solids.push(p);shapes.push({...p,y:y+H/2,h:H/2,color:'#a69882',kind:'furniture'});
   r.furniture.push({name:label,...p,width:fx?D:W,depth:fx?W:D,h:H,fx,fz,yaw:Math.atan2(fx,fz),room:r});
@@ -2143,14 +2162,26 @@ const stationCompact=stationHomeSites.length!==2;
 const stationLayout=stationBlock?{blockX:stationBlock.x,blockZ:stationBlock.z,x:stationBlock.x,z:stationBlock.z+(stationCompact?-13:9.4),w:stationCompact?24:26,d:stationCompact?5.0:8.4,front:stationCompact?-1:1,compact:stationCompact,relocated:stationHomeSites.map(p=>({x:p.x,z:p.z}))}:null;
 // Compact the preexisting street geometry once before the large suburban loop.
 packSuburbStreet();
+ // Finalize and pack central floors before constructing another 112 houses.
+ // Windows remain mutable until the world-light atlas has been built.
+ if(lowMemoryBoot){
+  window.modertonBoot?.stage(11.01,'Сжатие центральных зданий','Освобождение памяти перед созданием районов');
+  for(const b of buildings)for(const f of b.floors||[]){
+   if(!b.church)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+   const original=f.mesh;f.mesh=packHouseVertices(original);f.bootPacked=true;
+   if(Array.isArray(original))original.length=0;
+   await bootYield();
+  }
+ }
 let bootHouseCounter=0;
 for(const slot of [-1,1])for(const block of suburbBlocks){
  const region=block.z<-90?'Север':block.z>90?'Юг':block.x<-90?'Запад':'Восток';
  if(block===stationBlock&&stationHomeSites.length===2){const site=stationHomeSites[slot===-1?0:1];buildPrivateHouse(site.x,site.z,privateHouses.length,'Восток · перенесённый квартал');}
  else buildPrivateHouse(block.x+slot*9.2,block.z+(block===stationBlock?8.5:0),privateHouses.length,region+' · '+block.ring+' кольцо');
- if(lowMemoryBoot&&++bootHouseCounter%3===0){window.modertonBoot?.stage(11.1+.25*bootHouseCounter/(suburbBlocks.length*2),'Создание районов',bootHouseCounter+' / '+suburbBlocks.length*2+' домов');await bootYield();}
+ if(lowMemoryBoot&&(++bootHouseCounter%2===0||bootHouseCounter===suburbBlocks.length*2)){window.modertonBoot?.stage(11.1+.25*bootHouseCounter/(suburbBlocks.length*2),'Создание районов',bootHouseCounter+' / '+suburbBlocks.length*2+' домов');await bootYield();}
 }
 
+if(lowMemoryBoot){window.modertonBoot?.stage(11.36,'Дома готовы','Создание районных магазинов и улиц');await bootYield();}
 // 210: working suburban services, using the same city systems and existing house IDs.
 const suburbShops=[],suburbWalkNodes=[];
 const suburbServiceBlocks=[[-157.5,-22.5],[202.5,22.5],[-22.5,-157.5],[22.5,157.5]];
@@ -2192,6 +2223,7 @@ for(const b of suburbShops){
 Object.assign(suburbAudit,{shops:suburbShops.length,atms:suburbATMCount,walkNodes:suburbWalkNodes.length});
 
 // Build 228 — retail architecture, sculpted furniture and larger destinations.
+if(lowMemoryBoot){packSuburbStreet();window.modertonBoot?.stage(11.39,'Центральные магазины','Подготовка торговых зданий');await bootYield();}
 const centralRetailShops=[],centralRetailAudit={sites:[],skipped:0};
 function findCentralRetailSite(){
  const w=4.8,d=4.2,overlap=(a,b,p=0)=>Math.abs(a.x-b.x)<a.w+b.w+p&&Math.abs(a.z-b.z)<a.d+b.d+p,choices=[];
@@ -3220,7 +3252,9 @@ function buildRailStation(layout){
  packSuburbStreet(streetStart);
  return {building:b,...stationAudit};
 }
+if(lowMemoryBoot){packSuburbStreet();window.modertonBoot?.stage(11.42,'Железнодорожный вокзал','Создание платформ и здания');await bootYield();}
 const railStation=stationLayout?buildRailStation(stationLayout):null;
+if(lowMemoryBoot){window.modertonBoot?.stage(11.44,'Вокзал готов','Подготовка графических буферов');await bootYield();}
 const graffitiAssets=[{"name": "STAY", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-stay-restaurant-overlay-104320/512db557d5f2/image.png?dl=1"}, {"name": "STYLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-style-restaurant-overlay-104320/7331829b8e96/image.png?dl=1"}, {"name": "ECHO", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-echo-bubble-teal-white-night-20261021-170042/8412af3980d6/image.png?dl=1"}, {"name": "FLUX", "url": "https://3d-api.freegameui.net/files/decals/streetart-tagname-flux-wildstyle-lime-purple-night-20261022-005855/f6a2db066089/image.png?dl=1"}, {"name": "GLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-bubble-style-glow-restaurant-overlay-104320/132bf4086df7/image.png?dl=1"}, {"name": "HUSTLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-script-cursive-hustle-restaurant-overlay-145035/277efd318bcb/image.png?dl=1"}, {"name": "RIPPLE", "url": "https://3d-api.freegameui.net/files/decals/graffiti-drip-letters-ripple-restaurant-overlay-145035/ce7bbc45bf82/image.png?dl=1"}, {"name": "FLEX", "url": "https://3d-api.freegameui.net/files/decals/graffiti-handstyle-tag-crown-flex-restaurant-overlay-104320/cff3ae7ef375/image.png?dl=1"}, {"name": "SMILE", "url": "https://3d-api.freegameui.net/files/decals/stage-graffiti-lettering-smile-spraytag-orange-purple-night-20261013-134643/3229f5cb04c2/image.png?dl=1"}, {"name": "FLOW", "url": "https://3d-api.freegameui.net/files/decals/graffiti-wildstyle-flow-restaurant-overlay-104320/1655f7b7b988/image.png?dl=1"}];
 
 // CC0 PNG decals: choose only real, full-height exterior masonry panels.
@@ -3451,7 +3485,7 @@ const streetChunks=[];
 async function streamStreetChunks(sources,emit,cap=90000){
  cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
  const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
- for(let si=0;si<sources.length;si++){const a=sources[si];if(!a)continue;
+ for(let si=0;si<sources.length;si++){const source=sources[si];if(!source)continue;const a=source.xyz?unpackHouseVertices(source):source;
   for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
    let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
    for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
@@ -3505,20 +3539,22 @@ function retailShellOnly(b,inside,eye,edgeDist){
 }
 function privateInteriorLimit(){return lowMemoryBoot?(fastMode?8:16):(fastMode?20:48);}
 function privateInteriorBuffer(f){
- if(!f.privateInteriorData)return f.buffer;
+ if(!f.privateInteriorData&&!f.generateFurniture)return f.buffer;
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
- while(privateInteriorCache.size&&(privateInteriorCache.size>=privateInteriorLimit()||(lowMemoryBoot&&privateInteriorAudit.bytes+f.privateInteriorData.length*4>12*1048576))){
+ const data=f.generateFurniture?f.generateFurniture():unpackHouseVertices(f.privateInteriorData);
+ if(f.generateFurniture){f.count=data.length;bootMemoryAudit.generatedFurnitureRooms=(bootMemoryAudit.generatedFurnitureRooms||0)+1;}
+ const bytes=data.byteLength;
+ while(privateInteriorCache.size&&(privateInteriorCache.size>=privateInteriorLimit()||(lowMemoryBoot&&privateInteriorAudit.bytes+bytes>12*1048576))){
   const victim=privateInteriorCache.keys().next().value;
-  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.length*4;
+  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.gpuBytes;
   victim.buffer=null;privateInteriorCache.delete(victim);privateInteriorAudit.evictions++;
  }
- // Avoid expensive per-frame index construction on a newly visible house.
  f.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,f.buffer);
- gl.bufferData(gl.ARRAY_BUFFER,unpackHouseVertices(f.privateInteriorData),gl.STATIC_DRAW);
- privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.length*4;
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ f.gpuBytes=bytes;privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=bytes;
  return f.buffer;
 }
-function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
+function privateHouseDetailDistance(){return safeBoot?2:lowMemoryBoot?(fastMode?3:6):fastMode?5:megaMode||maxMode||highMode?14:10;}
 // Separate only explicitly recorded furnishing spans. Structural walls, ceilings,
  // exterior glass and shared halls remain in the common mesh.
 function splitRoomMeshes(data,rooms){
@@ -3544,17 +3580,24 @@ function createRoomRenderBuffers(b,f,data){
   if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
   part.data=null;
  }
+ // Furniture is independent from the permanent room mesh. It is regenerated
+ // only on the first visible draw after an eviction; no hidden CPU copy.
+ if(b.privateHouse&&lowMemoryBoot)for(const r of f.rooms){
+  if(!r.generateFurniture)continue;
+  f.roomRenderParts.push({room:r,generateFurniture:r.generateFurniture,count:0,buffer:null,gpuBytes:0,
+   bounds:{a:[r.x-r.w,f.y,r.z-r.d],b:[r.x+r.w,f.y+2.8,r.z+r.d]}});
+ }
  return split.common;
 }
 let bootFloorCounter=0;const bootFloorTotal=buildings.reduce((n,b)=>n+b.floors.length,0);
 for(const b of buildings)for(const f of b.floors){
- if(f.packedHouse)f.mesh=unpackHouseVertices(f.mesh);
+ if(f.packedHouse||f.bootPacked)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
- if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+ if(!b.church&&!f.packedHouse&&!f.bootPacked)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=(f.packedHouse||f.bootPacked)?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=worldStaticBuffer(exterior);f.glassCount=exterior.length;

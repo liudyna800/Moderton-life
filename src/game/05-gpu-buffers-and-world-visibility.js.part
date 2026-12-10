@@ -168,7 +168,7 @@ const streetChunks=[];
 async function streamStreetChunks(sources,emit,cap=90000){
  cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
  const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
- for(let si=0;si<sources.length;si++){const a=sources[si];if(!a)continue;
+ for(let si=0;si<sources.length;si++){const source=sources[si];if(!source)continue;const a=source.xyz?unpackHouseVertices(source):source;
   for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
    let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
    for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
@@ -222,20 +222,22 @@ function retailShellOnly(b,inside,eye,edgeDist){
 }
 function privateInteriorLimit(){return lowMemoryBoot?(fastMode?8:16):(fastMode?20:48);}
 function privateInteriorBuffer(f){
- if(!f.privateInteriorData)return f.buffer;
+ if(!f.privateInteriorData&&!f.generateFurniture)return f.buffer;
  if(privateInteriorCache.has(f)){privateInteriorCache.delete(f);privateInteriorCache.set(f,f.buffer);return f.buffer;}
- while(privateInteriorCache.size&&(privateInteriorCache.size>=privateInteriorLimit()||(lowMemoryBoot&&privateInteriorAudit.bytes+f.privateInteriorData.length*4>12*1048576))){
+ const data=f.generateFurniture?f.generateFurniture():unpackHouseVertices(f.privateInteriorData);
+ if(f.generateFurniture){f.count=data.length;bootMemoryAudit.generatedFurnitureRooms=(bootMemoryAudit.generatedFurnitureRooms||0)+1;}
+ const bytes=data.byteLength;
+ while(privateInteriorCache.size&&(privateInteriorCache.size>=privateInteriorLimit()||(lowMemoryBoot&&privateInteriorAudit.bytes+bytes>12*1048576))){
   const victim=privateInteriorCache.keys().next().value;
-  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.privateInteriorData.length*4;
+  deleteStaticBuffer(victim.buffer);privateInteriorAudit.bytes-=victim.gpuBytes;
   victim.buffer=null;privateInteriorCache.delete(victim);privateInteriorAudit.evictions++;
  }
- // Avoid expensive per-frame index construction on a newly visible house.
  f.buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,f.buffer);
- gl.bufferData(gl.ARRAY_BUFFER,unpackHouseVertices(f.privateInteriorData),gl.STATIC_DRAW);
- privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=f.privateInteriorData.length*4;
+ gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ f.gpuBytes=bytes;privateInteriorCache.set(f,f.buffer);privateInteriorAudit.uploads++;privateInteriorAudit.bytes+=bytes;
  return f.buffer;
 }
-function privateHouseDetailDistance(){return fastMode?5:megaMode||maxMode||highMode?14:10;}
+function privateHouseDetailDistance(){return safeBoot?2:lowMemoryBoot?(fastMode?3:6):fastMode?5:megaMode||maxMode||highMode?14:10;}
 // Separate only explicitly recorded furnishing spans. Structural walls, ceilings,
  // exterior glass and shared halls remain in the common mesh.
 function splitRoomMeshes(data,rooms){
@@ -261,17 +263,24 @@ function createRoomRenderBuffers(b,f,data){
   if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
   part.data=null;
  }
+ // Furniture is independent from the permanent room mesh. It is regenerated
+ // only on the first visible draw after an eviction; no hidden CPU copy.
+ if(b.privateHouse&&lowMemoryBoot)for(const r of f.rooms){
+  if(!r.generateFurniture)continue;
+  f.roomRenderParts.push({room:r,generateFurniture:r.generateFurniture,count:0,buffer:null,gpuBytes:0,
+   bounds:{a:[r.x-r.w,f.y,r.z-r.d],b:[r.x+r.w,f.y+2.8,r.z+r.d]}});
+ }
  return split.common;
 }
 let bootFloorCounter=0;const bootFloorTotal=buildings.reduce((n,b)=>n+b.floors.length,0);
 for(const b of buildings)for(const f of b.floors){
- if(f.packedHouse)f.mesh=unpackHouseVertices(f.mesh);
+ if(f.packedHouse||f.bootPacked)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
- if(!b.church&&!f.packedHouse)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
+ if(!b.church&&!f.packedHouse&&!f.bootPacked)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=f.packedHouse?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=(f.packedHouse||f.bootPacked)?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=worldStaticBuffer(exterior);f.glassCount=exterior.length;
