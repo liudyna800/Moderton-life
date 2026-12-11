@@ -434,6 +434,7 @@ const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
  if(mode!==qualityMode){
+  adaptiveResolution=ModertonEngine.createResolutionGovernor();
   switchWorldProgram(mode);
   lastLightBuilding=undefined;lastLightPower=-1;
  }

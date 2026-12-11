@@ -1,5 +1,32 @@
-const keys={},joy={x:0,y:0};let dragging=null;function resize(){const w=Math.max(1,cv.clientWidth||innerWidth),h=Math.max(1,cv.clientHeight||innerHeight),dpr=devicePixelRatio||1;const device=mobile?0:1;let d=Math.min(dpr,graphics.dpr[device])*graphics.scale;// Keep desktop frame cost bounded even in large browser windows.
-const pixelCap=mobile?graphics.pixels[device]:Math.min(graphics.pixels[device],1920*1080);d=Math.min(d,Math.sqrt(pixelCap/(w*h)));const ww=Math.max(1,Math.round(w*d)),hh=Math.max(1,Math.round(h*d));if(cv.width!==ww||cv.height!==hh){cv.width=ww;cv.height=hh;}gl.viewport(0,0,ww,hh);}
+const keys={},joy={x:0,y:0};let dragging=null;const adaptiveGraphicsKey='moderton-adaptive-fps-v1';
+const adaptiveQuery=new URLSearchParams(location.search).get('fps');
+let adaptiveGraphics=false,adaptiveResolution=ModertonEngine.createResolutionGovernor();
+try{adaptiveGraphics=localStorage.getItem(adaptiveGraphicsKey)==='30';}catch{}
+if(adaptiveQuery==='30'||adaptiveQuery==='fixed')adaptiveGraphics=adaptiveQuery==='30';
+function setAdaptiveGraphics(enabled){
+ adaptiveGraphics=Boolean(enabled);
+ adaptiveResolution=ModertonEngine.createResolutionGovernor();
+ try{localStorage.setItem(adaptiveGraphicsKey,enabled?'30':'fixed');}catch{}
+ if(new URLSearchParams(location.search).has('fps')){
+  const url=new URL(location.href);
+  url.searchParams.delete('fps');
+  history.replaceState(history.state,'',url);
+ }
+ resize();
+}
+function resize(){
+ const w=Math.max(1,cv.clientWidth||innerWidth),h=Math.max(1,cv.clientHeight||innerHeight);
+ const device=mobile?0:1;
+ const pixelCap=mobile?graphics.pixels[device]:Math.min(graphics.pixels[device],1920*1080);
+ let scale=Math.min(Math.min(devicePixelRatio||1,graphics.dpr[device])*graphics.scale,Math.sqrt(pixelCap/(w*h)));
+ if(realGL&&adaptiveGraphics){
+  const floor=Math.min(1,160/(Math.min(w,h)*scale));
+  scale*=Math.max(floor,adaptiveResolution.scale);
+ }
+ const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
+ if(cv.width!==width||cv.height!==height){cv.width=width;cv.height=height;}
+ gl.viewport(0,0,width,height);
+}
 addEventListener('resize',resize);resize();
 const controlMedia=matchMedia('(pointer:coarse)');function syncControls(){const touch=controlMedia.matches||(!matchMedia('(pointer:fine)').matches&&navigator.maxTouchPoints>0);document.body.classList.toggle('desktop-controls',!touch);if(!touch){runToggle=false;$('run').setAttribute('aria-pressed','false');resetTouchMovement();}}controlMedia.addEventListener?.('change',syncControls);document.body.classList.toggle('desktop-controls',!(controlMedia.matches||(!matchMedia('(pointer:fine)').matches&&navigator.maxTouchPoints>0)));
 function toggleCompact(id,button,on,off){$(button).onclick=()=>{const expanded=$(id).classList.toggle('expanded');$(button).textContent=expanded?on:off;$(button).setAttribute('aria-expanded',String(expanded));};}
@@ -448,9 +475,17 @@ function paintCityMap(c,w,h,zoom,center,filter='all',matches=null,query=false){
  }
  return {toX,toY,markers};
 }
-let minimapFloorLayer=null,minimapFloor=null;
+let minimapFloorLayer=null,minimapFloor=null,minimapStreet=null;
 function drawMiniNavigation(b,level){
- if(!level){paintCityMap(map,220,220,2.12,player);return;}
+ if(!level){
+  const {x,z,yaw}=player,{version,cursor,mode}=guidance;
+  const key=[x,z,yaw,version,cursor,mode];
+  if(minimapStreet&&minimapStreet.pin===mapPin&&key.every((v,i)=>v===minimapStreet.key[i]))return;
+  paintCityMap(map,220,220,2.12,player);
+  minimapStreet={pin:mapPin,key};
+  return;
+ }
+ minimapStreet=null;
  const sc=Math.min(190/b.w,190/b.d),xx=x=>110+(x-b.x)*sc,zz=z=>110+(z-b.z)*sc;
  if(minimapFloor!==level){
   if(!minimapFloorLayer){

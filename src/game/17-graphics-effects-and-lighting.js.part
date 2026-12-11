@@ -550,7 +550,7 @@ function bindStreetContact(){
  gl.bindTexture(gl.TEXTURE_2D,streetContactTexture||cityLightTexture);
  gl.activeTexture(gl.TEXTURE0);
 }
-function renderPuddleMirror(atm,view,eye,inside,now){
+function renderPuddleMirror(atm,view,eye,inside,now,planes){
  if(!supportsRainMirror)return;
  gl.uniform1i(loc.uPuddleScene,6);gl.uniform1i(loc.uWalkMirror,7);
  gl.uniform4f(loc.uRainMirror,0,0,0,weather.rain);
@@ -562,17 +562,28 @@ function renderPuddleMirror(atm,view,eye,inside,now){
   return;
  }
  if(eye[1]>=12||mirrorWorldFailed)return;
+ // Match the shader's eligible surface heights. A frustum entirely above
+ // either ground strip cannot sample that strip's reflection texture.
+ const lowestRayY=Math.sin(player.pitch)-Math.abs(Math.cos(player.pitch))*Math.tan(Math.PI/5.5);
+ const looksAbove=y=>eye[1]>y&&lowestRayY>.0001;
+ const roadVisible=!looksAbove(roadY+.003)&&boxInFrustum(planes,-512,roadY-.003,-512,512,roadY+.003,512);
+ const walkVisible=!looksAbove(paveY+.010)&&boxInFrustum(planes,-512,paveY-.010,-512,512,paveY+.010,512);
+ renderPassStats.skippedMirrors=Number(!roadVisible)+Number(!walkVisible);
+ if(!roadVisible&&!walkVisible)return;
  const w=Math.max(1,Math.min(mobile?420:700,Math.round(cv.width*.34)));
  const h=Math.max(1,Math.round(w*cv.height/cv.width));
  const size=w+'x'+h;
  if(size!==puddleSize){
   puddleSize=size;
   for(const target of puddleTargets)deleteBloomTarget(target);
-  const allocate=()=> (preciseDepthExtension?makeBloomTarget(w,h,true,true):null)||makeBloomTarget(w,h,true);
-  puddleTargets=[allocate(),allocate()];
+  puddleTargets=[undefined,undefined];
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
  }
- const [road,walk]=puddleTargets;
+ const allocate=()=> (preciseDepthExtension?makeBloomTarget(w,h,true,true):null)||makeBloomTarget(w,h,true);
+ if(roadVisible&&puddleTargets[0]===undefined)puddleTargets[0]=allocate();
+ if(walkVisible&&puddleTargets[1]===undefined)puddleTargets[1]=allocate();
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+ const road=roadVisible?puddleTargets[0]:null,walk=walkVisible?puddleTargets[1]:null;
  if(!road&&!walk)return;
  if(!mirrorWorldProgram&&!mirrorWorldFailed){
   try{mirrorWorldProgram=worldProgram(supportsSunShadows,true,activeWorldProgramMode,true);}
@@ -657,10 +668,11 @@ function initPoolPipeline(){
   return null;
  }finally{if(vertex)gl.deleteShader(vertex);if(fragment)gl.deleteShader(fragment);}
 }
-function renderFountainSurface(atm,m,eye,bloomActive,planes){
+function renderFountainSurface(atm,m,eye,bloomActive,planes,hidden){
  const pool=fountainWaterCenter;
  if(!pool||dist(pool,player)>graphics.view)return;
- if(!inFrustum({a:[pool.x-1.82,pool.y-.01,pool.z-1.82],b:[pool.x+1.82,pool.y+.01,pool.z+1.82]},planes))return;
+ const bounds={a:[pool.x-1.82,pool.y-.01,pool.z-1.82],b:[pool.x+1.82,pool.y+.01,pool.z+1.82]};
+ if(!inFrustum(bounds,planes)||hidden(bounds))return;
  if(!fountainBuffer)fountainBuffer=uploadStatic(fountainSurface);
  if(megaMaxMode&&bloomActive&&!poolUnavailable&&dist(pool,player)<33){
   if(!poolPipeline)poolPipeline=initPoolPipeline();
@@ -684,7 +696,11 @@ function renderFountainSurface(atm,m,eye,bloomActive,planes){
    if(backdrop){
     const {program,uniforms,position}=poolPipeline;
     gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,backdrop);
-    gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,scene.w,scene.h);
+    const copy=ModertonEngine.screenCopyRect(bounds,m,scene.w,scene.h);
+    if(copy.width&&copy.height){
+     gl.copyTexSubImage2D(gl.TEXTURE_2D,0,copy.x,copy.y,copy.x,copy.y,copy.width,copy.height);
+     renderPassStats.waterCopyPixels=copy.width*copy.height;
+    }
     if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);
     gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,fountainBuffer);
     gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);

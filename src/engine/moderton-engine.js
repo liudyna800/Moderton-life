@@ -363,7 +363,7 @@ const ModertonEngine = (() => {
    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(coverage[y*columns+x]>=depth)return false;
    return true;
   }
-  return {reset,stamp,hides};
+  return {reset,stamp,hides,fullyCovered:()=>covered===coverage.length};
  }
 
  function createVisibilityTree(items){
@@ -397,6 +397,62 @@ const ModertonEngine = (() => {
    // Reorder the leaves to match the original submission at equal depths.
    found.sort((a,b)=>a.order-b.order);
    for(const leaf of found)visit(leaf.item);
+  };
+ }
+
+ function screenCopyRect({a,b},m,width,height){
+  let left=Infinity,right=-Infinity,bottom=Infinity,top=-Infinity;
+  for(let i=0;i<8;i++){
+   const x=i&1?b[0]:a[0],y=i&2?b[1]:a[1],z=i&4?b[2]:a[2];
+   const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+   if(w<=.01)return {x:0,y:0,width,height};
+   const u=((m[0]*x+m[4]*y+m[8]*z+m[12])/w+1)*width*.5;
+   const v=((m[1]*x+m[5]*y+m[9]*z+m[13])/w+1)*height*.5;
+   left=Math.min(left,u);right=Math.max(right,u);
+   bottom=Math.min(bottom,v);top=Math.max(top,v);
+  }
+  // Refraction shifts samples by at most 1.21% on either axis. The extra
+  // pixels cover bilinear filtering and rounding at the edge of the pool.
+  const padX=Math.ceil(width*.015)+4,padY=Math.ceil(height*.015)+4;
+  const x=Math.max(0,Math.floor(left)-padX),y=Math.max(0,Math.floor(bottom)-padY);
+  const r=Math.min(width,Math.ceil(right)+padX),t=Math.min(height,Math.ceil(top)+padY);
+  return {x,y,width:Math.max(0,r-x),height:Math.max(0,t-y)};
+ }
+
+ // Change resolution at most once per sample window. Fast decreases make
+ // pixel-bound scenes playable, and slower increases avoid visible oscillation.
+ function createResolutionGovernor(target=30){
+  const levels=[1,.90,.80,.70,.60,.50,.42];
+  const frameBudget=1000/target;
+  let level=0,samples=0,total=0,goodWindows=0,lastFrame=0;
+  function reset(){
+   samples=0;total=0;goodWindows=0;lastFrame=0;
+  }
+  return {
+   get scale(){return levels[level];},
+   reset,
+   sample(now){
+    const delta=now-lastFrame;
+    const wasRunning=lastFrame!==0;
+    lastFrame=now;
+    if(!wasRunning||delta<=0||delta>1000)return false;
+    samples++;
+    total+=delta;
+    if(total<600||samples<4)return false;
+    const average=total/samples;
+    total=0;samples=0;
+    const previous=level;
+    if(average>frameBudget*1.12){
+     goodWindows=0;
+     level=Math.min(levels.length-1,level+(average>frameBudget*1.65?2:1));
+    }else if(average<frameBudget*.87){
+     if(++goodWindows>=3){
+      level=Math.max(0,level-1);
+      goodWindows=0;
+     }
+    }else goodWindows=0;
+    return previous!==level;
+   }
   };
  }
 
@@ -481,5 +537,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createOcclusionMask, createVisibilityTree, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();
