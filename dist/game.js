@@ -1,3 +1,388 @@
+// Moderton Engine. The city supplies its existing meshes, collision shapes and
+// resident rules. These systems own the scheduling and storage of that data.
+const ModertonEngine = (() => {
+ const emptyCell = [];
+ const cellKey = (x, z) => x * 65536 + z;
+
+ function indexRectangles(items, size, factor = .5, padding = 0) {
+  const cells = new Map();
+  for (const item of items) {
+   const halfWidth = item.w * factor + padding;
+   const halfDepth = item.d * factor + padding;
+   const minX = Math.floor((item.x - halfWidth) / size);
+   const maxX = Math.floor((item.x + halfWidth) / size);
+   const minZ = Math.floor((item.z - halfDepth) / size);
+   const maxZ = Math.floor((item.z + halfDepth) / size);
+   for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+    const key = cellKey(x, z);
+    let cell = cells.get(key);
+    if (!cell) cells.set(key, cell = []);
+    cell.push(item);
+   }
+  }
+  return (x, z) => cells.get(cellKey(Math.floor(x / size), Math.floor(z / size))) || emptyCell;
+ }
+
+ function createCollisionIndex() {
+  const indices = new WeakMap();
+  return (items, x, z, factor = 1, padding = .215) => {
+   let variants = indices.get(items);
+   if (!variants || variants.length !== items.length) {
+    variants = { length: items.length, entries: [] };
+    indices.set(items, variants);
+   }
+   for (const entry of variants.entries) {
+    if (entry.factor === factor && entry.padding === padding) return entry.at(x, z);
+   }
+   const at = indexRectangles(items, factor === .5 ? 6 : 2, factor, padding);
+   variants.entries.push({ factor, padding, at });
+   return at(x, z);
+  };
+ }
+
+ function createBootScheduler(budget = 18) {
+  let deadline = performance.now() + budget;
+  const callbacks = [];
+  // A posted task yields without the timer clamp on deeply nested setTimeout.
+  const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+  if (channel) channel.port1.onmessage = () => callbacks.shift()?.();
+  return function yieldBoot(force = false) {
+   if (!force && performance.now() < deadline) return;
+   return new Promise(resolve => {
+    const resume = () => {
+     deadline = performance.now() + budget;
+     resolve();
+    };
+    if (channel) {
+     callbacks.push(resume);
+     channel.port2.postMessage(null);
+    } else setTimeout(resume, 0);
+   });
+  };
+ }
+
+ function createResidentScheduler() {
+  let elapsed = 0;
+  let active = null;
+  return {
+   advance(dt, interval, budget, begin, update) {
+    elapsed = Math.min(.20, elapsed + dt);
+    if (!active) {
+     if (elapsed + 1e-6 < interval) return false;
+     const step = Math.min(.10, elapsed);
+     elapsed -= step;
+     active = { ...begin(step), step, next: 0 };
+    }
+    const deadline = budget === Infinity ? Infinity : performance.now() + budget;
+    do {
+     const end = Math.min(active.count, active.next + 16);
+     update(active.start, active.next, end, active.step);
+     active.next = end;
+     if (end === active.count) {
+      active = null;
+      return true;
+     }
+    } while (performance.now() < deadline);
+    return false;
+   },
+   pending() { return active !== null; }
+  };
+ }
+
+ function createGridRouter(width,min,blocked){
+  const parent=new Int32Array(blocked.length),cost=new Int32Array(blocked.length);
+  const seen=new Uint32Array(blocked.length);
+  let nodes=new Int32Array(1024),priorities=new Int32Array(nodes.length);
+  let generation=0,heapLength=0,poppedPriority=0;
+  const column=i=>i%width;
+  const row=i=>(i/width)|0;
+  const clampCoord=value=>Math.min(width-1,Math.max(0,value));
+  const index=(x,z)=>clampCoord(Math.round(z-min))*width+clampCoord(Math.round(x-min));
+  const point=i=>({x:column(i)+min,z:row(i)+min});
+  function snap(p){
+   const origin=index(p.x,p.z);
+   if(!blocked[origin])return origin;
+   const {x,z}=point(origin);
+   let best=-1,score=Infinity;
+   for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+    const candidate=index(x+i,z+j);
+    if(blocked[candidate])continue;
+    const distance=Math.hypot(x+i-p.x,z+j-p.z);
+    if(distance<score){best=candidate;score=distance;}
+   }
+   return best;
+  }
+  function push(node,priority){
+   let i=heapLength++;
+   if(i===nodes.length){
+    const nextNodes=new Int32Array(i*2),nextPriorities=new Int32Array(i*2);
+    nextNodes.set(nodes);nextPriorities.set(priorities);
+    nodes=nextNodes;priorities=nextPriorities;
+   }
+   while(i>0){
+    const p=(i-1)>>1;
+    if(priorities[p]<=priority)break;
+    nodes[i]=nodes[p];priorities[i]=priorities[p];i=p;
+   }
+   nodes[i]=node;priorities[i]=priority;
+  }
+  function pop(){
+   const result=nodes[0];
+   poppedPriority=priorities[0];
+   const last=--heapLength;
+   if(last){
+    const tail=nodes[last],priority=priorities[last];
+    let i=0;
+    while(i*2+1<last){
+     const left=i*2+1,right=left+1;
+     const child=right<last&&priorities[right]<priorities[left]?right:left;
+     if(priorities[child]>=priority)break;
+     nodes[i]=nodes[child];priorities[i]=priorities[child];i=child;
+    }
+    nodes[i]=tail;priorities[i]=priority;
+   }
+   return result;
+  }
+  return (a,b)=>{
+   const start=snap(a),end=snap(b);
+   if(start<0||end<0)return [];
+   if(++generation===0xffffffff){seen.fill(0);generation=1;}
+   heapLength=0;
+   const gx=column(end),gz=row(end);
+   const estimate=i=>Math.abs(column(i)-gx)+Math.abs(row(i)-gz);
+   seen[start]=generation;cost[start]=0;push(start,estimate(start));
+   while(heapLength){
+    const i=pop();
+    if(poppedPriority>cost[i]+estimate(i))continue;
+    if(i===end)break;
+    const x=column(i),z=row(i),nextCost=cost[i]+1;
+    for(let d=0;d<4;d++){
+     const j=d===0?(x>0?i-1:-1):d===1?(x<width-1?i+1:-1):d===2?(z>0?i-width:-1):(z<width-1?i+width:-1);
+     if(j<0||blocked[j]||(seen[j]===generation&&nextCost>=cost[j]))continue;
+     seen[j]=generation;cost[j]=nextCost;parent[j]=i;
+     push(j,nextCost+estimate(j));
+    }
+   }
+   if(seen[end]!==generation)return [];
+   const points=[];
+   let previousDelta=0;
+   for(let i=end;i!==start;){
+    const previous=parent[i],delta=i-previous;
+    if(!points.length||delta!==previousDelta)points.push(point(i));
+    previousDelta=delta;i=previous;
+   }
+   points.push(point(start));points.reverse();
+   const last=points[points.length-1];
+   if(Math.hypot(last.x-b.x,last.z-b.z)>.03)points.push({x:b.x,z:b.z});
+   return points;
+  };
+ }
+
+ // Keep triangle references until a page is ready. Allocating a float mesh for
+ // every busy cell at once makes the transient boot heap larger than the city.
+ async function compileStreetPages(sources, cellSize, pageSize, emit, yieldBoot){
+  const bins=new Map(),finished=[],records=[];
+  const capacity=pageSize/30;
+  let nextTriangle=0,staged=0,peak=0;
+  for(let sourceIndex=0;sourceIndex<sources.length;sourceIndex++){
+   const source=sources[sourceIndex];
+   if(!source?.length)continue;
+   const stride=source.xyz?3:10,positions=source.xyz||source;
+   const count=Math.floor(positions.length/(stride*3));
+   if(!count)continue;
+   records.push({source,stride,start:nextTriangle,end:nextTriangle+count,remaining:count});
+   for(let i=0,j=0;j<count;i+=stride*3,j++){
+    const ax=positions[i],bx=positions[i+stride],cx=positions[i+stride*2];
+    const az=positions[i+2],bz=positions[i+stride+2],cz=positions[i+stride*2+2];
+    const x=Math.floor((ax+bx+cx)/(cellSize*3)),z=Math.floor((az+bz+cz)/(cellSize*3));
+    const wide=Math.max(ax,bx,cx)-Math.min(ax,bx,cx)>cellSize||
+      Math.max(az,bz,cz)-Math.min(az,bz,cz)>cellSize;
+    const key=cellKey(x,z)*2+Number(wide);
+    let bin=bins.get(key);
+    if(!bin){
+     bin={refs:new Uint32Array(Math.min(64,capacity)),length:0};
+     staged+=bin.refs.byteLength;
+     bins.set(key,bin);
+    }
+    if(bin.length===bin.refs.length){
+     const expanded=new Uint32Array(Math.min(bin.length*2,capacity));
+     expanded.set(bin.refs);
+     staged+=expanded.byteLength-bin.refs.byteLength;
+     bin.refs=expanded;
+    }
+    bin.refs[bin.length++]=nextTriangle+j;
+    if(bin.length===capacity){
+     finished.push(bin);
+     bins.delete(key);
+    }
+    if(staged>peak)peak=staged;
+   }
+   nextTriangle+=count;
+   sources[sourceIndex]=null;
+   if(yieldBoot&&sourceIndex%4===0)await yieldBoot();
+  }
+  finished.push(...bins.values());
+  bins.clear();
+  const page=new Float32Array(pageSize);
+  for(let pageIndex=0;pageIndex<finished.length;pageIndex++){
+   const bin=finished[pageIndex];
+   let sourceIndex=0,record=records[0];
+   for(let i=0;i<bin.length;i++){
+    const triangle=bin.refs[i];
+    while(triangle>=record.end)record=records[++sourceIndex];
+    const {source}=record,offset=i*30;
+    if(source.xyz){
+     const {xyz,ids,attributes}=source;
+     let vertex=(triangle-record.start)*3;
+     for(let k=0;k<3;k++,vertex++){
+      const pos=vertex*3,attr=ids[vertex]*7,out=offset+k*10;
+      page[out]=xyz[pos];
+      page[out+1]=xyz[pos+1];
+      page[out+2]=xyz[pos+2];
+      for(let a=0;a<7;a++)page[out+3+a]=attributes[attr+a];
+     }
+    }else{
+     const input=(triangle-record.start)*30;
+     for(let k=0;k<30;k++)page[offset+k]=source[input+k];
+    }
+    if(--record.remaining===0)record.source=null;
+   }
+   emit(page.subarray(0,bin.length*30));
+   finished[pageIndex]=null;
+   if(yieldBoot&&pageIndex%4===0)await yieldBoot();
+  }
+  return {peak:peak+page.byteLength,emitted:finished.length,triangles:nextTriangle};
+ }
+
+ function indexMesh(src, allowWideIndices) {
+  const stride = 10, count = src.length / stride;
+  if (count < 90 || (!allowWideIndices && count > 65535)) return null;
+  const bits = new Uint32Array(src.buffer, src.byteOffset, src.length);
+  const unique = new Float32Array(src.length);
+  const uniqueBits = new Uint32Array(unique.buffer);
+  const indices = new Uint32Array(count);
+  let tableSize = 1;
+  while (tableSize < count * 1.5) tableSize *= 2;
+  const heads = new Uint32Array(tableSize), mask = tableSize - 1;
+  let used = 0;
+  for (let i = 0; i < count; i++) {
+   const offset = i * stride;
+   let hash = 2166136261;
+   for (let k = 0; k < stride; k++) hash = Math.imul(hash ^ bits[offset + k], 16777619);
+   let slot = (hash ^ (hash >>> 16)) & mask;
+   let index = -1;
+   while (heads[slot]) {
+    const candidate = heads[slot] - 1;
+    const start = candidate * stride;
+    let k = 0;
+    while (k < stride && uniqueBits[start + k] === bits[offset + k]) k++;
+    if (k === stride) {
+     index = candidate;
+     break;
+    }
+    slot = (slot + 1) & mask;
+   }
+   if (index < 0) {
+    index = used++;
+    heads[slot] = index + 1;
+    const start = index * stride;
+    for (let k = 0; k < stride; k++) uniqueBits[start + k] = bits[offset + k];
+   }
+   indices[i] = index;
+  }
+  const use16 = used <= 65536;
+  const byteLength = used * stride * 4 + count * (use16 ? 2 : 4);
+  if (byteLength >= src.byteLength || (!use16 && !allowWideIndices)) return null;
+  return {
+   vertices: unique.subarray(0, used * stride),
+   indices: use16 ? new Uint16Array(indices) : indices,
+   byteLength
+  };
+ }
+
+ function createWebGLMeshStore(gl,hasContext,locations){
+  const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
+  const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
+  const indices=new WeakMap(),vaos=new WeakMap();
+  const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
+  const audit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
+  let dynamicVertices=new Float32Array(0);
+
+  function uploadDynamic(buffer,vertices){
+   if(!hasContext)return;
+   if(dynamicVertices.length<vertices.length){
+    dynamicVertices=new Float32Array(Math.max(vertices.length,dynamicVertices.length*2,4096));
+   }
+   dynamicVertices.set(vertices);
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.bufferData(gl.ARRAY_BUFFER,dynamicVertices.subarray(0,vertices.length),gl.DYNAMIC_DRAW);
+  }
+
+  function uploadStatic(data,compiled){
+   const buffer=gl.createBuffer();
+   if(!hasContext)return buffer;
+   const source=data instanceof Float32Array?data:new Float32Array(data);
+   const mesh=compiled===undefined?indexMesh(source,!!indexExtension):compiled;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.bufferData(gl.ARRAY_BUFFER,mesh?.vertices||source,gl.STATIC_DRAW);
+   if(!mesh)return buffer;
+   const index=mesh.indices,ib=gl.createBuffer();
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+   indices.set(buffer,{ib,n:index.length,type:index instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});
+   audit.originalVertices+=index.length;
+   audit.uniqueVertices+=mesh.vertices.length/10;
+   audit.indexedMeshes++;
+   audit.bytesSaved+=index.length*40-mesh.byteLength;
+   return buffer;
+  }
+
+  function deleteStaticBuffer(buffer){
+   if(!buffer)return;
+   const index=indices.get(buffer),vao=vaos.get(buffer);
+   if(vao)vaoExtension.deleteVertexArrayOES(vao);
+   if(index)gl.deleteBuffer(index.ib);
+   gl.deleteBuffer(buffer);
+   vaos.delete(buffer);
+   indices.delete(buffer);
+  }
+
+  function draw(buffer,count){
+   if(!count||!buffer||!hasContext)return;
+   const index=indices.get(buffer);
+   const vao=vaos.get(buffer);
+   if(vao)vaoExtension.bindVertexArrayOES(vao);
+   else{
+    if(vaoExtension){
+     const handle=vaoExtension.createVertexArrayOES();
+     if(handle){
+      vaoExtension.bindVertexArrayOES(handle);
+      vaos.set(buffer,handle);
+     }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    for(const [name,size,offset] of attributes){
+     const location=locations[name];
+     if(location<0)continue;
+     gl.enableVertexAttribArray(location);
+     gl.vertexAttribPointer(location,size,gl.FLOAT,false,40,offset);
+    }
+    if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);
+   }
+   if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
+   else gl.drawArrays(gl.TRIANGLES,0,count/10);
+   if(vaoExtension)vaoExtension.bindVertexArrayOES(null);
+   if(index&&!vaos.has(buffer))gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+   audit.drawCalls++;
+   audit.submittedVertices+=count/10;
+  }
+
+  return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
+ }
+
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createWebGLMeshStore });
+})();
 (async()=>{'use strict';
 var cityAudio=null,cityLife=null;
 const npcDialogueAI=modertonDialogueAI();
@@ -12,12 +397,25 @@ function useDesktopCanvasAntialiasing(mobile,navigator){
 const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
 const safeBoot=new URLSearchParams(location.search).get('safe')==='1';
 const lowMemoryBoot=mobile||safeBoot||(Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4);
-const bootYield=()=>new Promise(resolve=>setTimeout(resolve,0));
+const bootYield=ModertonEngine.createBootScheduler();
 const {VS, FS, shadowUniforms, shadowLighting, waterUniforms, waterHelpers}=modertonWorldShaders;
 function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}const fullFragmentPrecision=!realGL||Boolean(gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision);
 let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
 let supportsRainMirror=Boolean(realGL);
-function worldProgram(shadows, water){
+const qualitySaveKey='moderton-quality-v18';
+function initialGraphicsMode(){
+ if(safeBoot)return 'fast';
+ try{
+  const saved=localStorage.getItem(qualitySaveKey);
+  if(Object.hasOwn(modertonGraphicsPresets,saved))return saved;
+ }catch{}
+ return 'balance';
+}
+const initialQualityMode=initialGraphicsMode();
+const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
+const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
+function worldProgram(shadows,water,mode){
+
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
   bool clippedWaterMirror(vec3 p,vec3 n){return false;}
@@ -27,24 +425,58 @@ function worldProgram(shadows, water){
   bool drawingWaterMirror(){return false;}
   vec4 reflectedStreet(vec2 ripple,bool walkway,float grazing){return vec4(0.);}
  `);
+ if(mode){
+  const lite=mode==='fast'?'1.0':'0.0',high=shaderQuality[mode].toFixed(1);
+  fragmentSource=fragmentSource.replace('uDirect,uLite,uHigh,uWaterTime','uDirect,uWaterTime')
+   .replace('varying vec3 vPos',`const float uLite=${lite},uHigh=${high};\nvarying vec3 vPos`);
+ }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
  const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
  const program=gl.createProgram();
- gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+ gl.attachShader(program,vertex);gl.attachShader(program,fragment);
+ worldAttributeNames.forEach((name,index)=>gl.bindAttribLocation(program,index,name));
+ gl.linkProgram(program);
  gl.deleteShader(vertex);gl.deleteShader(fragment);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
   const reason=gl.getProgramInfoLog(program);gl.deleteProgram(program);throw Error(reason);
  }
  return program;
 }
-let prog;
-try{prog=worldProgram(supportsSunShadows,supportsRainMirror);}
-catch(e){
- supportsRainMirror=false;
- try{prog=worldProgram(supportsSunShadows,false);}
- catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;prog=worldProgram(false,false);}
+let prog,activeWorldProgramMode=null;
+const loc={};
+const worldUniformNames=['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
+function bindWorldProgram(program){
+ prog=program;
+ gl.useProgram(prog);
+ for(const name of worldAttributeNames)loc[name]=gl.getAttribLocation(prog,name);
+ for(const name of worldUniformNames)loc[name]=gl.getUniformLocation(prog,name);
+ gl.uniform1i(loc.uSunShadow,4);
+ gl.uniform1i(loc.uPrevSunShadow,5);
 }
-gl.useProgram(prog);const loc={};for(const n of ['aPos','aNormal','aColor','aGlow'])loc[n]=gl.getAttribLocation(prog,n);for(const n of ['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'])loc[n]=gl.getUniformLocation(prog,n);gl.enable(gl.DEPTH_TEST);
+function switchWorldProgram(mode){
+ if(!realGL||!mobile||activeWorldProgramMode===mode)return;
+ let program;
+ try{program=worldProgram(supportsSunShadows,supportsRainMirror,mode);}
+ catch(error){
+  // Some Android shader compilers reject specialized sources.
+  if(activeWorldProgramMode===null&&prog)return;
+  program=worldProgram(supportsSunShadows,supportsRainMirror);
+  mode=null;
+ }
+ const previous=prog;
+ bindWorldProgram(program);
+ activeWorldProgramMode=mode;
+ if(previous)gl.deleteProgram(previous);
+}
+try{
+ if(realGL&&mobile)switchWorldProgram(initialQualityMode);
+ else bindWorldProgram(worldProgram(supportsSunShadows,supportsRainMirror));
+}catch(e){
+ supportsRainMirror=false;
+ try{bindWorldProgram(worldProgram(supportsSunShadows,false));}
+ catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;bindWorldProgram(worldProgram(false,false));}
+}
+gl.enable(gl.DEPTH_TEST);
 // Sky is rendered as an infinitely distant spherical panorama, never as a world box.
 const skyVS=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,1.,1.);}`;
 const skyFS=`precision highp float;varying vec2 uv;uniform vec3 forward,right,up,sunDir,moonDir;uniform vec2 lens;uniform float daylight,twilight,clockTime,cloudCover,skyQuality;uniform sampler2D cloudTex;
@@ -239,16 +671,13 @@ const eastOccupied=[...civicRoadRects,...civicPaveRects,...oldEastWalks,
 const eastVacantPlots=subtractSurfaces([{x:135,z:0,w:80,d:170}],[...eastOccupied,...eastInfillRoads]);
 const suburbAreas=[...suburbBlocks,...outerWalks,...oldEastWalks,...eastVacantPlots];
 // Static geometry index: exact rectangle tests, with no coordinate rounding of the result.
-function makeSurfaceIndex(rects,size=16){
- const bins=new Map(),key=(i,j)=>i*65536+j;
- for(const p of rects)for(let i=Math.floor((p.x-p.w/2)/size);i<=Math.floor((p.x+p.w/2)/size);i++)for(let j=Math.floor((p.z-p.d/2)/size);j<=Math.floor((p.z+p.d/2)/size);j++){
-  const k=key(i,j);let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(p);
- }
- return (x,z)=>bins.get(key(Math.floor(x/size),Math.floor(z/size)))||EMPTY_SURFACE;
+const makeSurfaceIndex=(rects,size=16)=>ModertonEngine.indexRectangles(rects,size);
+function surfaceContains(index,x,z){
+ for(const rect of index(x,z))if(inSurface(x,z,rect))return true;
+ return false;
 }
-const EMPTY_SURFACE=[];
 const suburbRoadIndex=makeSurfaceIndex(suburbRoadRects),suburbAreaIndex=makeSurfaceIndex(suburbAreas);
-const suburbRoadAt=(x,z)=>suburbRoadIndex(x,z).some(p=>inSurface(x,z,p));
+const suburbRoadAt=(x,z)=>surfaceContains(suburbRoadIndex,x,z);
 // One shared crossing layout. A straight-through graph subdivision is not a junction.
 function makeCityCrossings(){
  const nodes=new Map(),get=(x,z)=>{const key=suburbKey(x,z);if(!nodes.has(key))nodes.set(key,{x,z,arms:new Map()});return nodes.get(key);};
@@ -268,7 +697,7 @@ const cityCrossings=makeCityCrossings();
 const crossingStripes=c=>Array.from({length:9},(_,i)=>({x:c.x+(c.axis==='z'?(i-4)*1.05:0),z:c.z+(c.axis==='x'?(i-4)*1.05:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7}));
 const civicCrossings=cityCrossings.filter(c=>c.x>90&&c.x<180&&Math.abs(c.z)<90);
 suburbCrossings.push(...cityCrossings.filter(c=>!mainRoadAt(c.x,c.z)));
-const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreaIndex(x,z).some(p=>inSurface(x,z,p));
+const suburbAt=(x,z)=>suburbRoadAt(x,z)||surfaceContains(suburbAreaIndex,x,z);
 function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
 function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}
@@ -660,35 +1089,13 @@ function building(x,z,w,d,h,typ,name,front=1){
  }
 }
 // Static broad-phase grid: exact collision tests are unchanged.
-const EMPTY_SPATIAL=[];
-function spatialCandidates(items, x, z, factor = 1, pad = 0.215) {
-  const cache = spatialCandidates.cache || (spatialCandidates.cache = new WeakMap());
-  let entry = cache.get(items);
-  const size = factor===0.5?6:2;
-  const key = (i, j) => i*65536+j;
-  if (!entry || entry.length !== items.length || entry.factor !== factor || entry.pad !== pad) {
-    const cells = new Map();
-    for (const o of items) {
-      const loX = Math.floor((o.x - o.w * factor - pad) / size);
-      const hiX = Math.floor((o.x + o.w * factor + pad) / size);
-      const loZ = Math.floor((o.z - o.d * factor - pad) / size);
-      const hiZ = Math.floor((o.z + o.d * factor + pad) / size);
-      for (let i = loX; i <= hiX; i++) for (let j = loZ; j <= hiZ; j++) {
-        const k = key(i, j);
-        let cell = cells.get(k);
-        if (!cell) cells.set(k, (cell = []));
-        cell.push(o);
-      }
-    }
-    entry = { length: items.length, factor, pad, cells };
-    cache.set(items, entry);
-  }
-  return entry.cells.get(key(Math.floor(x / size), Math.floor(z / size))) || EMPTY_SPATIAL;
-}
-function buildingAt(a) {
-  return spatialCandidates(buildings, a.x, a.z, 0.5, 0.4).find(
-    b => Math.abs(a.x - b.x) < b.w / 2 && Math.abs(a.z - b.z) < b.d / 2
-  ) || null;
+const spatialCandidates=ModertonEngine.createCollisionIndex();
+function buildingAt(a){
+ const {x,z}=a;
+ for(const b of spatialCandidates(buildings,x,z,.5,.4)){
+  if(Math.abs(x-b.x)<b.w/2&&Math.abs(z-b.z)<b.d/2)return b;
+ }
+ return null;
 }
 
 // 4 x 4 городских квартала, улицы и пешеходные зоны.
@@ -1810,14 +2217,20 @@ const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,s
 function packHouseVertices(data){
  const n=data.length/10,xyz=new Float32Array(n*3),ids=new Uint16Array(n),dict=[],lookup=new Map(),links=[];
  const attr=new Float32Array(7),bits=new Uint32Array(attr.buffer);
+ let previousId=0;
  for(let i=0;i<n;i++){
   const a=i*10,p=i*3;xyz[p]=data[a];xyz[p+1]=data[a+1];xyz[p+2]=data[a+2];
+  let k=0;
+  if(i){
+   while(k<7&&Object.is(data[a+3+k],data[a-7+k]))k++;
+   if(k===7){ids[i]=previousId;continue;}
+  }
   let hash=2166136261;
   for(let k=0;k<7;k++){attr[k]=data[a+3+k];hash=Math.imul(hash^bits[k],16777619);}
   let id=lookup.get(hash);
   while(id!==undefined&&id>=0){let same=true;for(let k=0;k<7;k++)if(!Object.is(attr[k],dict[id*7+k])){same=false;break;}if(same)break;id=links[id];}
   if(id===undefined||id<0){id=dict.length/7;if(id>=65536)return data instanceof Float32Array?data:new Float32Array(data);links[id]=lookup.get(hash)??-1;lookup.set(hash,id);for(let k=0;k<7;k++)dict.push(attr[k]);}
-  ids[i]=id;
+  ids[i]=id;previousId=id;
  }
  const attributes=new Float32Array(dict),byteLength=xyz.byteLength+ids.byteLength+attributes.byteLength;
  return byteLength<data.length*4?{xyz,ids,attributes,length:data.length,byteLength}:data instanceof Float32Array?data:new Float32Array(data);
@@ -3316,49 +3729,76 @@ function repairAnchors(){for(const b of buildings)for(const f of b.floors){const
 repairAnchors();
 for(const b of buildings)for(const f of b.floors)for(const seat of f.workstations){const r=seat.room;for(const back of [0,.13,-.10,.32])for(const lateral of [-.49,.49,-.64,.64,0]){if(!lateral&&back<.32)continue;const p={x:seat.x-seat.fx*back+seat.fz*lateral,z:seat.z-seat.fz*back-seat.fx*lateral,seat};if(Math.abs(p.x-r.x)>r.w-.30||Math.abs(p.z-r.z)>r.d-.30||f.solids.some(o=>hitRect(p.x,p.z,o,.225))||f.doors.some(d=>dist(p,d)<.70))continue;seat.approaches.push(p);}}
 const db=gl.createBuffer(),shadowBuffer=gl.createBuffer();
-const gpuIndexExt=realGL?gl.getExtension('OES_element_index_uint'):null, gpuVaoExt=realGL?gl.getExtension('OES_vertex_array_object'):null;
-const gpuIndexRecords=new WeakMap(),gpuVaos=new WeakMap();
-// Reuse CPU staging memory. bufferData still snapshots exactly the used prefix.
-let dynamicVertices=new Float32Array(0);
-function uploadDynamic(buffer, vertices){
- if(dynamicVertices.length<vertices.length){
-  dynamicVertices=new Float32Array(Math.max(vertices.length,dynamicVertices.length*2,4096));
- }
- dynamicVertices.set(vertices);
- gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
- gl.bufferData(gl.ARRAY_BUFFER,dynamicVertices.subarray(0,vertices.length),gl.DYNAMIC_DRAW);
-}
-function deleteStaticBuffer(buffer){if(!buffer)return;const index=gpuIndexRecords.get(buffer),vao=gpuVaos.get(buffer);if(vao&&gpuVaoExt)gpuVaoExt.deleteVertexArrayOES(vao);if(index?.ib)gl.deleteBuffer(index.ib);gl.deleteBuffer(buffer);gpuVaos.delete(buffer);gpuIndexRecords.delete(buffer);}const gpuAudit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
-function uploadStatic(data){const buffer=gl.createBuffer();if(fallback)return buffer;const src=data instanceof Float32Array?data:new Float32Array(data),n=src.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
- if(n<90||(!gpuIndexExt&&n>65535)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- // Typed open-addressing hash table avoids per-vertex Map objects.
- const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n);
- let tableSize=1;while(tableSize<n*1.5)tableSize*=2;
- const heads=new Uint32Array(tableSize),mask=tableSize-1;let u=0;
- for(let i=0;i<n;i++){const off=i*10;let h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);
-  let slot=(h^(h>>>16))&mask,j=-1;while(heads[slot]){const candidate=heads[slot]-1;let equal=true;for(let k=0;k<10;k++)if(ob[candidate*10+k]!==bits[off+k]){equal=false;break;}if(equal){j=candidate;break;}slot=(slot+1)&mask;}
-  if(j<0){j=u++;heads[slot]=j+1;for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;
- }
- const use16=u<=65536,idx=use16?new Uint16Array(indices):indices;const cost=u*40+idx.byteLength;if(cost>=src.byteLength||(!use16&&!gpuIndexExt)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,u*10),gl.STATIC_DRAW);const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuIndexRecords.set(buffer,{ib,n,type:use16?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});gpuAudit.originalVertices+=n;gpuAudit.uniqueVertices+=u;gpuAudit.indexedMeshes++;gpuAudit.bytesSaved+=src.byteLength-cost;return buffer;
-}
-const worldStaticCache=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0};
+const worldMeshStore=ModertonEngine.createWebGLMeshStore(gl,!!realGL,loc);
+const {indexExtension:gpuIndexExt,vaoExtension:gpuVaoExt,indices:gpuIndexRecords,
+ audit:gpuAudit,uploadDynamic,uploadStatic,deleteStaticBuffer}=worldMeshStore;
+const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,indexCompiles:0,hotBytes:0};
 function worldStaticBuffer(data){
  if(!lowMemoryBoot||fallback)return uploadStatic(data);
  const packed=packHouseVertices(data),owned=packed instanceof Float32Array?packed.slice():packed;
- const handle={worldDeferred:true,data:owned,buffer:null,gpuBytes:owned.length*4};
+ const handle={worldDeferred:true,data:owned,buffer:null,indices:null,prepared:false,gpuBytes:owned.length*4,lastFrame:-Infinity};
  worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=owned.byteLength;return handle;
 }
 function resolveWorldStatic(handle){
  if(!handle?.worldDeferred)return handle;
- if(handle.buffer){worldStaticCache.delete(handle);worldStaticCache.set(handle,true);return handle.buffer;}
- const limit=(safeBoot?32:64)*1048576;
- while(worldStaticCache.size&&worldStaticAudit.gpuBytes+handle.gpuBytes>limit){
-  const victim=worldStaticCache.keys().next().value;worldStaticCache.delete(victim);
-  deleteStaticBuffer(victim.buffer);victim.buffer=null;worldStaticAudit.gpuBytes-=victim.gpuBytes;worldStaticAudit.evictions++;
+ const previousFrame=handle.lastFrame;
+ handle.lastFrame=residentFrame;
+ if(handle.buffer){
+  touchWorldBuffer(handle,previousFrame);
+  return handle.buffer;
  }
- handle.buffer=uploadStatic(unpackHouseVertices(handle.data));worldStaticCache.set(handle,true);
- worldStaticAudit.gpuBytes+=handle.gpuBytes;worldStaticAudit.peakGpuBytes=Math.max(worldStaticAudit.peakGpuBytes,worldStaticAudit.gpuBytes);worldStaticAudit.uploads++;return handle.buffer;
+ let vertices=unpackHouseVertices(handle.data);
+ if(!handle.prepared){
+  handle.prepared=true;
+  const mesh=ModertonEngine.indexMesh(vertices,!!gpuIndexExt);
+  worldStaticAudit.indexCompiles++;
+  if(mesh){
+   const packed=packHouseVertices(mesh.vertices);
+   if(packed.byteLength+mesh.indices.byteLength<=handle.data.byteLength){
+    const unique=packed instanceof Float32Array?packed.slice():packed;
+    worldStaticAudit.cpuBytes+=unique.byteLength+mesh.indices.byteLength-handle.data.byteLength;
+    handle.data=unique;
+    handle.indices=mesh.indices;
+   }
+   handle.gpuBytes=mesh.byteLength;
+   vertices=mesh.vertices;
+   if(!handle.indices){
+    // An indexed representation larger than the source is transient.
+    handle.prepared=false;
+    return retainWorldBuffer(handle,vertices,mesh,previousFrame);
+   }
+  }
+ }
+ const mesh=handle.indices?{vertices,indices:handle.indices,byteLength:handle.gpuBytes}:null;
+ return retainWorldBuffer(handle,vertices,mesh,previousFrame);
+}
+const worldGpuLimit=(safeBoot?32:64)*1048576;
+function touchWorldBuffer(handle,previousFrame){
+ if(worldStaticHot.delete(handle)){worldStaticHot.set(handle,true);return;}
+ worldStaticCold.delete(handle);
+ if(previousFrame>=residentFrame-1&&previousFrame!==residentFrame&&
+    worldStaticAudit.hotBytes+handle.gpuBytes<=worldGpuLimit*.75){
+  worldStaticHot.set(handle,true);
+  worldStaticAudit.hotBytes+=handle.gpuBytes;
+ }else worldStaticCold.set(handle,true);
+}
+function retainWorldBuffer(handle,vertices,mesh,previousFrame){
+ while(worldStaticAudit.gpuBytes&&worldStaticAudit.gpuBytes+handle.gpuBytes>worldGpuLimit){
+  const hot=worldStaticHot.keys().next().value,cold=worldStaticCold.keys().next().value;
+  const evictHot=hot&&(!cold||hot.lastFrame<residentFrame-3);
+  const victim=evictHot?hot:cold;
+  if(evictHot){worldStaticHot.delete(victim);worldStaticAudit.hotBytes-=victim.gpuBytes;}
+  else worldStaticCold.delete(victim);
+  deleteStaticBuffer(victim.buffer);victim.buffer=null;
+  worldStaticAudit.gpuBytes-=victim.gpuBytes;worldStaticAudit.evictions++;
+ }
+ const buffer=uploadStatic(vertices,mesh);
+ handle.buffer=buffer;
+ touchWorldBuffer(handle,previousFrame);
+ worldStaticAudit.gpuBytes+=handle.gpuBytes;
+ worldStaticAudit.peakGpuBytes=Math.max(worldStaticAudit.peakGpuBytes,worldStaticAudit.gpuBytes);
+ worldStaticAudit.uploads++;
+ return buffer;
 }
 function meshBounds(data){let a=[Infinity,Infinity,Infinity],b=[-Infinity,-Infinity,-Infinity];for(let i=0;i<data.length;i+=10)for(let j=0;j<3;j++){a[j]=Math.min(a[j],data[i+j]);b[j]=Math.max(b[j],data[i+j]);}return {a,b};}
 // World-space illumination atlas: all lamps are baked once, never chosen by camera position.
@@ -3378,7 +3818,21 @@ function buildCityLightAtlas(initial=true){
  const street=cachedStreetLight||new Float32Array(LIGHT_SIZE*LIGHT_SIZE);
  const cores=cachedLampCores||new Float32Array(street.length);
  const windows=new Float32Array(street.length),windowSpill=new Float32Array(street.length),step=LIGHT_WORLD/LIGHT_SIZE;
- function splat(arr,x,z,r,power,dx=0,dz=0){const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step)),j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){let a=LIGHT_MIN+(i+.5)*step-x,c=LIGHT_MIN+(j+.5)*step-z,q=Math.hypot(a,c)/r;if(q>=1)continue;let dir=dx||dz?clamp((a*dx+c*dz+.8)/1.6,0,1):1;let fall=(1-q*q);arr[j*LIGHT_SIZE+i]+=power*fall*fall*dir;}}
+ function splat(arr,x,z,r,power,dx=0,dz=0){
+  const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step));
+  const j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));
+  const radiusSquared=r*r,directional=dx!==0||dz!==0;
+  for(let j=j0;j<=j1;j++){
+   const c=LIGHT_MIN+(j+.5)*step-z,depthSquared=c*c,row=j*LIGHT_SIZE;
+   for(let i=i0;i<=i1;i++){
+    const a=LIGHT_MIN+(i+.5)*step-x,distanceSquared=a*a+depthSquared;
+    if(distanceSquared>=radiusSquared)continue;
+    const dir=directional?clamp((a*dx+c*dz+.8)/1.6,0,1):1;
+    const fall=1-distanceSquared/radiusSquared;
+    arr[row+i]+=power*fall*fall*dir;
+   }
+  }
+ }
  if(!cachedStreetLight){
   for(const l of lampRecords){
    const park=l.model==='park',dx=l.dx||0,dz=l.dz||0;
@@ -3482,24 +3936,13 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
-async function streamStreetChunks(sources,emit,cap=90000){
- cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
- const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
- for(let si=0;si<sources.length;si++){const source=sources[si];if(!source)continue;const a=source.xyz?unpackHouseVertices(source):source;
-  for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
-   let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
-   for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
-  }
-  sources[si]=null;if(Array.isArray(a))a.length=0;
-  if(lowMemoryBoot&&si%4===0)await bootYield();
- }
- for(const [key,b] of bins){flush(b);bins.delete(key);}return {peak,emitted};
-}
 if(!fallback){
  packedSuburbStreet.push(S);
  window.modertonBoot?.stage(11.4,'Улицы и дороги','Подготовка участков мира');
- const report=await streamStreetChunks(packedSuburbStreet,ar=>streetChunks.push({buffer:worldStaticBuffer(ar),count:ar.length,bounds:meshBounds(ar)}),lowMemoryBoot?180000:90000);
- bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
+ const report=await ModertonEngine.compileStreetPages(packedSuburbStreet,lowMemoryBoot?12:22.5,
+  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar),count:ar.length,bounds:meshBounds(ar)}),
+  lowMemoryBoot?bootYield:null);
+ bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
 packedSuburbStreet.length=0;S.length=0;
 function appendShellGlass(out,glass){
@@ -3597,7 +4040,19 @@ for(const b of buildings)for(const f of b.floors){
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=(f.packedHouse||f.bootPacked)?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
+ const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
+ const shellHead=slice(0,f.shellEnd);
+ const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
+ const extras=[];
+ appendShellGlass(extras,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);
+ for(const d of f.doors)if(d.entry)emitDoor(d,extras);
+ const shell=new Float32Array(shellHead.length+(shellTail?.length||0)+extras.length);
+ shell.set(shellHead);
+ if(shellTail)shell.set(shellTail,shellHead.length);
+ shell.set(extras,shellHead.length+(shellTail?.length||0));
+ f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);
+}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=worldStaticBuffer(exterior);f.glassCount=exterior.length;
@@ -3722,8 +4177,10 @@ function renderBoundsFor(b){
  return buildingRenderBounds.get(b);
 }
 let renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};
-const worldAttributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
-function draw(buf,count){if(!count||fallback)return;buf=resolveWorldStatic(buf);if(!buf)return;const index=gpuIndexRecords.get(buf);let vao=gpuVaoExt&&gpuVaos.get(buf);if(gpuVaoExt&&vao){gpuVaoExt.bindVertexArrayOES(vao);}else{if(gpuVaoExt){vao=gpuVaoExt.createVertexArrayOES();gpuVaoExt.bindVertexArrayOES(vao);gpuVaos.set(buf,vao);}gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(const [n,size,offset] of worldAttributes){gl.enableVertexAttribArray(loc[n]);gl.vertexAttribPointer(loc[n],size,gl.FLOAT,false,40,offset)}if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);}if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);else gl.drawArrays(gl.TRIANGLES,0,count/10);if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);else if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuAudit.drawCalls++;gpuAudit.submittedVertices+=count/10;}
+function draw(buf,count){
+ if(!count||fallback)return;
+ worldMeshStore.draw(resolveWorldStatic(buf),count);
+}
 const homeSpawn=buildings.find(b=>b.type==='home');const player={x:homeSpawn.x,z:homeSpawn.entryZ+homeSpawn.front*1.65,yaw:homeSpawn.front===1?Math.PI:0,pitch:0,floor:0};const stats={food:82,energy:88,mood:76,hygiene:90};let cash=350,minutes=480,day=1,worked=0,met=0,started=false,paused=true,runToggle=false,activeAction=null,toastUntil=0,near=null;let relationships={},inventory={};const SAVE_KEY='modertonlife-save',SAVE_KEYS=['modertonlife-save', 'modertonlife-v75', 'modertonlife-v74', 'modertonlife-v73', 'modertonlife-v72', 'modertonlife-v71', 'modertonlife-v70', 'modertonlife-v69', 'modertonlife-v68', 'modertonlife-v67', 'modertonlife-v66', 'modertonlife-v65', 'modertonlife-v64', 'modertonlife-v63', 'modertonlife-v62', 'modertonlife-v61', 'modertonlife-v60', 'modertonlife-v59', 'modertonlife-v58', 'modertonlife-v57', 'modertonlife-v56', 'modertonlife-v55', 'modertonlife-v54', 'modertonlife-v53', 'modertonlife-v52', 'modertonlife-v51', 'modertonlife-v50', 'modertonlife-v49', 'modertonlife-v48', 'modertonlife-v47', 'modertonlife-v46', 'modertonlife-v45', 'modertonlife-v44', 'modertonlife-v43', 'modertonlife-v42', 'modertonlife-v41', 'modertonlife-v40', 'modertonlife-v39', 'modertonlife-v38', 'modertonlife-v37', 'modertonlife-v36', 'modertonlife-v35', 'modertonlife-v34', 'modertonlife-v33', 'modertonlife-v32', 'modertonlife-v31', 'modertonlife-v28', 'modertonlife-v27', 'modertonlife-v26', 'modertonlife-v25', 'modertonlife-v24', 'modertonlife-v23', 'modertonlife-v22', 'modertonlife-v21', 'modertonlife-v10', 'modertonlife-v9', 'modertonlife-v8', 'modertonlife-v7', 'modertonlife-v6', 'modertonlife-v5', 'modertonlife-v4'];function cleanRelations(v){const out=Object.create(null);if(v&&typeof v==='object'&&!Array.isArray(v))for(const [k,n] of Object.entries(v).slice(0,400))if(k.length<100&&Number.isFinite(n))out[k]=clamp(n,0,10000);return out;}function validSave(v){return !!(v&&typeof v==='object'&&v.stats&&typeof v.stats==='object'&&!Array.isArray(v.stats)&&Number.isFinite(v.minutes)&&v.minutes>=0&&v.minutes<1440&&Number.isInteger(v.day)&&v.day>=1&&v.day<=1000000&&Number.isFinite(v.cash)&&v.cash>=0);}function readSave(){for(const k of SAVE_KEYS){try{const v=JSON.parse(localStorage.getItem(k));if(validSave(v))return v;}catch{}}return null;}let saved=readSave(),bankBalance=0,bankCards=[],saveStatus='pending',resetting=false;
 const playerDefaults={...player},statDefaults={...stats};
 function restorePlayerState(data){
@@ -3858,8 +4315,7 @@ const suburbCrossingIndex=makeSurfaceIndex(suburbAllCrossings.map(c=>({...c,w:24
 function crosswalkAt(x,z,tolerance=.85){return (tolerance<=12?suburbCrossingIndex(x,z):suburbAllCrossings).some(c=>c.axis==='x'?Math.abs(x-c.x)<=tolerance&&Math.abs(z-c.z)<=5.05:Math.abs(z-c.z)<=tolerance&&Math.abs(x-c.x)<=5.05);}
 const navN=469,navMin=-189,navGrid=new Uint8Array(navN*navN);for(let iz=0;iz<navN;iz++)for(let ix=0;ix<navN;ix++){const x=ix+navMin,z=iz+navMin;navGrid[iz*navN+ix]=!cityBounds(x,z)||(onRoad(x,z)&&!crosswalkAt(x,z,.50))||spatialCandidates(buildings,x,z,.5,.45).some(b=>Math.abs(x-b.x)<b.w/2+.45&&Math.abs(z-b.z)<b.d/2+.45)||spatialCandidates(streetSolids,x,z,1,.35).some(o=>hitRect(x,z,o,.35))?1:0;}
 const routeCache=new Map();function route(a,b){if(dist(a,b)<1.8){let clear=true;for(let i=0;i<=12;i++){let x=a.x+(b.x-a.x)*i/12,z=a.z+(b.z-a.z)*i/12;if(blocked(x,z,{x:a.x,z:a.z,floor:0},true)||onRoad(x,z)&&!crosswalkAt(x,z,.80)){clear=false;break;}}if(clear)return [{x:b.x,z:b.z}];}const key=[a.x,a.z,b.x,b.z].map(v=>v.toFixed(2)).join(",");if(routeCache.has(key))return routeCache.get(key).map(p=>({...p}));const p=computeRoute(a,b);if(p.length){if(routeCache.size>=300)routeCache.delete(routeCache.keys().next().value);routeCache.set(key,p);}return p.map(q=>({...q}));}
-const outdoorParent=new Int32Array(navGrid.length),outdoorCost=new Float32Array(navGrid.length),outdoorStamp=new Uint32Array(navGrid.length);let outdoorGeneration=0;
-function computeRoute(a,b){const idx=(x,z)=>clamp(Math.round(z-navMin),0,navN-1)*navN+clamp(Math.round(x-navMin),0,navN-1),pt=i=>({x:i%navN+navMin,z:Math.floor(i/navN)+navMin});function snap(p){let k=idx(p.x,p.z);if(!navGrid[k])return k;let best=-1,score=Infinity;for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){let x=pt(k).x+i,z=pt(k).z+j,q=idx(x,z),d=Math.hypot(x-p.x,z-p.z);if(!navGrid[q]&&d<score){best=q;score=d;}}return best;}const start=snap(a),end=snap(b);if(start<0||end<0)return [];const parent=outdoorParent,cost=outdoorCost,heap=[];if(++outdoorGeneration>=4294967295){outdoorStamp.fill(0);outdoorGeneration=1;}const generation=outdoorGeneration;const goal=pt(end),h=i=>{return Math.abs(i%navN+navMin-goal.x)+Math.abs(Math.floor(i/navN)+navMin-goal.z)};function push(i,v){let n=heap.length;heap.push([i,v]);while(n>0){let p=(n-1)>>1;if(heap[p][1]<=v)break;heap[n]=heap[p];n=p;heap[n]=[i,v];}}function pop(){let top=heap[0],tail=heap.pop();if(heap.length){let n=0;heap[0]=tail;while(true){let l=n*2+1,r=l+1;if(l>=heap.length)break;let k=r<heap.length&&heap[r][1]<heap[l][1]?r:l;if(heap[k][1]>=tail[1])break;heap[n]=heap[k];n=k;heap[n]=tail;}}return top;}outdoorStamp[start]=generation;cost[start]=0;push(start,h(start));while(heap.length){let [i,v]=pop();if(v>cost[i]+h(i)+.01)continue;if(i===end)break;let col=i%navN,row=Math.floor(i/navN);for(let d=0;d<4;d++){const j=d===0?(col>0?i-1:-1):d===1?(col<navN-1?i+1:-1):d===2?(row>0?i-navN:-1):(row<navN-1?i+navN:-1);if(j<0||navGrid[j]||(outdoorStamp[j]===generation&&cost[i]+1>=cost[j]))continue;outdoorStamp[j]=generation;cost[j]=cost[i]+1;parent[j]=i;push(j,cost[j]+h(j));}}if(outdoorStamp[end]!==generation)return [];let points=[];for(let k=end;k!==start&&k>=0;k=parent[k])points.push(pt(k));points.push(pt(start));points.reverse();const simplified=points.filter((p,i)=>i===0||i===points.length-1||(p.x-points[i-1].x!==points[i+1].x-p.x||p.z-points[i-1].z!==points[i+1].z-p.z));if(dist(simplified[simplified.length-1],b)>.03)simplified.push({x:b.x,z:b.z});return simplified;}
+const computeRoute=ModertonEngine.createGridRouter(navN,navMin,navGrid);
 // Citizens have a fixed household and a job appropriate to a real venue.
 const citizenAudit={plans:0,failedPlans:0,doorUses:0,liftTrips:0,completed:0,crossings:0,trafficWaits:0,shifts:0};
 const jobProfiles=[['программист','work','Работает над программой',540,1020],['дизайнер','work','Создаёт дизайн',540,1020],['бариста','cafe','Готовит кофе',450,930],['продавец','shop','Обслуживает покупателей',480,1020],['библиотекарь','library','Разбирает книги',540,1050],['тренер','gym','Проводит тренировку',600,1140],['архитектор','work','Проектирует здания',570,1050],['повар','cafe','Готовит обеды',600,1140],['кассир','shop','Работает на кассе',660,1200],['студент','library','Учится и читает',540,900]];
@@ -5477,7 +5933,15 @@ function replanCrowdTask(n){
  return false;
 }
 let crowdRepairCredit=1;
-function npcUpdate(dt){shortcutBudget=simulationMs>12?8:18;crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();locomotionSampleAll(dt);socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;for(let i=0;i<npcs.length;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
+function beginResidentTick(dt){shortcutBudget=simulationMs>12?8:18;crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();locomotionSampleAll(dt);socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;
+ return {start,count:npcs.length};
+}
+function npcUpdate(dt){
+ const {start,count}=beginResidentTick(dt);
+ updateResidentRange(start,0,count,dt);
+}
+function updateResidentRange(start,from,to,dt){
+ for(let i=from;i<to;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
 if(activeTalk?.n===n)n.streetGesture=null;
 if(stablePedestrianTick(n,dt))continue;
 npcApplyDeferredMeeting(n);
@@ -6994,20 +7458,19 @@ function humanPose(n,dt,ground=actorGround(n)){
 }
 // Immutable meshes: vertex data stays on the GPU. Only 14 bone transforms per actor change.
 const graphicsPresets=modertonGraphicsPresets;
-let qualityMode='balance';
-try{
- const pref=localStorage.getItem('moderton-quality-v18');
- if(Object.hasOwn(graphicsPresets,pref))qualityMode=pref;
- if(pref==='auto')localStorage.setItem('moderton-quality-v18',qualityMode);
-}catch{}
-if(safeBoot)qualityMode='fast';
+let qualityMode=initialQualityMode;
 let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxMode=qualityMode==='megaMax',megaMode=megaMaxMode||qualityMode==='mega',ultraMode=megaMode||qualityMode==='ultra',maxMode=ultraMode||qualityMode==='max',highMode=maxMode||qualityMode==='high',fpsValue=0,frameCount=0,measureStart=0,lastRender=0;
-let npcAccumulator=0, simulationMs=0, simulationTicks=0;
+let residentCycleMs=0, simulationMs=0, simulationTicks=0;
 // Adapt only simulation cadence when CPU time is high, independent of rendering preset.
+const residentScheduler=ModertonEngine.createResidentScheduler();
 const simulationRate=()=>Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
 const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
+ if(mode!==qualityMode){
+  switchWorldProgram(mode);
+  lastLightBuilding=undefined;lastLightPower=-1;
+ }
  qualityMode=mode;
  graphics=graphicsPresets[mode];
  fastMode=mode==='fast';
@@ -7016,7 +7479,7 @@ function setQualityMode(mode){
  ultraMode=megaMode||mode==='ultra';
  maxMode=ultraMode||mode==='max';
  highMode=maxMode||mode==='high';
- try{localStorage.setItem('moderton-quality-v18',mode);}catch{}
+ try{localStorage.setItem(qualitySaveKey,mode);}catch{}
  resize();
 }
 const gpuCitizens=new Map(),boneData=new Float32Array(168),actorParts=['body','head','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand'];
@@ -8835,7 +9298,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Обновление 239</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 239 · Имена жителей</h2><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 243</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label><div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 243 · Moderton Engine</h2><p>Новый движок загружает геометрию по участкам и распределяет обновления жителей по кадрам на мобильных устройствах.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -9236,17 +9699,20 @@ if(!paused){if(!measureStart)measureStart=now;frameCount++;if(now-measureStart>=
 $('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · Транспорт: ${trafficCpuMs.toFixed(1)} мс/кадр · Люди: ${actorCpuMs.toFixed(1)} · Тени: ${shadowCpuMs.toFixed(1)} · Мир: ${worldCpuMs.toFixed(1)} · Отражения: ${mirrorCpuMs.toFixed(1)} мс · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Комнаты: ${renderStats.roomsDrawn||0} видимых / ${renderStats.roomsCulled||0} скрытых · Пропущено: ${renderStats.roomTrianglesSkipped||0} треуг. · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ) · Магазины: ${retailRenderAudit.fullDraws} полных / ${retailRenderAudit.shellDraws} фасадов · скрыто ${retailRenderAudit.hiddenTriangles|0} треуг. · кэш магазинов ${(retailRenderAudit.bytes/1048576).toFixed(1)} МБ`;
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
-npcAccumulator=Math.min(0.2,npcAccumulator+dt);
-if(npcAccumulator+1e-6>=1/simulationRate()){
- const step=Math.min(0.1,npcAccumulator);npcAccumulator-=step;
- const t0=performance.now();npcUpdate(step);
- simulationMs=simulationMs*0.9+(performance.now()-t0)*0.1;simulationTicks++;
-}
+const simulationStart=performance.now();
+const completed=residentScheduler.advance(dt,1/simulationRate(),mobile?clamp(dt*240,4,24):Infinity,
+ beginResidentTick,updateResidentRange);
+residentCycleMs+=performance.now()-simulationStart;
+if(completed){
+ simulationMs=simulationMs*.9+residentCycleMs*.1;
+ residentCycleMs=0;simulationTicks++;
+}else if(!residentScheduler.pending())residentCycleMs=0;
 const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs*.9+(performance.now()-trafficStart)*.1;animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(now-saveT>=12000){saveT=now;save()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,sunlight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
 if(realGL)bindStreetContact();
 const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
+if(occluders.some(wall=>wallHidesBounds(wall,chunk.bounds,eye)))continue;
 {const {a,b}=chunk.bounds;const dx=Math.max(0,a[0]-player.x,player.x-b[0]);const dz=Math.max(0,a[2]-player.z,player.z-b[2]);if(dx*dx+dz*dz>graphics.view*graphics.view)continue;}
 draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;}
 for(const b of buildings){
@@ -10094,5 +10560,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={worldStaticAudit,lowMemoryBoot,safeBoot,bootMemoryAudit,railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={worldStaticAudit,lowMemoryBoot,safeBoot,bootMemoryAudit,railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{engine:()=>({version:ModertonEngine.version,simulationTicks,simulationMs,shaderMode:activeWorldProgramMode}),setQualityMode,shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })().catch(error=>{console.error('Moderton Life boot',error);window.modertonBoot?.fail('Ошибка подготовки города: '+(error?.message||String(error)));});

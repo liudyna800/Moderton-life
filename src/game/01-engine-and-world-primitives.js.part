@@ -12,12 +12,25 @@ function useDesktopCanvasAntialiasing(mobile,navigator){
 const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
 const safeBoot=new URLSearchParams(location.search).get('safe')==='1';
 const lowMemoryBoot=mobile||safeBoot||(Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4);
-const bootYield=()=>new Promise(resolve=>setTimeout(resolve,0));
+const bootYield=ModertonEngine.createBootScheduler();
 const {VS, FS, shadowUniforms, shadowLighting, waterUniforms, waterHelpers}=modertonWorldShaders;
 function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}const fullFragmentPrecision=!realGL||Boolean(gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision);
 let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
 let supportsRainMirror=Boolean(realGL);
-function worldProgram(shadows, water){
+const qualitySaveKey='moderton-quality-v18';
+function initialGraphicsMode(){
+ if(safeBoot)return 'fast';
+ try{
+  const saved=localStorage.getItem(qualitySaveKey);
+  if(Object.hasOwn(modertonGraphicsPresets,saved))return saved;
+ }catch{}
+ return 'balance';
+}
+const initialQualityMode=initialGraphicsMode();
+const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
+const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
+function worldProgram(shadows,water,mode){
+
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
   bool clippedWaterMirror(vec3 p,vec3 n){return false;}
@@ -27,24 +40,58 @@ function worldProgram(shadows, water){
   bool drawingWaterMirror(){return false;}
   vec4 reflectedStreet(vec2 ripple,bool walkway,float grazing){return vec4(0.);}
  `);
+ if(mode){
+  const lite=mode==='fast'?'1.0':'0.0',high=shaderQuality[mode].toFixed(1);
+  fragmentSource=fragmentSource.replace('uDirect,uLite,uHigh,uWaterTime','uDirect,uWaterTime')
+   .replace('varying vec3 vPos',`const float uLite=${lite},uHigh=${high};\nvarying vec3 vPos`);
+ }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
  const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
  const program=gl.createProgram();
- gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+ gl.attachShader(program,vertex);gl.attachShader(program,fragment);
+ worldAttributeNames.forEach((name,index)=>gl.bindAttribLocation(program,index,name));
+ gl.linkProgram(program);
  gl.deleteShader(vertex);gl.deleteShader(fragment);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
   const reason=gl.getProgramInfoLog(program);gl.deleteProgram(program);throw Error(reason);
  }
  return program;
 }
-let prog;
-try{prog=worldProgram(supportsSunShadows,supportsRainMirror);}
-catch(e){
- supportsRainMirror=false;
- try{prog=worldProgram(supportsSunShadows,false);}
- catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;prog=worldProgram(false,false);}
+let prog,activeWorldProgramMode=null;
+const loc={};
+const worldUniformNames=['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
+function bindWorldProgram(program){
+ prog=program;
+ gl.useProgram(prog);
+ for(const name of worldAttributeNames)loc[name]=gl.getAttribLocation(prog,name);
+ for(const name of worldUniformNames)loc[name]=gl.getUniformLocation(prog,name);
+ gl.uniform1i(loc.uSunShadow,4);
+ gl.uniform1i(loc.uPrevSunShadow,5);
 }
-gl.useProgram(prog);const loc={};for(const n of ['aPos','aNormal','aColor','aGlow'])loc[n]=gl.getAttribLocation(prog,n);for(const n of ['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'])loc[n]=gl.getUniformLocation(prog,n);gl.enable(gl.DEPTH_TEST);
+function switchWorldProgram(mode){
+ if(!realGL||!mobile||activeWorldProgramMode===mode)return;
+ let program;
+ try{program=worldProgram(supportsSunShadows,supportsRainMirror,mode);}
+ catch(error){
+  // Some Android shader compilers reject specialized sources.
+  if(activeWorldProgramMode===null&&prog)return;
+  program=worldProgram(supportsSunShadows,supportsRainMirror);
+  mode=null;
+ }
+ const previous=prog;
+ bindWorldProgram(program);
+ activeWorldProgramMode=mode;
+ if(previous)gl.deleteProgram(previous);
+}
+try{
+ if(realGL&&mobile)switchWorldProgram(initialQualityMode);
+ else bindWorldProgram(worldProgram(supportsSunShadows,supportsRainMirror));
+}catch(e){
+ supportsRainMirror=false;
+ try{bindWorldProgram(worldProgram(supportsSunShadows,false));}
+ catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;bindWorldProgram(worldProgram(false,false));}
+}
+gl.enable(gl.DEPTH_TEST);
 // Sky is rendered as an infinitely distant spherical panorama, never as a world box.
 const skyVS=`attribute vec2 p;varying vec2 uv;void main(){uv=p;gl_Position=vec4(p,1.,1.);}`;
 const skyFS=`precision highp float;varying vec2 uv;uniform vec3 forward,right,up,sunDir,moonDir;uniform vec2 lens;uniform float daylight,twilight,clockTime,cloudCover,skyQuality;uniform sampler2D cloudTex;
@@ -239,16 +286,13 @@ const eastOccupied=[...civicRoadRects,...civicPaveRects,...oldEastWalks,
 const eastVacantPlots=subtractSurfaces([{x:135,z:0,w:80,d:170}],[...eastOccupied,...eastInfillRoads]);
 const suburbAreas=[...suburbBlocks,...outerWalks,...oldEastWalks,...eastVacantPlots];
 // Static geometry index: exact rectangle tests, with no coordinate rounding of the result.
-function makeSurfaceIndex(rects,size=16){
- const bins=new Map(),key=(i,j)=>i*65536+j;
- for(const p of rects)for(let i=Math.floor((p.x-p.w/2)/size);i<=Math.floor((p.x+p.w/2)/size);i++)for(let j=Math.floor((p.z-p.d/2)/size);j<=Math.floor((p.z+p.d/2)/size);j++){
-  const k=key(i,j);let list=bins.get(k);if(!list)bins.set(k,list=[]);list.push(p);
- }
- return (x,z)=>bins.get(key(Math.floor(x/size),Math.floor(z/size)))||EMPTY_SURFACE;
+const makeSurfaceIndex=(rects,size=16)=>ModertonEngine.indexRectangles(rects,size);
+function surfaceContains(index,x,z){
+ for(const rect of index(x,z))if(inSurface(x,z,rect))return true;
+ return false;
 }
-const EMPTY_SURFACE=[];
 const suburbRoadIndex=makeSurfaceIndex(suburbRoadRects),suburbAreaIndex=makeSurfaceIndex(suburbAreas);
-const suburbRoadAt=(x,z)=>suburbRoadIndex(x,z).some(p=>inSurface(x,z,p));
+const suburbRoadAt=(x,z)=>surfaceContains(suburbRoadIndex,x,z);
 // One shared crossing layout. A straight-through graph subdivision is not a junction.
 function makeCityCrossings(){
  const nodes=new Map(),get=(x,z)=>{const key=suburbKey(x,z);if(!nodes.has(key))nodes.set(key,{x,z,arms:new Map()});return nodes.get(key);};
@@ -268,7 +312,7 @@ const cityCrossings=makeCityCrossings();
 const crossingStripes=c=>Array.from({length:9},(_,i)=>({x:c.x+(c.axis==='z'?(i-4)*1.05:0),z:c.z+(c.axis==='x'?(i-4)*1.05:0),w:c.axis==='x'?1.7:.55,d:c.axis==='x'?.55:1.7}));
 const civicCrossings=cityCrossings.filter(c=>c.x>90&&c.x<180&&Math.abs(c.z)<90);
 suburbCrossings.push(...cityCrossings.filter(c=>!mainRoadAt(c.x,c.z)));
-const suburbAt=(x,z)=>suburbRoadAt(x,z)||suburbAreaIndex(x,z).some(p=>inSurface(x,z,p));
+const suburbAt=(x,z)=>suburbRoadAt(x,z)||surfaceContains(suburbAreaIndex,x,z);
 function suburbSignalArms(x,z,base=[]){return [...new Map([...base,...(suburbNodeMap.get(suburbKey(x,z))?.arms||[])].map(a=>[a.join(','),a])).values()];}
 
 function cityBounds(x,z){return suburbAt(x,z)||(Math.abs(x)<=98&&Math.abs(z)<=98)||(x>=95&&x<=142.8&&z>=-52.8&&z<=7.8)||(x>=95&&x<=130&&z>=7.8&&z<=37)||(x>=95&&x<=130&&z>=-79&&z<=-52.8)||(x>=95&&x<=165&&z>=37&&z<=85)||(x>=130&&x<=165&&z>=7.8&&z<=37);}

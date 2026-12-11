@@ -590,14 +590,20 @@ const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,s
 function packHouseVertices(data){
  const n=data.length/10,xyz=new Float32Array(n*3),ids=new Uint16Array(n),dict=[],lookup=new Map(),links=[];
  const attr=new Float32Array(7),bits=new Uint32Array(attr.buffer);
+ let previousId=0;
  for(let i=0;i<n;i++){
   const a=i*10,p=i*3;xyz[p]=data[a];xyz[p+1]=data[a+1];xyz[p+2]=data[a+2];
+  let k=0;
+  if(i){
+   while(k<7&&Object.is(data[a+3+k],data[a-7+k]))k++;
+   if(k===7){ids[i]=previousId;continue;}
+  }
   let hash=2166136261;
   for(let k=0;k<7;k++){attr[k]=data[a+3+k];hash=Math.imul(hash^bits[k],16777619);}
   let id=lookup.get(hash);
   while(id!==undefined&&id>=0){let same=true;for(let k=0;k<7;k++)if(!Object.is(attr[k],dict[id*7+k])){same=false;break;}if(same)break;id=links[id];}
   if(id===undefined||id<0){id=dict.length/7;if(id>=65536)return data instanceof Float32Array?data:new Float32Array(data);links[id]=lookup.get(hash)??-1;lookup.set(hash,id);for(let k=0;k<7;k++)dict.push(attr[k]);}
-  ids[i]=id;
+  ids[i]=id;previousId=id;
  }
  const attributes=new Float32Array(dict),byteLength=xyz.byteLength+ids.byteLength+attributes.byteLength;
  return byteLength<data.length*4?{xyz,ids,attributes,length:data.length,byteLength}:data instanceof Float32Array?data:new Float32Array(data);

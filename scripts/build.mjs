@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 const root = new URL('../', import.meta.url);
 const files = [
+  "src/engine/moderton-engine.js",
   "src/game/01-engine-and-world-primitives.js.part",
   "src/game/02-buildings-and-interiors.js.part",
   "src/game/03-street-decor-and-public-buildings.js.part",
@@ -37,5 +38,5 @@ if (process.argv.includes('--check')) {
 } else {
   mkdirSync(fileURLToPath(new URL('dist/', root)), { recursive: true });
   writeFileSync(output, source);
-  console.log('Built dist/game.js from ' + files.length + ' source sections.');
+  console.log('Built dist/game.js from ' + (files.length - 1) + ' game sections and Moderton Engine.');
 }

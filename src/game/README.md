@@ -1,6 +1,6 @@
 # Game source layout
 
-The canonical editable game source is `src/game/*.js.part`, in numeric order. These are ordered source sections, not independent ES modules: the original game deliberately shares a single lexical scope and initialization order. Do not load individual parts as scripts. The browser runs the checked-in generated `dist/game.js`.
+The canonical editable game source is `src/game/*.js.part`, in numeric order. These are ordered source sections, not independent ES modules: the original game deliberately shares a single lexical scope and initialization order. Do not load individual parts as scripts. The browser runs the checked-in generated `dist/game.js`. The build prepends `src/engine/moderton-engine.js`, which owns WebGL mesh storage, street mesh preparation, spatial indices, outdoor routing, and resident scheduling.
 
 After editing a section, run `node scripts/build.mjs`, then `node scripts/build.mjs --check`. Commit both the changed section and the regenerated bundle. No npm install is required. The check verifies exact byte equality and JavaScript syntax. GitHub Pages continues to serve the static index and bundle without a build service.
 

@@ -292,35 +292,13 @@ function building(x,z,w,d,h,typ,name,front=1){
  }
 }
 // Static broad-phase grid: exact collision tests are unchanged.
-const EMPTY_SPATIAL=[];
-function spatialCandidates(items, x, z, factor = 1, pad = 0.215) {
-  const cache = spatialCandidates.cache || (spatialCandidates.cache = new WeakMap());
-  let entry = cache.get(items);
-  const size = factor===0.5?6:2;
-  const key = (i, j) => i*65536+j;
-  if (!entry || entry.length !== items.length || entry.factor !== factor || entry.pad !== pad) {
-    const cells = new Map();
-    for (const o of items) {
-      const loX = Math.floor((o.x - o.w * factor - pad) / size);
-      const hiX = Math.floor((o.x + o.w * factor + pad) / size);
-      const loZ = Math.floor((o.z - o.d * factor - pad) / size);
-      const hiZ = Math.floor((o.z + o.d * factor + pad) / size);
-      for (let i = loX; i <= hiX; i++) for (let j = loZ; j <= hiZ; j++) {
-        const k = key(i, j);
-        let cell = cells.get(k);
-        if (!cell) cells.set(k, (cell = []));
-        cell.push(o);
-      }
-    }
-    entry = { length: items.length, factor, pad, cells };
-    cache.set(items, entry);
-  }
-  return entry.cells.get(key(Math.floor(x / size), Math.floor(z / size))) || EMPTY_SPATIAL;
-}
-function buildingAt(a) {
-  return spatialCandidates(buildings, a.x, a.z, 0.5, 0.4).find(
-    b => Math.abs(a.x - b.x) < b.w / 2 && Math.abs(a.z - b.z) < b.d / 2
-  ) || null;
+const spatialCandidates=ModertonEngine.createCollisionIndex();
+function buildingAt(a){
+ const {x,z}=a;
+ for(const b of spatialCandidates(buildings,x,z,.5,.4)){
+  if(Math.abs(x-b.x)<b.w/2&&Math.abs(z-b.z)<b.d/2)return b;
+ }
+ return null;
 }
 
 // 4 x 4 городских квартала, улицы и пешеходные зоны.

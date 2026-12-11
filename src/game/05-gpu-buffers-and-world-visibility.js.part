@@ -1,47 +1,74 @@
 const db=gl.createBuffer(),shadowBuffer=gl.createBuffer();
-const gpuIndexExt=realGL?gl.getExtension('OES_element_index_uint'):null, gpuVaoExt=realGL?gl.getExtension('OES_vertex_array_object'):null;
-const gpuIndexRecords=new WeakMap(),gpuVaos=new WeakMap();
-// Reuse CPU staging memory. bufferData still snapshots exactly the used prefix.
-let dynamicVertices=new Float32Array(0);
-function uploadDynamic(buffer, vertices){
- if(dynamicVertices.length<vertices.length){
-  dynamicVertices=new Float32Array(Math.max(vertices.length,dynamicVertices.length*2,4096));
- }
- dynamicVertices.set(vertices);
- gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
- gl.bufferData(gl.ARRAY_BUFFER,dynamicVertices.subarray(0,vertices.length),gl.DYNAMIC_DRAW);
-}
-function deleteStaticBuffer(buffer){if(!buffer)return;const index=gpuIndexRecords.get(buffer),vao=gpuVaos.get(buffer);if(vao&&gpuVaoExt)gpuVaoExt.deleteVertexArrayOES(vao);if(index?.ib)gl.deleteBuffer(index.ib);gl.deleteBuffer(buffer);gpuVaos.delete(buffer);gpuIndexRecords.delete(buffer);}const gpuAudit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
-function uploadStatic(data){const buffer=gl.createBuffer();if(fallback)return buffer;const src=data instanceof Float32Array?data:new Float32Array(data),n=src.length/10;gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
- if(n<90||(!gpuIndexExt&&n>65535)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- // Typed open-addressing hash table avoids per-vertex Map objects.
- const bits=new Uint32Array(src.buffer,src.byteOffset,src.length),out=new Float32Array(src.length),ob=new Uint32Array(out.buffer),indices=new Uint32Array(n);
- let tableSize=1;while(tableSize<n*1.5)tableSize*=2;
- const heads=new Uint32Array(tableSize),mask=tableSize-1;let u=0;
- for(let i=0;i<n;i++){const off=i*10;let h=2166136261;for(let k=0;k<10;k++)h=Math.imul(h^bits[off+k],16777619);
-  let slot=(h^(h>>>16))&mask,j=-1;while(heads[slot]){const candidate=heads[slot]-1;let equal=true;for(let k=0;k<10;k++)if(ob[candidate*10+k]!==bits[off+k]){equal=false;break;}if(equal){j=candidate;break;}slot=(slot+1)&mask;}
-  if(j<0){j=u++;heads[slot]=j+1;for(let k=0;k<10;k++)ob[j*10+k]=bits[off+k];}indices[i]=j;
- }
- const use16=u<=65536,idx=use16?new Uint16Array(indices):indices;const cost=u*40+idx.byteLength;if(cost>=src.byteLength||(!use16&&!gpuIndexExt)){gl.bufferData(gl.ARRAY_BUFFER,src,gl.STATIC_DRAW);return buffer;}
- gl.bufferData(gl.ARRAY_BUFFER,out.subarray(0,u*10),gl.STATIC_DRAW);const ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuIndexRecords.set(buffer,{ib,n,type:use16?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});gpuAudit.originalVertices+=n;gpuAudit.uniqueVertices+=u;gpuAudit.indexedMeshes++;gpuAudit.bytesSaved+=src.byteLength-cost;return buffer;
-}
-const worldStaticCache=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0};
+const worldMeshStore=ModertonEngine.createWebGLMeshStore(gl,!!realGL,loc);
+const {indexExtension:gpuIndexExt,vaoExtension:gpuVaoExt,indices:gpuIndexRecords,
+ audit:gpuAudit,uploadDynamic,uploadStatic,deleteStaticBuffer}=worldMeshStore;
+const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,indexCompiles:0,hotBytes:0};
 function worldStaticBuffer(data){
  if(!lowMemoryBoot||fallback)return uploadStatic(data);
  const packed=packHouseVertices(data),owned=packed instanceof Float32Array?packed.slice():packed;
- const handle={worldDeferred:true,data:owned,buffer:null,gpuBytes:owned.length*4};
+ const handle={worldDeferred:true,data:owned,buffer:null,indices:null,prepared:false,gpuBytes:owned.length*4,lastFrame:-Infinity};
  worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=owned.byteLength;return handle;
 }
 function resolveWorldStatic(handle){
  if(!handle?.worldDeferred)return handle;
- if(handle.buffer){worldStaticCache.delete(handle);worldStaticCache.set(handle,true);return handle.buffer;}
- const limit=(safeBoot?32:64)*1048576;
- while(worldStaticCache.size&&worldStaticAudit.gpuBytes+handle.gpuBytes>limit){
-  const victim=worldStaticCache.keys().next().value;worldStaticCache.delete(victim);
-  deleteStaticBuffer(victim.buffer);victim.buffer=null;worldStaticAudit.gpuBytes-=victim.gpuBytes;worldStaticAudit.evictions++;
+ const previousFrame=handle.lastFrame;
+ handle.lastFrame=residentFrame;
+ if(handle.buffer){
+  touchWorldBuffer(handle,previousFrame);
+  return handle.buffer;
  }
- handle.buffer=uploadStatic(unpackHouseVertices(handle.data));worldStaticCache.set(handle,true);
- worldStaticAudit.gpuBytes+=handle.gpuBytes;worldStaticAudit.peakGpuBytes=Math.max(worldStaticAudit.peakGpuBytes,worldStaticAudit.gpuBytes);worldStaticAudit.uploads++;return handle.buffer;
+ let vertices=unpackHouseVertices(handle.data);
+ if(!handle.prepared){
+  handle.prepared=true;
+  const mesh=ModertonEngine.indexMesh(vertices,!!gpuIndexExt);
+  worldStaticAudit.indexCompiles++;
+  if(mesh){
+   const packed=packHouseVertices(mesh.vertices);
+   if(packed.byteLength+mesh.indices.byteLength<=handle.data.byteLength){
+    const unique=packed instanceof Float32Array?packed.slice():packed;
+    worldStaticAudit.cpuBytes+=unique.byteLength+mesh.indices.byteLength-handle.data.byteLength;
+    handle.data=unique;
+    handle.indices=mesh.indices;
+   }
+   handle.gpuBytes=mesh.byteLength;
+   vertices=mesh.vertices;
+   if(!handle.indices){
+    // An indexed representation larger than the source is transient.
+    handle.prepared=false;
+    return retainWorldBuffer(handle,vertices,mesh,previousFrame);
+   }
+  }
+ }
+ const mesh=handle.indices?{vertices,indices:handle.indices,byteLength:handle.gpuBytes}:null;
+ return retainWorldBuffer(handle,vertices,mesh,previousFrame);
+}
+const worldGpuLimit=(safeBoot?32:64)*1048576;
+function touchWorldBuffer(handle,previousFrame){
+ if(worldStaticHot.delete(handle)){worldStaticHot.set(handle,true);return;}
+ worldStaticCold.delete(handle);
+ if(previousFrame>=residentFrame-1&&previousFrame!==residentFrame&&
+    worldStaticAudit.hotBytes+handle.gpuBytes<=worldGpuLimit*.75){
+  worldStaticHot.set(handle,true);
+  worldStaticAudit.hotBytes+=handle.gpuBytes;
+ }else worldStaticCold.set(handle,true);
+}
+function retainWorldBuffer(handle,vertices,mesh,previousFrame){
+ while(worldStaticAudit.gpuBytes&&worldStaticAudit.gpuBytes+handle.gpuBytes>worldGpuLimit){
+  const hot=worldStaticHot.keys().next().value,cold=worldStaticCold.keys().next().value;
+  const evictHot=hot&&(!cold||hot.lastFrame<residentFrame-3);
+  const victim=evictHot?hot:cold;
+  if(evictHot){worldStaticHot.delete(victim);worldStaticAudit.hotBytes-=victim.gpuBytes;}
+  else worldStaticCold.delete(victim);
+  deleteStaticBuffer(victim.buffer);victim.buffer=null;
+  worldStaticAudit.gpuBytes-=victim.gpuBytes;worldStaticAudit.evictions++;
+ }
+ const buffer=uploadStatic(vertices,mesh);
+ handle.buffer=buffer;
+ touchWorldBuffer(handle,previousFrame);
+ worldStaticAudit.gpuBytes+=handle.gpuBytes;
+ worldStaticAudit.peakGpuBytes=Math.max(worldStaticAudit.peakGpuBytes,worldStaticAudit.gpuBytes);
+ worldStaticAudit.uploads++;
+ return buffer;
 }
 function meshBounds(data){let a=[Infinity,Infinity,Infinity],b=[-Infinity,-Infinity,-Infinity];for(let i=0;i<data.length;i+=10)for(let j=0;j<3;j++){a[j]=Math.min(a[j],data[i+j]);b[j]=Math.max(b[j],data[i+j]);}return {a,b};}
 // World-space illumination atlas: all lamps are baked once, never chosen by camera position.
@@ -61,7 +88,21 @@ function buildCityLightAtlas(initial=true){
  const street=cachedStreetLight||new Float32Array(LIGHT_SIZE*LIGHT_SIZE);
  const cores=cachedLampCores||new Float32Array(street.length);
  const windows=new Float32Array(street.length),windowSpill=new Float32Array(street.length),step=LIGHT_WORLD/LIGHT_SIZE;
- function splat(arr,x,z,r,power,dx=0,dz=0){const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step)),j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){let a=LIGHT_MIN+(i+.5)*step-x,c=LIGHT_MIN+(j+.5)*step-z,q=Math.hypot(a,c)/r;if(q>=1)continue;let dir=dx||dz?clamp((a*dx+c*dz+.8)/1.6,0,1):1;let fall=(1-q*q);arr[j*LIGHT_SIZE+i]+=power*fall*fall*dir;}}
+ function splat(arr,x,z,r,power,dx=0,dz=0){
+  const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step));
+  const j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));
+  const radiusSquared=r*r,directional=dx!==0||dz!==0;
+  for(let j=j0;j<=j1;j++){
+   const c=LIGHT_MIN+(j+.5)*step-z,depthSquared=c*c,row=j*LIGHT_SIZE;
+   for(let i=i0;i<=i1;i++){
+    const a=LIGHT_MIN+(i+.5)*step-x,distanceSquared=a*a+depthSquared;
+    if(distanceSquared>=radiusSquared)continue;
+    const dir=directional?clamp((a*dx+c*dz+.8)/1.6,0,1):1;
+    const fall=1-distanceSquared/radiusSquared;
+    arr[row+i]+=power*fall*fall*dir;
+   }
+  }
+ }
  if(!cachedStreetLight){
   for(const l of lampRecords){
    const park=l.model==='park',dx=l.dx||0,dz=l.dz||0;
@@ -165,24 +206,13 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
-async function streamStreetChunks(sources,emit,cap=90000){
- cap=Math.max(30,Math.floor(cap/30)*30);const bins=new Map();let staged=0,peak=0,emitted=0;
- const flush=b=>{if(!b.offset)return;emit(b.data.subarray(0,b.offset));b.offset=0;emitted++;};
- for(let si=0;si<sources.length;si++){const source=sources[si];if(!source)continue;const a=source.xyz?unpackHouseVertices(source):source;
-  for(let i=0;i+29<a.length;i+=30){const x=Math.floor((a[i]+a[i+10]+a[i+20])/67.5),z=Math.floor((a[i+2]+a[i+12]+a[i+22])/67.5),key=x+','+z;
-   let b=bins.get(key);if(!b){b={data:new Float32Array(cap),offset:0};bins.set(key,b);staged+=b.data.byteLength;peak=Math.max(peak,staged);}
-   for(let k=0;k<30;k++)b.data[b.offset+k]=a[i+k];b.offset+=30;if(b.offset===cap)flush(b);
-  }
-  sources[si]=null;if(Array.isArray(a))a.length=0;
-  if(lowMemoryBoot&&si%4===0)await bootYield();
- }
- for(const [key,b] of bins){flush(b);bins.delete(key);}return {peak,emitted};
-}
 if(!fallback){
  packedSuburbStreet.push(S);
  window.modertonBoot?.stage(11.4,'Улицы и дороги','Подготовка участков мира');
- const report=await streamStreetChunks(packedSuburbStreet,ar=>streetChunks.push({buffer:worldStaticBuffer(ar),count:ar.length,bounds:meshBounds(ar)}),lowMemoryBoot?180000:90000);
- bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
+ const report=await ModertonEngine.compileStreetPages(packedSuburbStreet,lowMemoryBoot?12:22.5,
+  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar),count:ar.length,bounds:meshBounds(ar)}),
+  lowMemoryBoot?bootYield:null);
+ bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
 packedSuburbStreet.length=0;S.length=0;
 function appendShellGlass(out,glass){
@@ -280,7 +310,19 @@ for(const b of buildings)for(const f of b.floors){
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){const shell=(f.packedHouse||f.bootPacked)?Array.from(f.mesh.subarray(0,f.shellEnd)).concat(Array.from(f.mesh.subarray(f.shellTail))):f.mesh.slice(0,f.shellEnd).concat((b.centralRetail||b.station)?[]:f.mesh.slice(f.shellTail));appendShellGlass(shell,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);for(const d of f.doors)if(d.entry)emitDoor(d,shell);f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);}f.mesh=null;
+if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
+ const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
+ const shellHead=slice(0,f.shellEnd);
+ const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
+ const extras=[];
+ appendShellGlass(extras,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);
+ for(const d of f.doors)if(d.entry)emitDoor(d,extras);
+ const shell=new Float32Array(shellHead.length+(shellTail?.length||0)+extras.length);
+ shell.set(shellHead);
+ if(shellTail)shell.set(shellTail,shellHead.length);
+ shell.set(extras,shellHead.length+(shellTail?.length||0));
+ f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);
+}f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);
   f.glassBuffer=worldStaticBuffer(exterior);f.glassCount=exterior.length;
@@ -405,5 +447,7 @@ function renderBoundsFor(b){
  return buildingRenderBounds.get(b);
 }
 let renderStats={chunks:0,floors:0,triangles:0,doorUploads:0};
-const worldAttributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
-function draw(buf,count){if(!count||fallback)return;buf=resolveWorldStatic(buf);if(!buf)return;const index=gpuIndexRecords.get(buf);let vao=gpuVaoExt&&gpuVaos.get(buf);if(gpuVaoExt&&vao){gpuVaoExt.bindVertexArrayOES(vao);}else{if(gpuVaoExt){vao=gpuVaoExt.createVertexArrayOES();gpuVaoExt.bindVertexArrayOES(vao);gpuVaos.set(buf,vao);}gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(const [n,size,offset] of worldAttributes){gl.enableVertexAttribArray(loc[n]);gl.vertexAttribPointer(loc[n],size,gl.FLOAT,false,40,offset)}if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);}if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);else gl.drawArrays(gl.TRIANGLES,0,count/10);if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);else if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);gpuAudit.drawCalls++;gpuAudit.submittedVertices+=count/10;}
+function draw(buf,count){
+ if(!count||fallback)return;
+ worldMeshStore.draw(resolveWorldStatic(buf),count);
+}

@@ -8,6 +8,7 @@
 | Меню, HUD и мобильный интерфейс | `styles/game.css` |
 | Пресеты графики | `config/graphics.js` |
 | Город, управление и поведение жителей | `src/game/` (исходные секции; сборка `dist/game.js`) |
+| Moderton Engine: WebGL-буферы, подготовка геометрии улиц и навигация | `src/engine/moderton-engine.js` |
 | Шейдеры мира | `src/rendering/world-shaders.js` |
 | Плинтусы и карнизы по контурам стен | `src/rendering/interior-trim.js` |
 | Процедурные объёмные модели мебели и сантехники | `src/rendering/furniture.js` |

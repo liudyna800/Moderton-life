@@ -424,20 +424,19 @@ function humanPose(n,dt,ground=actorGround(n)){
 }
 // Immutable meshes: vertex data stays on the GPU. Only 14 bone transforms per actor change.
 const graphicsPresets=modertonGraphicsPresets;
-let qualityMode='balance';
-try{
- const pref=localStorage.getItem('moderton-quality-v18');
- if(Object.hasOwn(graphicsPresets,pref))qualityMode=pref;
- if(pref==='auto')localStorage.setItem('moderton-quality-v18',qualityMode);
-}catch{}
-if(safeBoot)qualityMode='fast';
+let qualityMode=initialQualityMode;
 let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxMode=qualityMode==='megaMax',megaMode=megaMaxMode||qualityMode==='mega',ultraMode=megaMode||qualityMode==='ultra',maxMode=ultraMode||qualityMode==='max',highMode=maxMode||qualityMode==='high',fpsValue=0,frameCount=0,measureStart=0,lastRender=0;
-let npcAccumulator=0, simulationMs=0, simulationTicks=0;
+let residentCycleMs=0, simulationMs=0, simulationTicks=0;
 // Adapt only simulation cadence when CPU time is high, independent of rendering preset.
+const residentScheduler=ModertonEngine.createResidentScheduler();
 const simulationRate=()=>Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
 const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
+ if(mode!==qualityMode){
+  switchWorldProgram(mode);
+  lastLightBuilding=undefined;lastLightPower=-1;
+ }
  qualityMode=mode;
  graphics=graphicsPresets[mode];
  fastMode=mode==='fast';
@@ -446,7 +445,7 @@ function setQualityMode(mode){
  ultraMode=megaMode||mode==='ultra';
  maxMode=ultraMode||mode==='max';
  highMode=maxMode||mode==='high';
- try{localStorage.setItem('moderton-quality-v18',mode);}catch{}
+ try{localStorage.setItem(qualitySaveKey,mode);}catch{}
  resize();
 }
 const gpuCitizens=new Map(),boneData=new Float32Array(168),actorParts=['body','head','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand','upperLeg','lowerLeg','shoe','upperArm','lowerArm','hand'];

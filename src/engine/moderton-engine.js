@@ -1,0 +1,385 @@
+// Moderton Engine. The city supplies its existing meshes, collision shapes and
+// resident rules. These systems own the scheduling and storage of that data.
+const ModertonEngine = (() => {
+ const emptyCell = [];
+ const cellKey = (x, z) => x * 65536 + z;
+
+ function indexRectangles(items, size, factor = .5, padding = 0) {
+  const cells = new Map();
+  for (const item of items) {
+   const halfWidth = item.w * factor + padding;
+   const halfDepth = item.d * factor + padding;
+   const minX = Math.floor((item.x - halfWidth) / size);
+   const maxX = Math.floor((item.x + halfWidth) / size);
+   const minZ = Math.floor((item.z - halfDepth) / size);
+   const maxZ = Math.floor((item.z + halfDepth) / size);
+   for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
+    const key = cellKey(x, z);
+    let cell = cells.get(key);
+    if (!cell) cells.set(key, cell = []);
+    cell.push(item);
+   }
+  }
+  return (x, z) => cells.get(cellKey(Math.floor(x / size), Math.floor(z / size))) || emptyCell;
+ }
+
+ function createCollisionIndex() {
+  const indices = new WeakMap();
+  return (items, x, z, factor = 1, padding = .215) => {
+   let variants = indices.get(items);
+   if (!variants || variants.length !== items.length) {
+    variants = { length: items.length, entries: [] };
+    indices.set(items, variants);
+   }
+   for (const entry of variants.entries) {
+    if (entry.factor === factor && entry.padding === padding) return entry.at(x, z);
+   }
+   const at = indexRectangles(items, factor === .5 ? 6 : 2, factor, padding);
+   variants.entries.push({ factor, padding, at });
+   return at(x, z);
+  };
+ }
+
+ function createBootScheduler(budget = 18) {
+  let deadline = performance.now() + budget;
+  const callbacks = [];
+  // A posted task yields without the timer clamp on deeply nested setTimeout.
+  const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+  if (channel) channel.port1.onmessage = () => callbacks.shift()?.();
+  return function yieldBoot(force = false) {
+   if (!force && performance.now() < deadline) return;
+   return new Promise(resolve => {
+    const resume = () => {
+     deadline = performance.now() + budget;
+     resolve();
+    };
+    if (channel) {
+     callbacks.push(resume);
+     channel.port2.postMessage(null);
+    } else setTimeout(resume, 0);
+   });
+  };
+ }
+
+ function createResidentScheduler() {
+  let elapsed = 0;
+  let active = null;
+  return {
+   advance(dt, interval, budget, begin, update) {
+    elapsed = Math.min(.20, elapsed + dt);
+    if (!active) {
+     if (elapsed + 1e-6 < interval) return false;
+     const step = Math.min(.10, elapsed);
+     elapsed -= step;
+     active = { ...begin(step), step, next: 0 };
+    }
+    const deadline = budget === Infinity ? Infinity : performance.now() + budget;
+    do {
+     const end = Math.min(active.count, active.next + 16);
+     update(active.start, active.next, end, active.step);
+     active.next = end;
+     if (end === active.count) {
+      active = null;
+      return true;
+     }
+    } while (performance.now() < deadline);
+    return false;
+   },
+   pending() { return active !== null; }
+  };
+ }
+
+ function createGridRouter(width,min,blocked){
+  const parent=new Int32Array(blocked.length),cost=new Int32Array(blocked.length);
+  const seen=new Uint32Array(blocked.length);
+  let nodes=new Int32Array(1024),priorities=new Int32Array(nodes.length);
+  let generation=0,heapLength=0,poppedPriority=0;
+  const column=i=>i%width;
+  const row=i=>(i/width)|0;
+  const clampCoord=value=>Math.min(width-1,Math.max(0,value));
+  const index=(x,z)=>clampCoord(Math.round(z-min))*width+clampCoord(Math.round(x-min));
+  const point=i=>({x:column(i)+min,z:row(i)+min});
+  function snap(p){
+   const origin=index(p.x,p.z);
+   if(!blocked[origin])return origin;
+   const {x,z}=point(origin);
+   let best=-1,score=Infinity;
+   for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+    const candidate=index(x+i,z+j);
+    if(blocked[candidate])continue;
+    const distance=Math.hypot(x+i-p.x,z+j-p.z);
+    if(distance<score){best=candidate;score=distance;}
+   }
+   return best;
+  }
+  function push(node,priority){
+   let i=heapLength++;
+   if(i===nodes.length){
+    const nextNodes=new Int32Array(i*2),nextPriorities=new Int32Array(i*2);
+    nextNodes.set(nodes);nextPriorities.set(priorities);
+    nodes=nextNodes;priorities=nextPriorities;
+   }
+   while(i>0){
+    const p=(i-1)>>1;
+    if(priorities[p]<=priority)break;
+    nodes[i]=nodes[p];priorities[i]=priorities[p];i=p;
+   }
+   nodes[i]=node;priorities[i]=priority;
+  }
+  function pop(){
+   const result=nodes[0];
+   poppedPriority=priorities[0];
+   const last=--heapLength;
+   if(last){
+    const tail=nodes[last],priority=priorities[last];
+    let i=0;
+    while(i*2+1<last){
+     const left=i*2+1,right=left+1;
+     const child=right<last&&priorities[right]<priorities[left]?right:left;
+     if(priorities[child]>=priority)break;
+     nodes[i]=nodes[child];priorities[i]=priorities[child];i=child;
+    }
+    nodes[i]=tail;priorities[i]=priority;
+   }
+   return result;
+  }
+  return (a,b)=>{
+   const start=snap(a),end=snap(b);
+   if(start<0||end<0)return [];
+   if(++generation===0xffffffff){seen.fill(0);generation=1;}
+   heapLength=0;
+   const gx=column(end),gz=row(end);
+   const estimate=i=>Math.abs(column(i)-gx)+Math.abs(row(i)-gz);
+   seen[start]=generation;cost[start]=0;push(start,estimate(start));
+   while(heapLength){
+    const i=pop();
+    if(poppedPriority>cost[i]+estimate(i))continue;
+    if(i===end)break;
+    const x=column(i),z=row(i),nextCost=cost[i]+1;
+    for(let d=0;d<4;d++){
+     const j=d===0?(x>0?i-1:-1):d===1?(x<width-1?i+1:-1):d===2?(z>0?i-width:-1):(z<width-1?i+width:-1);
+     if(j<0||blocked[j]||(seen[j]===generation&&nextCost>=cost[j]))continue;
+     seen[j]=generation;cost[j]=nextCost;parent[j]=i;
+     push(j,nextCost+estimate(j));
+    }
+   }
+   if(seen[end]!==generation)return [];
+   const points=[];
+   let previousDelta=0;
+   for(let i=end;i!==start;){
+    const previous=parent[i],delta=i-previous;
+    if(!points.length||delta!==previousDelta)points.push(point(i));
+    previousDelta=delta;i=previous;
+   }
+   points.push(point(start));points.reverse();
+   const last=points[points.length-1];
+   if(Math.hypot(last.x-b.x,last.z-b.z)>.03)points.push({x:b.x,z:b.z});
+   return points;
+  };
+ }
+
+ // Keep triangle references until a page is ready. Allocating a float mesh for
+ // every busy cell at once makes the transient boot heap larger than the city.
+ async function compileStreetPages(sources, cellSize, pageSize, emit, yieldBoot){
+  const bins=new Map(),finished=[],records=[];
+  const capacity=pageSize/30;
+  let nextTriangle=0,staged=0,peak=0;
+  for(let sourceIndex=0;sourceIndex<sources.length;sourceIndex++){
+   const source=sources[sourceIndex];
+   if(!source?.length)continue;
+   const stride=source.xyz?3:10,positions=source.xyz||source;
+   const count=Math.floor(positions.length/(stride*3));
+   if(!count)continue;
+   records.push({source,stride,start:nextTriangle,end:nextTriangle+count,remaining:count});
+   for(let i=0,j=0;j<count;i+=stride*3,j++){
+    const ax=positions[i],bx=positions[i+stride],cx=positions[i+stride*2];
+    const az=positions[i+2],bz=positions[i+stride+2],cz=positions[i+stride*2+2];
+    const x=Math.floor((ax+bx+cx)/(cellSize*3)),z=Math.floor((az+bz+cz)/(cellSize*3));
+    const wide=Math.max(ax,bx,cx)-Math.min(ax,bx,cx)>cellSize||
+      Math.max(az,bz,cz)-Math.min(az,bz,cz)>cellSize;
+    const key=cellKey(x,z)*2+Number(wide);
+    let bin=bins.get(key);
+    if(!bin){
+     bin={refs:new Uint32Array(Math.min(64,capacity)),length:0};
+     staged+=bin.refs.byteLength;
+     bins.set(key,bin);
+    }
+    if(bin.length===bin.refs.length){
+     const expanded=new Uint32Array(Math.min(bin.length*2,capacity));
+     expanded.set(bin.refs);
+     staged+=expanded.byteLength-bin.refs.byteLength;
+     bin.refs=expanded;
+    }
+    bin.refs[bin.length++]=nextTriangle+j;
+    if(bin.length===capacity){
+     finished.push(bin);
+     bins.delete(key);
+    }
+    if(staged>peak)peak=staged;
+   }
+   nextTriangle+=count;
+   sources[sourceIndex]=null;
+   if(yieldBoot&&sourceIndex%4===0)await yieldBoot();
+  }
+  finished.push(...bins.values());
+  bins.clear();
+  const page=new Float32Array(pageSize);
+  for(let pageIndex=0;pageIndex<finished.length;pageIndex++){
+   const bin=finished[pageIndex];
+   let sourceIndex=0,record=records[0];
+   for(let i=0;i<bin.length;i++){
+    const triangle=bin.refs[i];
+    while(triangle>=record.end)record=records[++sourceIndex];
+    const {source}=record,offset=i*30;
+    if(source.xyz){
+     const {xyz,ids,attributes}=source;
+     let vertex=(triangle-record.start)*3;
+     for(let k=0;k<3;k++,vertex++){
+      const pos=vertex*3,attr=ids[vertex]*7,out=offset+k*10;
+      page[out]=xyz[pos];
+      page[out+1]=xyz[pos+1];
+      page[out+2]=xyz[pos+2];
+      for(let a=0;a<7;a++)page[out+3+a]=attributes[attr+a];
+     }
+    }else{
+     const input=(triangle-record.start)*30;
+     for(let k=0;k<30;k++)page[offset+k]=source[input+k];
+    }
+    if(--record.remaining===0)record.source=null;
+   }
+   emit(page.subarray(0,bin.length*30));
+   finished[pageIndex]=null;
+   if(yieldBoot&&pageIndex%4===0)await yieldBoot();
+  }
+  return {peak:peak+page.byteLength,emitted:finished.length,triangles:nextTriangle};
+ }
+
+ function indexMesh(src, allowWideIndices) {
+  const stride = 10, count = src.length / stride;
+  if (count < 90 || (!allowWideIndices && count > 65535)) return null;
+  const bits = new Uint32Array(src.buffer, src.byteOffset, src.length);
+  const unique = new Float32Array(src.length);
+  const uniqueBits = new Uint32Array(unique.buffer);
+  const indices = new Uint32Array(count);
+  let tableSize = 1;
+  while (tableSize < count * 1.5) tableSize *= 2;
+  const heads = new Uint32Array(tableSize), mask = tableSize - 1;
+  let used = 0;
+  for (let i = 0; i < count; i++) {
+   const offset = i * stride;
+   let hash = 2166136261;
+   for (let k = 0; k < stride; k++) hash = Math.imul(hash ^ bits[offset + k], 16777619);
+   let slot = (hash ^ (hash >>> 16)) & mask;
+   let index = -1;
+   while (heads[slot]) {
+    const candidate = heads[slot] - 1;
+    const start = candidate * stride;
+    let k = 0;
+    while (k < stride && uniqueBits[start + k] === bits[offset + k]) k++;
+    if (k === stride) {
+     index = candidate;
+     break;
+    }
+    slot = (slot + 1) & mask;
+   }
+   if (index < 0) {
+    index = used++;
+    heads[slot] = index + 1;
+    const start = index * stride;
+    for (let k = 0; k < stride; k++) uniqueBits[start + k] = bits[offset + k];
+   }
+   indices[i] = index;
+  }
+  const use16 = used <= 65536;
+  const byteLength = used * stride * 4 + count * (use16 ? 2 : 4);
+  if (byteLength >= src.byteLength || (!use16 && !allowWideIndices)) return null;
+  return {
+   vertices: unique.subarray(0, used * stride),
+   indices: use16 ? new Uint16Array(indices) : indices,
+   byteLength
+  };
+ }
+
+ function createWebGLMeshStore(gl,hasContext,locations){
+  const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
+  const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
+  const indices=new WeakMap(),vaos=new WeakMap();
+  const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
+  const audit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
+  let dynamicVertices=new Float32Array(0);
+
+  function uploadDynamic(buffer,vertices){
+   if(!hasContext)return;
+   if(dynamicVertices.length<vertices.length){
+    dynamicVertices=new Float32Array(Math.max(vertices.length,dynamicVertices.length*2,4096));
+   }
+   dynamicVertices.set(vertices);
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.bufferData(gl.ARRAY_BUFFER,dynamicVertices.subarray(0,vertices.length),gl.DYNAMIC_DRAW);
+  }
+
+  function uploadStatic(data,compiled){
+   const buffer=gl.createBuffer();
+   if(!hasContext)return buffer;
+   const source=data instanceof Float32Array?data:new Float32Array(data);
+   const mesh=compiled===undefined?indexMesh(source,!!indexExtension):compiled;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.bufferData(gl.ARRAY_BUFFER,mesh?.vertices||source,gl.STATIC_DRAW);
+   if(!mesh)return buffer;
+   const index=mesh.indices,ib=gl.createBuffer();
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+   indices.set(buffer,{ib,n:index.length,type:index instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});
+   audit.originalVertices+=index.length;
+   audit.uniqueVertices+=mesh.vertices.length/10;
+   audit.indexedMeshes++;
+   audit.bytesSaved+=index.length*40-mesh.byteLength;
+   return buffer;
+  }
+
+  function deleteStaticBuffer(buffer){
+   if(!buffer)return;
+   const index=indices.get(buffer),vao=vaos.get(buffer);
+   if(vao)vaoExtension.deleteVertexArrayOES(vao);
+   if(index)gl.deleteBuffer(index.ib);
+   gl.deleteBuffer(buffer);
+   vaos.delete(buffer);
+   indices.delete(buffer);
+  }
+
+  function draw(buffer,count){
+   if(!count||!buffer||!hasContext)return;
+   const index=indices.get(buffer);
+   const vao=vaos.get(buffer);
+   if(vao)vaoExtension.bindVertexArrayOES(vao);
+   else{
+    if(vaoExtension){
+     const handle=vaoExtension.createVertexArrayOES();
+     if(handle){
+      vaoExtension.bindVertexArrayOES(handle);
+      vaos.set(buffer,handle);
+     }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    for(const [name,size,offset] of attributes){
+     const location=locations[name];
+     if(location<0)continue;
+     gl.enableVertexAttribArray(location);
+     gl.vertexAttribPointer(location,size,gl.FLOAT,false,40,offset);
+    }
+    if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);
+   }
+   if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
+   else gl.drawArrays(gl.TRIANGLES,0,count/10);
+   if(vaoExtension)vaoExtension.bindVertexArrayOES(null);
+   if(index&&!vaos.has(buffer))gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
+   audit.drawCalls++;
+   audit.submittedVertices+=count/10;
+  }
+
+  return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
+ }
+
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createWebGLMeshStore });
+})();
