@@ -390,15 +390,15 @@ function initSunShadow(){
 }
 function updateSunShadow(atm,now){
  if(!supportsSunShadows)return;
+ if(sunShadow&&(!ultraMode||sunShadow.mega!==megaMode)){
+  deleteBloomTarget(sunShadow.target);deleteBloomTarget(sunShadow.history);
+  gl.deleteProgram(sunShadow.program);sunShadow=null;
+ }
  gl.uniform1i(loc.uSunShadow,4);gl.uniform1i(loc.uPrevSunShadow,5);
  gl.uniform3f(loc.uShadowOptions,0,0,1);
  gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
  gl.activeTexture(gl.TEXTURE0);
- if(sunShadow&&(!ultraMode||sunShadow.mega!==megaMode)){
-  deleteBloomTarget(sunShadow.target);deleteBloomTarget(sunShadow.history);
-  gl.deleteProgram(sunShadow.program);sunShadow=null;
- }
  if(!ultraMode)return;
  if(shadowUnavailable||atm.direct<.09||atm.sun[1]<.065){
   if(sunShadow){sunShadow.matrix=null;sunShadow.previous=null;}
@@ -432,7 +432,7 @@ function updateSunShadow(atm,now){
    if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);gl.drawElements(gl.TRIANGLES,index.n,index.type,0);}
    else gl.drawArrays(gl.TRIANGLES,0,count/10);
   }
-  for(const chunk of streetChunks)if(inFrustum(chunk.bounds,planes))caster(chunk.buffer,chunk.count);
+  queryStreetChunks(bounds=>inFrustum(bounds,planes),chunk=>caster(chunk.buffer,chunk.count));
   for(const b of buildings){
     if((b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
     for(const f of b.floors)if(inFrustum(f.bounds,planes))caster(f.shellBuffer,f.shellCount);
@@ -441,6 +441,13 @@ function updateSunShadow(atm,now){
   gl.disableVertexAttribArray(position);gl.disableVertexAttribArray(normal);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);gl.useProgram(prog);
   Object.assign(sunShadow,{matrix,last:now,x:player.x,z:player.z,sun:atm.sun});
+ }
+ bindSunShadowUniforms(atm,now);
+}
+function bindSunShadowUniforms(atm,now){
+ if(!sunShadow?.matrix){
+  gl.uniform3f(loc.uShadowOptions,0,0,1);
+  return;
  }
  const previous=sunShadow.previous;
  const blend=previous?clamp((now-sunShadow.last)/155,0,1):1;
@@ -499,11 +506,7 @@ function drawPuddlePlane(target,height,atm,view,eye){
  gl.uniform3fv(loc.uEye,[eye[0],2*height-eye[1],eye[2]]);
  gl.uniform1f(loc.uIndoor,0);
  interiorLight(null);
- for(const chunk of streetChunks){
-  const {a,b}=chunk.bounds;
-  const dx=Math.max(0,a[0]-player.x,player.x-b[0]),dz=Math.max(0,a[2]-player.z,player.z-b[2]);
-  if(dx*dx+dz*dz<66*66&&inFrustum(chunk.bounds,planes))draw(chunk.buffer,chunk.count);
- }
+ queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,66*66),chunk=>draw(chunk.buffer,chunk.count));
  for(const b of buildings){
   if(dist(b,player)>84||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
   for(const f of b.floors)if(inFrustum(f.bounds,planes)){
@@ -547,7 +550,7 @@ function bindStreetContact(){
  gl.bindTexture(gl.TEXTURE_2D,streetContactTexture||cityLightTexture);
  gl.activeTexture(gl.TEXTURE0);
 }
-function renderPuddleMirror(atm,view,eye,inside){
+function renderPuddleMirror(atm,view,eye,inside,now){
  if(!supportsRainMirror)return;
  gl.uniform1i(loc.uPuddleScene,6);gl.uniform1i(loc.uWalkMirror,7);
  gl.uniform4f(loc.uRainMirror,0,0,0,weather.rain);
@@ -558,7 +561,7 @@ function renderPuddleMirror(atm,view,eye,inside){
   puddleTargets=[null,null];puddleSize='';
   return;
  }
- if(eye[1]>=12)return;
+ if(eye[1]>=12||mirrorWorldFailed)return;
  const w=Math.max(1,Math.min(mobile?420:700,Math.round(cv.width*.34)));
  const h=Math.max(1,Math.round(w*cv.height/cv.width));
  const size=w+'x'+h;
@@ -571,10 +574,25 @@ function renderPuddleMirror(atm,view,eye,inside){
  }
  const [road,walk]=puddleTargets;
  if(!road&&!walk)return;
- if(road)drawPuddlePlane(road,roadY,atm,view,eye);
- if(walk)drawPuddlePlane(walk,paveY,atm,view,eye);
- gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
- gl.uniformMatrix4fv(loc.uVP,false,view);gl.uniform3fv(loc.uEye,eye);gl.uniform1f(loc.uIndoor,inside?1:0);
+ if(!mirrorWorldProgram&&!mirrorWorldFailed){
+  try{mirrorWorldProgram=worldProgram(supportsSunShadows,true,activeWorldProgramMode,true);}
+  catch(error){mirrorWorldFailed=true;console.warn('Moderton reflection shader',error);}
+ }
+ if(!mirrorWorldProgram)return;
+ const normalProgram=prog;
+ bindWorldProgram(mirrorWorldProgram);
+ lastLightBuilding=undefined;lastLightPower=-1;
+ try{
+  setWorldFrameUniforms(atm,view,eye,inside);
+  bindSunShadowUniforms(atm,now);
+  gl.uniform1i(loc.uPuddleScene,6);gl.uniform1i(loc.uWalkMirror,7);
+  if(road)drawPuddlePlane(road,roadY,atm,view,eye);
+  if(walk)drawPuddlePlane(walk,paveY,atm,view,eye);
+ }finally{
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
+  bindWorldProgram(normalProgram);
+  lastLightBuilding=undefined;lastLightPower=-1;
+ }
  gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,road?.color||cityLightTexture);
  gl.activeTexture(gl.TEXTURE7);gl.bindTexture(gl.TEXTURE_2D,walk?.color||cityLightTexture);gl.activeTexture(gl.TEXTURE0);
  gl.uniform2f(loc.uMirrorTexel,1/w,1/h);

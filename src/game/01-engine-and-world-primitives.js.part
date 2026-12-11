@@ -29,8 +29,7 @@ function initialGraphicsMode(){
 const initialQualityMode=initialGraphicsMode();
 const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
 const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
-function worldProgram(shadows,water,mode){
-
+function worldProgram(shadows,water,mode,reflectionPass=false){
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
   bool clippedWaterMirror(vec3 p,vec3 n){return false;}
@@ -45,6 +44,11 @@ function worldProgram(shadows,water,mode){
   fragmentSource=fragmentSource.replace('uDirect,uLite,uHigh,uWaterTime','uDirect,uWaterTime')
    .replace('varying vec3 vPos',`const float uLite=${lite},uHigh=${high};\nvarying vec3 vPos`);
  }
+ // A discard anywhere in a fragment program can prevent early depth testing
+ // on mobile tile renderers. Only the reflected view cuts geometry at water.
+ if(!reflectionPass)fragmentSource=fragmentSource
+  .replace('if(clippedWaterMirror(vPos,n))discard;','')
+  .replace('bool drawingWaterMirror(){return uRainMirror.x<-.5;}','bool drawingWaterMirror(){return false;}');
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
  const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
  const program=gl.createProgram();
@@ -57,14 +61,21 @@ function worldProgram(shadows,water,mode){
  }
  return program;
 }
-let prog,activeWorldProgramMode=null;
+let prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
 const loc={};
+const worldProgramLocations=new WeakMap();
 const worldUniformNames=['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
 function bindWorldProgram(program){
  prog=program;
  gl.useProgram(prog);
- for(const name of worldAttributeNames)loc[name]=gl.getAttribLocation(prog,name);
- for(const name of worldUniformNames)loc[name]=gl.getUniformLocation(prog,name);
+ let locations=worldProgramLocations.get(program);
+ if(!locations){
+  locations={};
+  for(const name of worldAttributeNames)locations[name]=gl.getAttribLocation(program,name);
+  for(const name of worldUniformNames)locations[name]=gl.getUniformLocation(program,name);
+  worldProgramLocations.set(program,locations);
+ }
+ Object.assign(loc,locations);
  gl.uniform1i(loc.uSunShadow,4);
  gl.uniform1i(loc.uPrevSunShadow,5);
 }
@@ -82,6 +93,8 @@ function switchWorldProgram(mode){
  bindWorldProgram(program);
  activeWorldProgramMode=mode;
  if(previous)gl.deleteProgram(previous);
+ if(mirrorWorldProgram)gl.deleteProgram(mirrorWorldProgram);
+ mirrorWorldProgram=null;mirrorWorldFailed=false;
 }
 try{
  if(realGL&&mobile)switchWorldProgram(initialQualityMode);

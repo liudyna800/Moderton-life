@@ -300,6 +300,106 @@ const ModertonEngine = (() => {
   };
  }
 
+ // Conservative software occlusion. A tile is usable only if an opaque
+ // quadrilateral covers all four corners. Testing every tile along a bounding
+ // rectangle lets adjoining walls hide an object together without filling gaps.
+ function createOcclusionMask(columns,rows){
+  const coverage=new Float32Array(columns*rows);
+  let matrix,near,covered;
+  const gridX=x=>(x+1)*columns*.5,gridY=y=>(y+1)*rows*.5;
+  const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
+  function reset(viewProjection,nearPlane){
+   matrix=viewProjection;near=nearPlane;covered=0;
+   coverage.fill(Infinity);
+  }
+  function stamp(corners){
+   const points=[];
+   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,depth=-Infinity;
+   for(const [x,y,z] of corners){
+    const w=matrix[3]*x+matrix[7]*y+matrix[11]*z+matrix[15];
+    if(w<=near)return;
+    const u=gridX((matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12])/w);
+    const v=gridY((matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13])/w);
+    points.push([u,v]);
+    minX=Math.min(u,minX);maxX=Math.max(u,maxX);
+    minY=Math.min(v,minY);maxY=Math.max(v,maxY);depth=Math.max(depth,w);
+   }
+   depth+=.07;
+   const x0=Math.max(0,Math.ceil(minX)),x1=Math.min(columns,Math.floor(maxX));
+   const y0=Math.max(0,Math.ceil(minY)),y1=Math.min(rows,Math.floor(maxY));
+   if(x0>=x1||y0>=y1)return;
+   const [p,q,r]=points;
+   const sign=Math.sign((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]));
+   if(!sign)return;
+   const edges=points.map(([u,v],i)=>{
+    const next=points[(i+1)%4],a=(v-next[1])*sign,b=(next[0]-u)*sign;
+    // Minimum signed distance at any point of a one-by-one tile.
+    return [a,b,-a*u-b*v+Math.min(0,a)+Math.min(0,b)];
+   });
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const k=y*columns+x;
+    if(depth>=coverage[k])continue;
+    if(edges.some(([a,b,c])=>a*x+b*y+c<=1e-5))continue;
+    if(!Number.isFinite(coverage[k]))covered++;
+    coverage[k]=depth;
+   }
+  }
+  function hides({a,b}){
+   if(!covered)return false;
+   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,depth=Infinity;
+   for(let i=0;i<8;i++){
+    const x=i&1?b[0]:a[0],y=i&2?b[1]:a[1],z=i&4?b[2]:a[2];
+    const w=matrix[3]*x+matrix[7]*y+matrix[11]*z+matrix[15];
+    if(w<=near)return false;
+    const u=gridX((matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12])/w);
+    const v=gridY((matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13])/w);
+    minX=Math.min(u,minX);maxX=Math.max(u,maxX);
+    minY=Math.min(v,minY);maxY=Math.max(v,maxY);depth=Math.min(depth,w);
+   }
+   if(maxX<0||maxY<0||minX>=columns||minY>=rows)return false;
+   const x0=clamp(Math.floor(minX),0,columns-1),x1=clamp(Math.floor(maxX),0,columns-1);
+   const y0=clamp(Math.floor(minY),0,rows-1),y1=clamp(Math.floor(maxY),0,rows-1);
+   if((x1-x0+1)*(y1-y0+1)>covered)return false;
+   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(coverage[y*columns+x]>=depth)return false;
+   return true;
+  }
+  return {reset,stamp,hides};
+ }
+
+ function createVisibilityTree(items){
+  const leaves=items.map((item,order)=>({item,order,bounds:item.bounds}));
+  function build(list){
+   const a=[Infinity,Infinity,Infinity],b=[-Infinity,-Infinity,-Infinity];
+   for(const leaf of list)for(let axis=0;axis<3;axis++){
+    a[axis]=Math.min(a[axis],leaf.bounds.a[axis]);
+    b[axis]=Math.max(b[axis],leaf.bounds.b[axis]);
+   }
+   const bounds={a,b};
+   if(list.length<=8)return {bounds,list};
+   const axis=b[0]-a[0]>=b[2]-a[2]?0:2;
+   list.sort((p,q)=>(p.bounds.a[axis]+p.bounds.b[axis])-(q.bounds.a[axis]+q.bounds.b[axis]));
+   const middle=list.length>>1;
+   return {bounds,left:build(list.slice(0,middle)),right:build(list.slice(middle))};
+  }
+  const root=leaves.length?build(leaves):null;
+  const found=[];
+  return (visible,visit)=>{
+   found.length=0;
+   function scan(node){
+    if(!visible(node.bounds))return;
+    if(node.list){
+     for(const leaf of node.list)if(visible(leaf.bounds))found.push(leaf);
+     return;
+    }
+    scan(node.left);scan(node.right);
+   }
+   if(root)scan(root);
+   // Reorder the leaves to match the original submission at equal depths.
+   found.sort((a,b)=>a.order-b.order);
+   for(const leaf of found)visit(leaf.item);
+  };
+ }
+
  function createWebGLMeshStore(gl,hasContext,locations){
   const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
   const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
@@ -381,5 +481,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createOcclusionMask, createVisibilityTree, createWebGLMeshStore });
 })();

@@ -126,6 +126,10 @@ function frame(now){
   else window.modertonBoot?.fail('Первый игровой кадр не удалось отрисовать. Перезапустите игру.');
  }
 }
+function setWorldFrameUniforms(atm,m,eye,inside){
+ gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,atm.fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,atm.daylight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
+if(realGL)bindStreetContact();
+}
 function runFrame(now){
  if(document.hidden){last=now;return;}
  if(paused&&lastRender&&now-lastRender<200){last=now;return;}
@@ -142,14 +146,18 @@ if(completed){
  simulationMs=simulationMs*.9+residentCycleMs*.1;
  residentCycleMs=0;simulationTicks++;
 }else if(!residentScheduler.pending())residentCycleMs=0;
-const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs*.9+(performance.now()-trafficStart)*.1;animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(now-saveT>=12000){saveT=now;save()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,sunlight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
-if(realGL)bindStreetContact();
-const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
+const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs*.9+(performance.now()-trafficStart)*.1;animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(now-saveT>=12000){saveT=now;save()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);setWorldFrameUniforms(atm,m,eye,inside);
+const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);for(const chunk of streetChunks){if(!inFrustum(chunk.bounds,planes))continue;
-if(occluders.some(wall=>wallHidesBounds(wall,chunk.bounds,eye)))continue;
-{const {a,b}=chunk.bounds;const dx=Math.max(0,a[0]-player.x,player.x-b[0]);const dz=Math.max(0,a[2]-player.z,player.z-b[2]);if(dx*dx+dz*dz>graphics.view*graphics.view)continue;}
-draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;}
+const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){const planes=frustum(m),visibleFloors=[],occluders=cameraOccluders(eye,m,planes,inside);renderStats.depthWalls=drawOccluderDepth(occluders,m);
+if(mobile)fillCameraDepthMask(occluders,m);
+const hidden=bounds=>occluders.some(wall=>wallHidesBounds(wall,bounds,eye))||
+ (mobile&&cameraDepthMask.hides(bounds));
+const viewRadiusSquared=graphics.view*graphics.view;
+queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,viewRadiusSquared),chunk=>{
+ if(hidden(chunk.bounds))return;
+ draw(chunk.buffer,chunk.count);renderStats.chunks++;renderStats.triangles+=chunk.count/30;
+});
 for(const b of buildings){
  const distance=dist(b,player);
  if((distance>graphics.view&&b!==inside)||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
@@ -160,7 +168,7 @@ for(const b of buildings){
  for(const f of b.floors){
   if(!inFrustum(f.bounds,planes))continue;
   const count=shell?f.shellCount:f.count;
-  if(b!==inside&&occluders.some(wall=>wallHidesBounds(wall,shell?f.shellBounds:f.bounds,eye))){
+  if(b!==inside&&hidden(shell?f.shellBounds:f.bounds)){
    renderStats.occludedFloors++;renderStats.occludedTriangles+=count/30;
    continue;
   }
@@ -172,7 +180,7 @@ for(const b of buildings){
   draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
-   if(!inFrustum(part.bounds,planes)||occluders.some(wall=>wallHidesBounds(wall,part.bounds,eye))){
+   if(!inFrustum(part.bounds,planes)||hidden(part.bounds)){
     renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;if((b.centralRetail||b.station)){retailRenderAudit.hiddenSections++;retailRenderAudit.hiddenTriangles+=part.count/30;}continue;
    }
    draw(b.privateHouse?privateInteriorBuffer(part):(b.centralRetail||b.station)?retailInteriorBuffer(part):part.buffer,part.count);
@@ -180,11 +188,11 @@ for(const b of buildings){
   }
  }
 }
-interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(m);renderTrafficSignals(planes);worldCpuMs=worldCpuMs*.9+(performance.now()-worldStart)*.1;const actorStart=performance.now();renderHumans(dt,m,planes,occluders,eye);actorCpuMs=actorCpuMs*.9+(performance.now()-actorStart)*.1;interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();drawSky(atm);renderFountainSurface(atm,m,eye,bloomActive,planes);
+interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(m,planes,hidden);renderTrafficSignals(planes);worldCpuMs=worldCpuMs*.9+(performance.now()-worldStart)*.1;const actorStart=performance.now();renderHumans(dt,m,planes,hidden);actorCpuMs=actorCpuMs*.9+(performance.now()-actorStart)*.1;interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();drawSky(atm);renderFountainSurface(atm,m,eye,bloomActive,planes);
 // Only nearby contact shadows, blended after opaque objects.
 const shadowStart=performance.now();shadeMesh.length=0;if(!fastMode){if(!(ultraMode&&sunShadow?.matrix))treeShadows(atm,planes);humanShadows(atm);}shadowCpuMs=shadowCpuMs*.9+(performance.now()-shadowStart)*.1;gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(shadeMesh.length){uploadDynamic(shadowBuffer,shadeMesh);draw(shadowBuffer,shadeMesh.length);}
 gl.uniform1f(loc.uGlass,1);const order=visibleFloors.sort((a,b)=>b.distance-a.distance||Math.abs(b.f.y-eye[1])-Math.abs(a.f.y-eye[1]));
-for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);const p=f.retailGlassPart;if(p&&inFrustum(p.bounds,planes)&&!occluders.some(w=>wallHidesBounds(w,p.bounds,eye)))draw(retailInteriorBuffer(p),p.count);}
+for(const {b,f} of order){interiorLight(b);draw(f.glassBuffer,f.glassCount);const p=f.retailGlassPart;if(p&&inFrustum(p.bounds,planes)&&!hidden(p.bounds))draw(retailInteriorBuffer(p),p.count);}
 interiorLight(null);renderVehicleGlass();renderVehicleEffects(atm);
 gl.depthMask(true);gl.disable(gl.BLEND);
 // The exterior depth-aware postprocessor must see the actual residential pane,

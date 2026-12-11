@@ -215,6 +215,7 @@ if(!fallback){
  bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
 packedSuburbStreet.length=0;S.length=0;
+const queryStreetChunks=ModertonEngine.createVisibilityTree(streetChunks);
 function appendShellGlass(out,glass){
  const seen=new Set();
  for(let i=0;i+29<glass.length;i+=30){
@@ -332,6 +333,12 @@ if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bo
  if(lowMemoryBoot&&++bootFloorCounter%5===0){window.modertonBoot?.stage(11.55+.4*bootFloorCounter/bootFloorTotal,'Подготовка зданий',bootFloorCounter+' / '+bootFloorTotal+' этажей');await bootYield();}
 }
 for(const b of buildings)if(b.occludingWalls)b.occludingWalls=mergeOccludingWalls(b.occludingWalls);
+function visibleStreetBounds(bounds,planes,radiusSquared){
+ const {a,b}=bounds;
+ const x=Math.max(0,a[0]-player.x,player.x-b[0]);
+ const z=Math.max(0,a[2]-player.z,player.z-b[2]);
+ return x*x+z*z<=radiusSquared&&inFrustum(bounds,planes);
+}
 function frustum(m){const result=[];for(const k of [0,1,2])for(const sign of [-1,1])result.push([m[3]+sign*m[k],m[7]+sign*m[k+4],m[11]+sign*m[k+8],m[15]+sign*m[k+12]]);return result;}
 // Opaque facade rectangles are separate from gameplay geometry.
 function registerOccludingWall(building,floor,x,y,z,w,h,d){
@@ -362,6 +369,75 @@ function mergeOccludingWalls(walls){
  return merged;
 }
 const OCCLUSION_MARGIN=.06;
+const cameraDepthMask=ModertonEngine.createOcclusionMask(48,28);
+function fillCameraDepthMask(walls,m){
+ cameraDepthMask.reset(m,VIEW_NEAR+.04);
+ for(const wall of walls){
+  if(wall.skipDepth||wall.score<.045)continue;
+  const plane=wall.center+wall.direction*wall.depth*.22;
+  const corner=(u,y)=>wall.axis===0?[plane,y,u]:[u,y,plane];
+  const a=wall.minU+OCCLUSION_MARGIN,b=wall.maxU-OCCLUSION_MARGIN;
+  const lo=wall.minY+OCCLUSION_MARGIN,hi=wall.maxY-OCCLUSION_MARGIN;
+  cameraDepthMask.stamp([corner(a,lo),corner(b,lo),corner(b,hi),corner(a,hi)]);
+ }
+}
+const occluderDepthVertices=new Float32Array(12*6*3);
+let occluderDepthPipeline=null,occluderDepthUnavailable=false;
+function drawOccluderDepth(walls,m){
+ if(!mobile||!walls.length||occluderDepthUnavailable)return 0;
+ let offset=0;
+ for(const wall of walls){
+  if(wall.skipDepth||wall.score<.06)continue;
+  const a=wall.minU+OCCLUSION_MARGIN,b=wall.maxU-OCCLUSION_MARGIN;
+  const low=wall.minY+OCCLUSION_MARGIN,high=wall.maxY-OCCLUSION_MARGIN;
+  // Put the depth proxy in the solid's interior. The real wall wins the depth
+  // test when its material is drawn, including at the edge of a nearby window.
+  const plane=wall.center+wall.direction*wall.depth*.22;
+  const corner=(u,y)=>{
+   occluderDepthVertices[offset++]=wall.axis===0?plane:u;
+   occluderDepthVertices[offset++]=y;
+   occluderDepthVertices[offset++]=wall.axis===0?u:plane;
+  };
+  corner(a,low);corner(b,low);corner(b,high);
+  corner(a,low);corner(b,high);corner(a,high);
+  if(offset===occluderDepthVertices.length)break;
+ }
+ if(!offset)return 0;
+ if(!occluderDepthPipeline){
+  let program,vertex,fragment;
+  try{
+   vertex=shader(gl.VERTEX_SHADER,'attribute vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}');
+   fragment=shader(gl.FRAGMENT_SHADER,'precision lowp float;void main(){gl_FragColor=vec4(0.);}');
+   program=gl.createProgram();
+   gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+   occluderDepthPipeline={program,buffer:gl.createBuffer(),position:gl.getAttribLocation(program,'p'),matrix:gl.getUniformLocation(program,'m')};
+  }catch(error){
+   if(program)gl.deleteProgram(program);
+   occluderDepthUnavailable=true;
+   return 0;
+  }finally{
+   if(vertex)gl.deleteShader(vertex);
+   if(fragment)gl.deleteShader(fragment);
+  }
+ }
+ const {program,buffer,position,matrix}=occluderDepthPipeline;
+ gl.colorMask(false,false,false,false);
+ try{
+  if(gpuVaoExt)gpuVaoExt.bindVertexArrayOES(null);
+  gl.useProgram(program);gl.uniformMatrix4fv(matrix,false,m);
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,occluderDepthVertices.subarray(0,offset),gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(position);
+  gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.TRIANGLES,0,offset/3);
+ }finally{
+  gl.disableVertexAttribArray(position);
+  gl.colorMask(true,true,true,true);
+  gl.useProgram(prog);
+ }
+ return offset/18;
+}
 function cameraOccluders(eye,m,planes,inside=null){
  const result=[];
  for(const building of buildings){
@@ -370,6 +446,19 @@ function cameraOccluders(eye,m,planes,inside=null){
   // Use actual opaque interior wall boxes, not a room's bounding box.
   // Door/window openings were emitted as separate wall segments and stay open.
   let candidates=walls;
+  if(mobile&&building!==inside&&dist(building,player)<16&&
+     !building.privateHouse&&(building.type==='home'||building.type==='residence')){
+   const floor=building.floors[0],door=floor?.doors.find(d=>d.entry&&d.open===0&&d.target===0);
+   if(door){
+    const axis=door.axis==='z'?0:2;
+    candidates=walls.concat(doorLeaves(door).map(leaf=>{
+     const along=axis===0?leaf.z:leaf.x,span=axis===0?leaf.d:leaf.w;
+     return {axis,center:axis===0?leaf.x:leaf.z,depth:.09,
+      minU:along-span,maxU:along+span,minY:base+(door.panelBottom??.046),
+      maxY:base+(door.panelTop??2.148)};
+    }));
+   }
+  }
   if(building===inside){
    const floor=building.floors[player.floor||0];
    const internal=[];
@@ -385,7 +474,7 @@ function cameraOccluders(eye,m,planes,inside=null){
     for(const o of doorLeaves(d)){
      const axis=d.axis==='z'?0:2,along=axis===0?o.z:o.x,span=axis===0?o.d:o.w;
      if(span<.10)continue;
-     internal.push({axis,center:axis===0?o.x:o.z,depth:.09,minU:along-span,maxU:along+span,minY:floor.y+(d.panelBottom??.044),maxY:floor.y+(d.panelTop??2.12)});
+     internal.push({axis,center:axis===0?o.x:o.z,depth:.09,minU:along-span,maxU:along+span,skipDepth:true,minY:floor.y+(d.panelBottom??.044),maxY:floor.y+(d.panelTop??2.12)});
     }
    }
    candidates=walls.concat(internal);

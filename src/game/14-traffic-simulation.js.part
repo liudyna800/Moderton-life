@@ -65,17 +65,77 @@ function nearbyTrafficCars(p,radius){
  return out;
 }
 function trafficOccupied(e,except){return cars.some(c=>c!==except&&((c.edge===e&&c.mode==='lane'&&c.s<6.4)||(c.next===e&&c.mode==='turn')||(c.edge===e&&c.mode==='parkOut'&&c.mergeS<6.4)));}
-let trafficCrossers=[],trafficOccupancyTick=0;function trafficPedestrians(p,r){return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);}
-function trafficPedInJunction(n){return trafficPedestrians(n,11).some(p=>p!==player&&onRoad(p.x,p.z)&&(p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));}
+let trafficCrossers=[],trafficOccupancyTick=0,trafficApplyingStep=false;
+const roadOccupantMemo=new WeakMap(),lanePeers=new Map(),turnEntries=new Map(),parkManeuvers=new Set();
+const trafficPeerGroups=new WeakMap();
+function trafficPedestrians(p,r){
+ return trafficCrossers.filter(n=>Math.abs(n.x-p.x)<=r&&Math.abs(n.z-p.z)<=r&&dist(n,p)<=r);
+}
+function trafficPedInJunction(n){
+ return trafficPedestrians(n,11).some(p=>p!==player&&onRoad(p.x,p.z)&&
+  (p.crossingExit?.node===n||crosswalkAt(p.x,p.z,1.2)||Math.abs(p.x-n.x)<=5.1&&Math.abs(p.z-n.z)<=5.1));
+}
 function trafficRefreshCrossers(){
  trafficOccupancyTick++;
- trafficCrossers=[player,...npcs,...trafficVisitors].filter(n=>!n.floor&&!n.liftRide&&onRoad(n.x,n.z)&&!buildingAt(n));
+ trafficCrossers.length=0;
+ function consider(n){
+  if(n.floor||n.liftRide)return;
+  let entry=roadOccupantMemo.get(n);
+  if(!entry||entry.x!==n.x||entry.z!==n.z){
+   entry={x:n.x,z:n.z,onStreet:onRoad(n.x,n.z)&&!buildingAt(n)};
+   roadOccupantMemo.set(n,entry);
+  }
+  if(entry.onStreet)trafficCrossers.push(n);
+ }
+ consider(player);
+ for(const n of npcs)consider(n);
+ for(const n of trafficVisitors)consider(n);
+ const clearing=new Set();
+ for(const p of trafficCrossers)if(p.crossingExit?.recovering)clearing.add(p.crossingExit.node);
  for(const n of trafficNodes)if(n.out.length>=3){
-  n.pedClearing=trafficCrossers.some(p=>p.crossingExit?.node===n&&p.crossingExit.recovering);
-  n.pedOccupied=n.pedClearing||trafficPedInJunction(n);
+  n.pedClearing=clearing.has(n);
+  n.walkersInJunction=trafficPedInJunction(n);
+  n.pedOccupied=n.pedClearing||n.walkersInJunction;
  }
 }
-function trafficAhead(c,pose){let gap=Infinity;const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);for(const o of cars){if(o===c||o.mode==='parked')continue;if(c.mode==='lane'&&o.mode==='lane'&&c.edge===o.edge&&o.s>c.s)gap=Math.min(gap,o.s-c.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&c.edge===o.edge&&c.edge.b.owner===o)gap=Math.min(gap,c.edge.len-c.s-5.02);else if(c.mode==='lane'&&o.mode==='turn'&&o.next===c.edge&&c.s<2)gap=Math.min(gap,0);else if(o.mode==='parkIn'||o.mode==='parkOut'||c.mode==='parkIn'||c.mode==='parkOut'){const p=trafficCarPose(o),dx=p.x-pose.x,dz=p.z-pose.z,forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;if(forward>0&&forward<10&&Math.abs(lateral)<2.0)gap=Math.min(gap,forward-5.0);}}return gap;}
+function updateTrafficPeerGroups(c,reset=false){
+ let peers=null;
+ if(c.mode==='lane'){
+  peers=lanePeers.get(c.edge);
+  if(!peers)lanePeers.set(c.edge,peers=new Set());
+ }else if(c.mode==='turn'&&c.next){
+  peers=turnEntries.get(c.next);
+  if(!peers)turnEntries.set(c.next,peers=new Set());
+ }else if(c.mode==='parkIn'||c.mode==='parkOut')peers=parkManeuvers;
+ const old=trafficPeerGroups.get(c);
+ if(!reset&&old===peers)return;
+ if(old)old.delete(c);
+ if(peers)peers.add(c);
+ trafficPeerGroups.set(c,peers);
+}
+function scanTrafficAhead(c,pose){let gap=Infinity;const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);for(const o of cars){if(o===c||o.mode==='parked')continue;if(c.mode==='lane'&&o.mode==='lane'&&c.edge===o.edge&&o.s>c.s)gap=Math.min(gap,o.s-c.s-5.35);else if(c.mode==='lane'&&o.mode==='turn'&&c.edge===o.edge&&c.edge.b.owner===o)gap=Math.min(gap,c.edge.len-c.s-5.02);else if(c.mode==='lane'&&o.mode==='turn'&&o.next===c.edge&&c.s<2)gap=Math.min(gap,0);else if(o.mode==='parkIn'||o.mode==='parkOut'||c.mode==='parkIn'||c.mode==='parkOut'){const p=trafficCarPose(o),dx=p.x-pose.x,dz=p.z-pose.z,forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;if(forward>0&&forward<10&&Math.abs(lateral)<2.0)gap=Math.min(gap,forward-5.0);}}return gap;}
+function trafficAhead(c,pose){
+ if(!trafficApplyingStep)return scanTrafficAhead(c,pose);
+ let gap=Infinity;
+ if(c.mode==='lane'){
+  for(const peer of lanePeers.get(c.edge)||[]){
+   if(peer!==c&&peer.s>c.s)gap=Math.min(gap,peer.s-c.s-5.35);
+  }
+  const owner=c.edge.b.owner;
+  if(owner&&owner!==c&&owner.mode==='turn'&&owner.edge===c.edge)gap=Math.min(gap,c.edge.len-c.s-5.02);
+  if(c.s<2&&turnEntries.get(c.edge)?.size)gap=Math.min(gap,0);
+ }
+ const peers=c.mode==='parkIn'||c.mode==='parkOut'?nearbyTrafficCars(pose,11):parkManeuvers;
+ if(peers instanceof Set&&!peers.size)return gap;
+ const sn=Math.sin(pose.yaw),cs=Math.cos(pose.yaw);
+ for(const peer of peers){
+  if(peer===c||peer.mode==='parked')continue;
+  const p=trafficCarPose(peer),dx=p.x-pose.x,dz=p.z-pose.z;
+  const forward=dx*sn+dz*cs,lateral=dx*cs-dz*sn;
+  if(forward>0&&forward<10&&Math.abs(lateral)<2)gap=Math.min(gap,forward-5);
+ }
+ return gap;
+}
 function trafficBrake(c,limit,dt){const old=c.actualSpeed;c.actualSpeed=old>limit?Math.max(limit,old-dt*7):Math.min(limit,old+dt*2.25);c.brake=c.actualSpeed<old-.01||limit<.1;return c.actualSpeed*dt;}
 function trafficOverlapDepth(a,b,aw,al,bw,bl){
  const dx=b.x-a.x,dz=b.z-a.z,ac=Math.cos(a.yaw),as=Math.sin(a.yaw),bc=Math.cos(b.yaw),bs=Math.sin(b.yaw);
@@ -238,7 +298,7 @@ function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if
   const signal=trafficSignal(n),green=n.out.length<3||signal.axis===trafficAxis(c.edge)&&signal.color==='green';
   if(!isParking){
    const preferred=trafficNext(c);
-   const clear=green&&!n.owner&&!trafficPedInJunction(n)&&!(c.reentryAt>trafficClock);
+   const clear=green&&!n.owner&&!(trafficApplyingStep&&n.out.length>=3?n.walkersInJunction:trafficPedInJunction(n))&&!(c.reentryAt>trafficClock);
    const next=remaining<.09&&clear?chooseOpenTurn(c,n,preferred):null;
    if(!green&&remaining<8)trafficAudit.redStops++;
    if(preferred&&trafficOccupied(preferred,c)&&remaining<5)trafficAudit.blockedExits++;
@@ -946,7 +1006,15 @@ function trafficVisitorTick(n,dt){
  if(!n.path.length){clearCrossingWait(n);n.retry-=dt;if(n.retry<=0){n.retry=1.8;if(!trafficGuestPlan(n,n.stage)){n.stuck+=1.8;if(n.stuck>100&&n.stage!=='return'){n.stage='return';n.stuck=0;}}}return;}
  locomotionShortcut(n);const p=n.path[0],l=dist(n,p),arrivalRadius=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.parkingDetour?.16:.075;if(l<arrivalRadius){if(p.kind==='gateStart'&&!gateAcquire(n,p))return;if(p.kind==='gateEnd')releaseGates(n);n.path.shift();if(p.yieldPocket){beginCrowdPocketWait(n);return;}if(!n.path.length){n.arrived=true;n.wait=0;if(n.stage==='meal')n.seated=n.task.point.diningSeat||null;}return;}
  if(waitAtCrossing(n,p,dt)||openPathDoors(n,p))return;const step=Math.min(l,n.speed*dt),dx=(p.x-n.x)/l*step,dz=(p.z-n.z)/l*step;if(steerAroundParking(n,step,p))return;if(trafficPedWait(n,{x:n.x+dx,z:n.z+dz}))return;const moved=crowdStep(n,dx,dz,p,dt);n.phase+=moved*5;n.stuck=(l-dist(n,p))/dt<.08?n.stuck+dt:Math.max(0,n.stuck-dt*2);if(n.stuck>1.65&&!p.kind&&replanCrowdTask(n))return;if(n.stuck>2.3&&resolveCrowdJam(n,p))return;if(n.stuck>10){releaseGates(n);n.path=[];n.retry=1;n.stuck=0;} }
-let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}rebuildTrafficCarIndex();for(const c of cars){advanceCar(c,dt);indexTrafficCar(c);}for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);}
+let trafficPlanTick=0;function trafficUpdate(dt){if(dt<=0)return;trafficClock+=dt;trafficRefreshCrossers();trafficPlanTick+=dt;if(trafficPlanTick>=.6){trafficPlanTick=0;for(const c of cars)c.driverFood=Math.max(0,c.driverFood-.02);const candidates=cars.filter(c=>c.mode==='lane'&&!c.slot&&c.edge!==parkingEdge&&trafficClock>=c.nextMeal).sort((a,b)=>dist(trafficCarPose(a),mcdonalds)-dist(trafficCarPose(b),mcdonalds));for(const c of candidates){if(trafficParking.every(p=>p.owner))break;trafficReserveParking(c);}}rebuildTrafficCarIndex();
+ lanePeers.clear();turnEntries.clear();parkManeuvers.clear();
+ for(const c of cars)updateTrafficPeerGroups(c,true);
+ trafficApplyingStep=true;
+ try{
+  for(const c of cars){advanceCar(c,dt);indexTrafficCar(c);updateTrafficPeerGroups(c);}
+ }finally{trafficApplyingStep=false;}
+ for(const n of [...trafficVisitors])trafficVisitorTick(n,dt);
+}
 function trafficSnapshot(){
  return {clock:trafficClock,cars:cars.map(c=>({
   id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,
