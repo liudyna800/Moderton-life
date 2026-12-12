@@ -8,6 +8,13 @@ try{
 }catch{}
 if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
 let adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
+function mobileCityLOD(){
+ return mobile&&realGL&&adaptiveGraphics&&!highMode;
+}
+function cityViewDistance(){
+ const cap=mobileCityLOD()?(fastMode?68:94):graphics.view;
+ return renderRange(Math.min(cap,graphics.view),mobileCityLOD()?48:65);
+}
 function renderRange(limit,min){
  if(!adaptiveGraphics||!realGL||!mobile)return limit;
  return Math.min(limit,Math.max(min,limit*adaptiveResolution.range));

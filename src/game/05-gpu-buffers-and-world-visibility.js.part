@@ -249,7 +249,8 @@ function retailShellOnly(b,inside,eye,edgeDist){
  // Use the actual camera eye, not its heading or the player's body position.
  if(!b.station&&eye[2]<b.entryZ-.10)return true;
  if(b.station&&Math.abs(eye[0]-b.x)<b.w/2-.10&&Math.abs(eye[2]-b.z)>b.d/2+.10)return true;
- return edgeDist>retailDetailDistance();
+ const limit=mobileCityLOD()?renderRange(fastMode?8:14,6):retailDetailDistance();
+ return edgeDist>limit;
 }
 function privateInteriorLimit(){return lowMemoryBoot?(fastMode?8:16):(fastMode?20:48);}
 function privateInteriorBuffer(f){
@@ -524,7 +525,7 @@ function cameraOccluders(eye,m,planes,inside=null){
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){
  const previous=cameraViewCache,floor=player.floor||0;
- if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===renderRange(graphics.view,65)&&
+ if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===cityViewDistance()&&
     eye.every((v,i)=>v===previous.eye[i])&&m.every((v,i)=>v===previous.matrix[i])&&
     previous.doors.every(({door,threshold,closed})=>(door.open<=threshold&&door.target===0)===closed)){
   return previous;
@@ -546,7 +547,7 @@ function sceneVisibility(eye,m,planes,inside){
   answers.set(bounds,blocked);
   return blocked;
  }
- const radius=renderRange(graphics.view,65);
+ const radius=cityViewDistance();
  queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),chunk=>{
   if(!hidden(chunk.bounds))streets.push(chunk);
  });
