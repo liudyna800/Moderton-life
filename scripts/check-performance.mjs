@@ -34,3 +34,17 @@ for(const spans of [[],[[0,300],[300,660],[900,3000]],[[60,120],[180,210]],[[0,3
  for(const part of parts?.parts??[])assert.deepEqual(unpack(part.privateInteriorData),part.data);
 }
 console.log('Adaptive rendering and packed floor equivalence OK');
+
+// Compare grid candidates with a full scan, including negative cell boundaries.
+const signals=section('16');
+const nearby=Function('ModertonEngine','trafficHeads',signals.slice(signals.indexOf('const signalCells='),signals.indexOf('  if(d2>max*max'))
+ .replace('function renderTrafficSignals(planes){','return function(player,max){const visible=[];')
+ .replace(/const visible=\[\],max=.*?;/,'')+
+ 'if(d2<=max*max)visible.push(h.id); }return visible.sort((a,b)=>a-b);}')(engine,
+ Array.from({length:512},(_,id)=>({id,x:id%32*8-128,z:Math.floor(id/32)*16-128})));
+for(const x of [-32,-16.01,-16,-.1,0,15.99,16,64])for(const max of [48,68,94,160]){
+ const expected=[];
+ for(let i=0;i<512;i++)if((i%32*8-128-x)**2+(Math.floor(i/32)*16-128+x)**2<=max**2)expected.push(i);
+ assert.deepEqual(nearby({x,z:-x},max),expected);
+}
+console.log('Signal visibility matches full scan');

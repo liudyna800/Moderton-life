@@ -19,7 +19,7 @@ let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
 let supportsRainMirror=Boolean(realGL);
 const qualitySaveKey='moderton-quality-v18';
 function initialGraphicsMode(){
- if(safeBoot)return 'fast';
+ if(safeBoot||new URLSearchParams(location.search).get('tablet')==='1')return 'fast';
  try{
   const saved=localStorage.getItem(qualitySaveKey);
   if(Object.hasOwn(modertonGraphicsPresets,saved))return saved;
@@ -49,6 +49,30 @@ function worldProgram(shadows,water,mode,reflectionPass=false){
  if(!reflectionPass)fragmentSource=fragmentSource
   .replace('if(clippedWaterMirror(vPos,n))discard;','')
   .replace('bool drawingWaterMirror(){return uRainMirror.x<-.5;}','bool drawingWaterMirror(){return false;}');
+ // Preserve the existing glass, pane, particle and shadow tags. For mobile
+ // fast mode replace procedural materials and water with a single light pass.
+ if(mode==='fast'&&!reflectionPass){
+  const boundary=fragmentSource.indexOf('float grain=.5,broad=.5;');
+  if(boundary>=0)fragmentSource=fragmentSource.slice(0,boundary)+`
+   vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);
+   float indoor=step(.025,min(edge.x,edge.y));
+   vec3 ambient=mix(vec3(.105,.135,.205),vec3(.56,.60,.64),uDay);
+   vec3 c=baseColor*(ambient*(.89+.16*n.y)+uSunTint*nd*uDirect*.57);
+   vec3 room=mix(vec3(.05,.06,.08)+uDay*.29,vec3(.69,.63,.55)+.16*uDay+.14*n.y,uBuildingPower);
+   c=mix(c,baseColor*room,indoor);
+   if(vGlow>7.)c=mix(vec3(.05,.34,.39),uSkyTint,.28)*(.5+.5*uDay);
+   else if(vGlow>4.5)c+=(vGlow>5.5?vec3(1.,.075,.025):vec3(.90,.96,1.))*(.2+night);
+   else if(vGlow>3.)c+=vec3(1.,.92,.72)*night*uBuildingPower;
+   else if(vGlow>.26&&vGlow<=2.)c+=baseColor*vGlow*(.18+.92*night)*uBuildingPower;
+   if(night>.005&&indoor<.5){
+    vec2 lights=texture2D(uCityLights,clamp((vPos.xz+110.)/280.,0.,1.)).rg;
+    c+=baseColor*vec3(1.,.8,.53)*dot(lights,vec2(1.6,.9))*night*(1.-smoothstep(3.,9.,vPos.y));
+   }
+   vec3 delta=vPos-uEye;
+   float fog=min(.65,dot(delta,delta)*.000052);
+   gl_FragColor=vec4(mix(clamp(c*1.12,0.,1.),uFog,fog),1.);
+  }`;
+ }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
  const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
  const program=gl.createProgram();
