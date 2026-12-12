@@ -286,12 +286,36 @@ function splitRoomMeshes(data,rooms){
  common.set(source.subarray(read),write);
  return {common,parts};
 }
-function createRoomRenderBuffers(b,f,data){
+// Room spans preserve vertex order. Reuse the floor's attribute dictionary
+// and copy just the position and ID streams, without rehashing every vertex.
+function splitPackedFloor(packed,split){
+ if(!split)return packed;
+ const xyz=new Float32Array(split.common.length/10*3);
+ const ids=new Uint16Array(split.common.length/10);
+ const attributes=packed.attributes;
+ let read=0,write=0;
+ function gap(end){
+  xyz.set(packed.xyz.subarray(read*3,end*3),write*3);
+  ids.set(packed.ids.subarray(read,end),write);
+  write+=end-read;
+ }
+ for(const part of split.parts){
+  const start=part.room.renderStart/10,end=part.room.renderEnd/10;
+  gap(start);
+  const xyz=packed.xyz.slice(start*3,end*3),ids=packed.ids.slice(start,end);
+  part.privateInteriorData={xyz,ids,attributes,length:part.count,byteLength:xyz.byteLength+ids.byteLength};
+  read=end;
+ }
+ gap(packed.ids.length);
+ return {xyz,ids,attributes,length:split.common.length,byteLength:xyz.byteLength+ids.byteLength+attributes.byteLength};
+}
+function createRoomRenderBuffers(b,f,data,packed){
  const split=splitRoomMeshes(data,(b.centralRetail||b.station)?(f.retailRenderSpans||[]):f.rooms);
+ if(packed)f.privateInteriorData=splitPackedFloor(packed,split);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
+  if(b.privateHouse){part.privateInteriorData??=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
   part.data=null;
  }
  // Furniture is independent from the permanent room mesh. It is regenerated
@@ -305,13 +329,14 @@ function createRoomRenderBuffers(b,f,data){
 }
 let bootFloorCounter=0;const bootFloorTotal=buildings.reduce((n,b)=>n+b.floors.length,0);
 for(const b of buildings)for(const f of b.floors){
+ const packed=b.privateHouse&&f.packedHouse&&f.mesh.ids?f.mesh:null;
  if(f.packedHouse||f.bootPacked)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
  if(!b.church&&!f.packedHouse&&!f.bootPacked)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
-const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
+const common=!fallback?createRoomRenderBuffers(b,f,f.mesh,packed):f.mesh;
+if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
  const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
  const shellHead=slice(0,f.shellEnd);
  const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
@@ -499,7 +524,7 @@ function cameraOccluders(eye,m,planes,inside=null){
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){
  const previous=cameraViewCache,floor=player.floor||0;
- if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===graphics.view&&
+ if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===renderRange(graphics.view,65)&&
     eye.every((v,i)=>v===previous.eye[i])&&m.every((v,i)=>v===previous.matrix[i])&&
     previous.doors.every(({door,threshold,closed})=>(door.open<=threshold&&door.target===0)===closed)){
   return previous;
@@ -521,7 +546,7 @@ function sceneVisibility(eye,m,planes,inside){
   answers.set(bounds,blocked);
   return blocked;
  }
- const radius=graphics.view;
+ const radius=renderRange(graphics.view,65);
  queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),chunk=>{
   if(!hidden(chunk.bounds))streets.push(chunk);
  });

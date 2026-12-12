@@ -1,12 +1,23 @@
 const keys={},joy={x:0,y:0};let dragging=null;const adaptiveGraphicsKey='moderton-adaptive-fps-v1';
 const adaptiveQuery=new URLSearchParams(location.search).get('fps');
-let adaptiveGraphics=false,adaptiveResolution=ModertonEngine.createResolutionGovernor();
-try{adaptiveGraphics=localStorage.getItem(adaptiveGraphicsKey)==='30';}catch{}
-if(adaptiveQuery==='30'||adaptiveQuery==='fixed')adaptiveGraphics=adaptiveQuery==='30';
-function setAdaptiveGraphics(enabled){
- adaptiveGraphics=Boolean(enabled);
- adaptiveResolution=ModertonEngine.createResolutionGovernor();
- try{localStorage.setItem(adaptiveGraphicsKey,enabled?'30':'fixed');}catch{}
+let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30;
+try{
+ const saved=localStorage.getItem(adaptiveGraphicsKey);
+ if(saved==='fixed')adaptiveGraphics=false;
+ if(saved==='30'||saved==='45'){adaptiveGraphics=true;adaptiveTarget=Number(saved);}
+}catch{}
+if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
+let adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
+function renderRange(limit,min){
+ if(!adaptiveGraphics||!realGL||!mobile)return limit;
+ return Math.min(limit,Math.max(min,limit*adaptiveResolution.range));
+}
+if(adaptiveQuery==='fixed')adaptiveGraphics=false;
+function setAdaptiveGraphics(value){
+ adaptiveGraphics=value!=='fixed';
+ if(adaptiveGraphics)adaptiveTarget=Number(value);
+ adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
+ try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):'fixed');}catch{}
  if(new URLSearchParams(location.search).has('fps')){
   const url=new URL(location.href);
   url.searchParams.delete('fps');
@@ -20,8 +31,10 @@ function resize(){
  const pixelCap=mobile?graphics.pixels[device]:Math.min(graphics.pixels[device],1920*1080);
  let scale=Math.min(Math.min(devicePixelRatio||1,graphics.dpr[device])*graphics.scale,Math.sqrt(pixelCap/(w*h)));
  if(realGL&&adaptiveGraphics){
+  // Avoid a full-resolution burst before the first timing window.
+  if(mobile&&adaptiveTarget===45)scale=Math.min(scale,Math.sqrt(540000/(w*h)));
   const floor=Math.min(1,160/(Math.min(w,h)*scale));
-  scale*=Math.max(floor,adaptiveResolution.scale);
+  scale*=Math.max(floor,mobile ? (fastMode ? .78 : .55) : 0,adaptiveResolution.scale);
  }
  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
  if(cv.width!==width||cv.height!==height){cv.width=width;cv.height=height;}

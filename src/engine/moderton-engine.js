@@ -422,6 +422,8 @@ const ModertonEngine = (() => {
  // Change resolution at most once per sample window. Fast decreases make
  // pixel-bound scenes playable, and slower increases avoid visible oscillation.
  function createResolutionGovernor(target=30){
+  // Use discrete distance bands to keep visibility caches stable between changes.
+  const range=[1,.92,.82,.72,.63,.55,.5];
   const levels=[1,.90,.80,.70,.60,.50,.42];
   const frameBudget=1000/target;
   let level=0,samples=0,total=0,goodWindows=0,lastFrame=0;
@@ -430,6 +432,13 @@ const ModertonEngine = (() => {
   }
   return {
    get scale(){return levels[level];},
+   get range(){return range[level];},
+   // A slow frame must not grant the next simulation slice the entire budget.
+   // Allow extra time for a pending tick so the queue can drain.
+   residentBudget(dt,pending){
+    const cap=frameBudget*(pending ? .42 : .30);
+    return Math.max(4,Math.min(dt*240,cap));
+   },
    reset,
    sample(now){
     const delta=now-lastFrame;

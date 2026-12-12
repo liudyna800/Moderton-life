@@ -144,7 +144,9 @@ $('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} м�
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
 const simulationStart=performance.now();
-const completed=residentScheduler.advance(dt,1/simulationRate(),mobile?clamp(dt*240,4,24):Infinity,
+const residentBudget=!mobile?Infinity:adaptiveGraphics&&realGL
+ ?adaptiveResolution.residentBudget(dt,residentScheduler.pending()):clamp(dt*240,4,24);
+const completed=residentScheduler.advance(dt,1/simulationRate(),residentBudget,
  beginResidentTick,updateResidentRange);
 residentCycleMs+=performance.now()-simulationStart;
 if(completed){
@@ -165,7 +167,7 @@ for(const chunk of streets){
 }
 for(const b of buildings){
  const distance=dist(b,player);
- if((distance>graphics.view&&b!==inside)||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
+ if((distance>renderRange(graphics.view,65)&&b!==inside)||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
  const edgeDist=Math.hypot(Math.max(0,Math.abs(b.x-player.x)-b.w/2),Math.max(0,Math.abs(b.z-player.z)-b.d/2));
  // Never draw distant furniture hidden behind the exterior of a small house.
  // Keep full detail indoors and through windows at close range.

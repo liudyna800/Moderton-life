@@ -422,6 +422,8 @@ const ModertonEngine = (() => {
  // Change resolution at most once per sample window. Fast decreases make
  // pixel-bound scenes playable, and slower increases avoid visible oscillation.
  function createResolutionGovernor(target=30){
+  // Use discrete distance bands to keep visibility caches stable between changes.
+  const range=[1,.92,.82,.72,.63,.55,.5];
   const levels=[1,.90,.80,.70,.60,.50,.42];
   const frameBudget=1000/target;
   let level=0,samples=0,total=0,goodWindows=0,lastFrame=0;
@@ -430,6 +432,13 @@ const ModertonEngine = (() => {
   }
   return {
    get scale(){return levels[level];},
+   get range(){return range[level];},
+   // A slow frame must not grant the next simulation slice the entire budget.
+   // Allow extra time for a pending tick so the queue can drain.
+   residentBudget(dt,pending){
+    const cap=frameBudget*(pending ? .42 : .30);
+    return Math.max(4,Math.min(dt*240,cap));
+   },
    reset,
    sample(now){
     const delta=now-lastFrame;
@@ -4195,12 +4204,36 @@ function splitRoomMeshes(data,rooms){
  common.set(source.subarray(read),write);
  return {common,parts};
 }
-function createRoomRenderBuffers(b,f,data){
+// Room spans preserve vertex order. Reuse the floor's attribute dictionary
+// and copy just the position and ID streams, without rehashing every vertex.
+function splitPackedFloor(packed,split){
+ if(!split)return packed;
+ const xyz=new Float32Array(split.common.length/10*3);
+ const ids=new Uint16Array(split.common.length/10);
+ const attributes=packed.attributes;
+ let read=0,write=0;
+ function gap(end){
+  xyz.set(packed.xyz.subarray(read*3,end*3),write*3);
+  ids.set(packed.ids.subarray(read,end),write);
+  write+=end-read;
+ }
+ for(const part of split.parts){
+  const start=part.room.renderStart/10,end=part.room.renderEnd/10;
+  gap(start);
+  const xyz=packed.xyz.slice(start*3,end*3),ids=packed.ids.slice(start,end);
+  part.privateInteriorData={xyz,ids,attributes,length:part.count,byteLength:xyz.byteLength+ids.byteLength};
+  read=end;
+ }
+ gap(packed.ids.length);
+ return {xyz,ids,attributes,length:split.common.length,byteLength:xyz.byteLength+ids.byteLength+attributes.byteLength};
+}
+function createRoomRenderBuffers(b,f,data,packed){
  const split=splitRoomMeshes(data,(b.centralRetail||b.station)?(f.retailRenderSpans||[]):f.rooms);
+ if(packed)f.privateInteriorData=splitPackedFloor(packed,split);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
  for(const part of split.parts){
-  if(b.privateHouse){part.privateInteriorData=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
+  if(b.privateHouse){part.privateInteriorData??=packHouseVertices(part.data);bootMemoryAudit.interiorRawBytes+=part.data.length*4;bootMemoryAudit.interiorPackedBytes+=part.privateInteriorData.byteLength;}else if((b.centralRetail||b.station)){part.retailData=lowMemoryBoot?packHouseVertices(part.data):part.data;retailRenderAudit.sections++;retailRenderAudit.detailTriangles+=part.count/30;}else part.buffer=worldStaticBuffer(part.data);
   part.data=null;
  }
  // Furniture is independent from the permanent room mesh. It is regenerated
@@ -4214,13 +4247,14 @@ function createRoomRenderBuffers(b,f,data){
 }
 let bootFloorCounter=0;const bootFloorTotal=buildings.reduce((n,b)=>n+b.floors.length,0);
 for(const b of buildings)for(const f of b.floors){
+ const packed=b.privateHouse&&f.packedHouse&&f.mesh.ids?f.mesh:null;
  if(f.packedHouse||f.bootPacked)f.mesh=unpackHouseVertices(f.mesh);
  const trimStart=f.mesh.length;
  if(!b.church&&!f.packedHouse&&!f.bootPacked)modertonInteriorTrim(b,f,(a,c,d,e,n,col)=>e?quad(a,c,d,e,n,col,0,f.mesh):tri(a,c,d,n,col,0,f.mesh),rgb);
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
-const common=!fallback?createRoomRenderBuffers(b,f,f.mesh):f.mesh;
-if(b.privateHouse&&!fallback){f.privateInteriorData=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
+const common=!fallback?createRoomRenderBuffers(b,f,f.mesh,packed):f.mesh;
+if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
  const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
  const shellHead=slice(0,f.shellEnd);
  const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
@@ -4408,7 +4442,7 @@ function cameraOccluders(eye,m,planes,inside=null){
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){
  const previous=cameraViewCache,floor=player.floor||0;
- if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===graphics.view&&
+ if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===renderRange(graphics.view,65)&&
     eye.every((v,i)=>v===previous.eye[i])&&m.every((v,i)=>v===previous.matrix[i])&&
     previous.doors.every(({door,threshold,closed})=>(door.open<=threshold&&door.target===0)===closed)){
   return previous;
@@ -4430,7 +4464,7 @@ function sceneVisibility(eye,m,planes,inside){
   answers.set(bounds,blocked);
   return blocked;
  }
- const radius=graphics.view;
+ const radius=renderRange(graphics.view,65);
  queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),chunk=>{
   if(!hidden(chunk.bounds))streets.push(chunk);
  });
@@ -7836,7 +7870,7 @@ const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
  if(mode!==qualityMode){
-  adaptiveResolution=ModertonEngine.createResolutionGovernor();
+  adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
   switchWorldProgram(mode);
   lastLightBuilding=undefined;lastLightPower=-1;
  }
@@ -8082,7 +8116,7 @@ function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
 }
-function renderHumans(dt,m,planes,hidden){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
+function renderHumans(dt,m,planes,hidden){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>renderRange(graphics.actors,24)){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>renderRange(graphics.actors,24)){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
 // Conservative world-space bounds include limbs and the previous smoothed position.
 const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
 if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){
@@ -8305,7 +8339,7 @@ function renderVehicles(m,planes,hidden){
  gl.uniform1f(loc.uVehicle,1);
  for(const c of cars){
   const p=carPosition(c),d=dist(p,player);
-  if(d>graphics.cars||!carVisible(p,m))continue;
+  if(d>renderRange(graphics.cars,38)||!carVisible(p,m))continue;
   const bounds={a:[p.x-2.65,roadY-.18,p.z-2.65],b:[p.x+2.65,roadY+1.93,p.z+2.65]};
   if(!inFrustum(bounds,planes)||hidden(bounds)){
    // The body and windows can be hidden while the light beams reach the street.
@@ -9057,13 +9091,24 @@ function renderFountainSurface(atm,m,eye,bloomActive,planes,hidden){
 }
 const keys={},joy={x:0,y:0};let dragging=null;const adaptiveGraphicsKey='moderton-adaptive-fps-v1';
 const adaptiveQuery=new URLSearchParams(location.search).get('fps');
-let adaptiveGraphics=false,adaptiveResolution=ModertonEngine.createResolutionGovernor();
-try{adaptiveGraphics=localStorage.getItem(adaptiveGraphicsKey)==='30';}catch{}
-if(adaptiveQuery==='30'||adaptiveQuery==='fixed')adaptiveGraphics=adaptiveQuery==='30';
-function setAdaptiveGraphics(enabled){
- adaptiveGraphics=Boolean(enabled);
- adaptiveResolution=ModertonEngine.createResolutionGovernor();
- try{localStorage.setItem(adaptiveGraphicsKey,enabled?'30':'fixed');}catch{}
+let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30;
+try{
+ const saved=localStorage.getItem(adaptiveGraphicsKey);
+ if(saved==='fixed')adaptiveGraphics=false;
+ if(saved==='30'||saved==='45'){adaptiveGraphics=true;adaptiveTarget=Number(saved);}
+}catch{}
+if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
+let adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
+function renderRange(limit,min){
+ if(!adaptiveGraphics||!realGL||!mobile)return limit;
+ return Math.min(limit,Math.max(min,limit*adaptiveResolution.range));
+}
+if(adaptiveQuery==='fixed')adaptiveGraphics=false;
+function setAdaptiveGraphics(value){
+ adaptiveGraphics=value!=='fixed';
+ if(adaptiveGraphics)adaptiveTarget=Number(value);
+ adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
+ try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):'fixed');}catch{}
  if(new URLSearchParams(location.search).has('fps')){
   const url=new URL(location.href);
   url.searchParams.delete('fps');
@@ -9077,8 +9122,10 @@ function resize(){
  const pixelCap=mobile?graphics.pixels[device]:Math.min(graphics.pixels[device],1920*1080);
  let scale=Math.min(Math.min(devicePixelRatio||1,graphics.dpr[device])*graphics.scale,Math.sqrt(pixelCap/(w*h)));
  if(realGL&&adaptiveGraphics){
+  // Avoid a full-resolution burst before the first timing window.
+  if(mobile&&adaptiveTarget===45)scale=Math.min(scale,Math.sqrt(540000/(w*h)));
   const floor=Math.min(1,160/(Math.min(w,h)*scale));
-  scale*=Math.max(floor,adaptiveResolution.scale);
+  scale*=Math.max(floor,mobile ? (fastMode ? .78 : .55) : 0,adaptiveResolution.scale);
  }
  const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
  if(cv.width!==width||cv.height!==height){cv.width=width;cv.height=height;}
@@ -9756,7 +9803,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 245</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>Может снижать чёткость 3D. Настройки эффектов сохраняются.</small></span><select id="adaptiveGraphics"><option value="fixed" ${adaptiveGraphics?'':'selected'}>Выкл.</option><option value="30" ${adaptiveGraphics?'selected':''}>Цель 30 FPS</option></select></label>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 245 · Производительность</h2><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value==='30');const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 246</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>Меняет чёткость 3D, на сенсорных устройствах также дальность прорисовки.</small></span><select id="adaptiveGraphics"><option value="fixed" ${adaptiveGraphics?'':'selected'}>Выкл.</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 246 · Планшеты</h2><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -10167,7 +10214,9 @@ $('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} м�
 measureStart=now;frameCount=0;}}else{measureStart=0;frameCount=0;}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
 const simulationStart=performance.now();
-const completed=residentScheduler.advance(dt,1/simulationRate(),mobile?clamp(dt*240,4,24):Infinity,
+const residentBudget=!mobile?Infinity:adaptiveGraphics&&realGL
+ ?adaptiveResolution.residentBudget(dt,residentScheduler.pending()):clamp(dt*240,4,24);
+const completed=residentScheduler.advance(dt,1/simulationRate(),residentBudget,
  beginResidentTick,updateResidentRange);
 residentCycleMs+=performance.now()-simulationStart;
 if(completed){
@@ -10188,7 +10237,7 @@ for(const chunk of streets){
 }
 for(const b of buildings){
  const distance=dist(b,player);
- if((distance>graphics.view&&b!==inside)||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
+ if((distance>renderRange(graphics.view,65)&&b!==inside)||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
  const edgeDist=Math.hypot(Math.max(0,Math.abs(b.x-player.x)-b.w/2),Math.max(0,Math.abs(b.z-player.z)-b.d/2));
  // Never draw distant furniture hidden behind the exterior of a small house.
  // Keep full detail indoors and through windows at close range.

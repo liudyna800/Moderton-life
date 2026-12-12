@@ -434,7 +434,7 @@ const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
  if(mode!==qualityMode){
-  adaptiveResolution=ModertonEngine.createResolutionGovernor();
+  adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
   switchWorldProgram(mode);
   lastLightBuilding=undefined;lastLightPower=-1;
  }
@@ -680,7 +680,7 @@ function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
 }
-function renderHumans(dt,m,planes,hidden){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>graphics.actors){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>graphics.actors){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
+function renderHumans(dt,m,planes,hidden){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player);for(const n of npcs.concat(trafficVisitors)){if(n.liftRide)continue;const flat=Math.hypot(n.x-player.x,n.z-player.z);if(flat>renderRange(graphics.actors,24)){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.hypot(flat,gy-playerY);if(distance>renderRange(graphics.actors,24)){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
 // Conservative world-space bounds include limbs and the previous smoothed position.
 const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
 if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){

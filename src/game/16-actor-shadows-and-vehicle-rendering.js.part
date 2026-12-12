@@ -207,7 +207,7 @@ function renderVehicles(m,planes,hidden){
  gl.uniform1f(loc.uVehicle,1);
  for(const c of cars){
   const p=carPosition(c),d=dist(p,player);
-  if(d>graphics.cars||!carVisible(p,m))continue;
+  if(d>renderRange(graphics.cars,38)||!carVisible(p,m))continue;
   const bounds={a:[p.x-2.65,roadY-.18,p.z-2.65],b:[p.x+2.65,roadY+1.93,p.z+2.65]};
   if(!inFrustum(bounds,planes)||hidden(bounds)){
    // The body and windows can be hidden while the light beams reach the street.

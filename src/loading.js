@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const screen=document.getElementById('modertonBoot'),status=document.getElementById('mlBootStatus'),percent=document.getElementById('mlBootPercent'),fill=document.getElementById('mlBootFill'),track=document.getElementById('mlBootTrack'),step=document.getElementById('mlBootStep'),detail=document.getElementById('mlBootDetail'),errorBox=document.getElementById('mlBootError');
-const modules=[{"src":"./config/graphics.js","label":"Настройки графики"},{"src":"./src/rendering/world-shaders.js?v=231","label":"Шейдеры и освещение"},{"src":"./src/data/storefront-art.js","label":"Материалы города"},{"src":"./src/data/dialogue.js","label":"База диалогов"},{"src":"./assets/audio/voice/index.js","label":"Библиотека голосов"},{"src":"./src/audio/voice.js","label":"Звуковой движок"},{"src":"./src/rendering/furniture.js?v=231","label":"Модели мебели"},{"src":"./src/rendering/interior-trim.js?v=231","label":"Интерьеры зданий"},{"src":"./src/rendering/church.js?v=141","label":"Архитектура церкви"},{"src":"./src/ai/dialogue.js?v=232","label":"Память и нейросеть"},{"src":"./dist/game.js?v=245","label":"Moderton Engine"}];
+const modules=[{"src":"./config/graphics.js","label":"Настройки графики"},{"src":"./src/rendering/world-shaders.js?v=231","label":"Шейдеры и освещение"},{"src":"./src/data/storefront-art.js","label":"Материалы города"},{"src":"./src/data/dialogue.js","label":"База диалогов"},{"src":"./assets/audio/voice/index.js","label":"Библиотека голосов"},{"src":"./src/audio/voice.js","label":"Звуковой движок"},{"src":"./src/rendering/furniture.js?v=231","label":"Модели мебели"},{"src":"./src/rendering/interior-trim.js?v=231","label":"Интерьеры зданий"},{"src":"./src/rendering/church.js?v=141","label":"Архитектура церкви"},{"src":"./src/ai/dialogue.js?v=232","label":"Память и нейросеть"},{"src":"./dist/game.js?v=246","label":"Moderton Engine"}];
 let phase=0,finished=false,failed=false;
 
 // Loading soundtrack is independent of the engine and never delays boot.
@@ -67,12 +67,13 @@ stage(0,'Запуск симуляции','');
 const playButton=document.getElementById('mlIntroPlay');
 let started=false;
 intro.classList.add('ml-intro-active');
+preloadModules();
 playButton.addEventListener('click',()=>{
  if(started||failed)return;
  started=true;playButton.disabled=true;screen.setAttribute('aria-busy','true');screen.classList.remove('ml-await-play');scheduleFit();
  // Do not await play() before invoking it; the trusted activation must be preserved.
  void bootSound.play();
- preloadModules();
+
  intro.classList.add('ml-intro-finish');
  setTimeout(()=>{
   intro.hidden=true;
