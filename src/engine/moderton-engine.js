@@ -66,6 +66,7 @@ const ModertonEngine = (() => {
   let active = null;
   return {
    advance(dt, interval, budget, begin, update) {
+    const deadline = budget === Infinity ? Infinity : performance.now() + budget;
     elapsed = Math.min(.20, elapsed + dt);
     if (!active) {
      if (elapsed + 1e-6 < interval) return false;
@@ -73,9 +74,11 @@ const ModertonEngine = (() => {
      elapsed -= step;
      active = { ...begin(step), step, next: 0 };
     }
-    const deadline = budget === Infinity ? Infinity : performance.now() + budget;
+    // Count tick setup against the budget, including the crowd and business
+    // passes. Always advance at least one group to prevent starvation.
+    const group=budget===Infinity?16:8;
     do {
-     const end = Math.min(active.count, active.next + 16);
+     const end = Math.min(active.count, active.next + group);
      update(active.start, active.next, end, active.step);
      active.next = end;
      if (end === active.count) {
@@ -465,12 +468,39 @@ const ModertonEngine = (() => {
   };
  }
 
+ // Tablet scenery can be uploaded directly on first use. Do the hashing
+ // once during boot, while the source page is still in the staging buffer.
+ // XYZ and material IDs remain float32. Normals and colours use normalized
+ // bytes, padded to four bytes for aligned reads. Out-of-range materials
+ // stay on the original float path.
+ function compileScenery(src,wide){
+  const indexed=indexMesh(src,wide);
+  if(!indexed)return null;
+  const {vertices,indices}=indexed;
+  const count=vertices.length/10;
+  const data=new ArrayBuffer(count*24);
+  const bytes=new Uint8Array(data),signed=new Int8Array(data),floats=new Float32Array(data);
+  for(let i=0;i<count;i++){
+   const j=i*10,b=i*24,k=i*6;
+   for(let c=0;c<3;c++){
+    const n=vertices[j+c+3],color=vertices[j+c+6];
+    if(Math.abs(n)>1.00001||color<0||color>1)return null;
+    floats[k+c]=vertices[j+c];
+    signed[b+12+c]=Math.round(n*127);
+    bytes[b+16+c]=Math.round(color*255);
+   }
+   floats[k+5]=vertices[j+9];
+  }
+  return {compact:true,vertices:bytes,indices,byteLength:data.byteLength+indices.byteLength};
+ }
+
  function createWebGLMeshStore(gl,hasContext,locations){
   const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
   const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
   const indices=new WeakMap(),vaos=new WeakMap();
   const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
   const audit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
+  const compactLayout=[['aPos',3,0,gl.FLOAT],['aNormal',3,12,gl.BYTE],['aColor',3,16,gl.UNSIGNED_BYTE],['aGlow',1,20,gl.FLOAT]];
   let dynamicVertices=new Float32Array(0);
 
   function uploadDynamic(buffer,vertices){
@@ -486,7 +516,7 @@ const ModertonEngine = (() => {
   function uploadStatic(data,compiled){
    const buffer=gl.createBuffer();
    if(!hasContext)return buffer;
-   const source=data instanceof Float32Array?data:new Float32Array(data);
+   const source=compiled?.vertices??(data instanceof Float32Array?data:new Float32Array(data));
    const mesh=compiled===undefined?indexMesh(source,!!indexExtension):compiled;
    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
    gl.bufferData(gl.ARRAY_BUFFER,mesh?.vertices||source,gl.STATIC_DRAW);
@@ -495,9 +525,9 @@ const ModertonEngine = (() => {
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
-   indices.set(buffer,{ib,n:index.length,type:index instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});
+   indices.set(buffer,{ib,compact:!!mesh.compact,n:index.length,type:index instanceof Uint16Array?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT});
    audit.originalVertices+=index.length;
-   audit.uniqueVertices+=mesh.vertices.length/10;
+   audit.uniqueVertices+=mesh.vertices.byteLength/(mesh.compact?24:40);
    audit.indexedMeshes++;
    audit.bytesSaved+=index.length*40-mesh.byteLength;
    return buffer;
@@ -527,11 +557,11 @@ const ModertonEngine = (() => {
      }
     }
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    for(const [name,size,offset] of attributes){
+    for(const [name,size,offset,type=gl.FLOAT] of index?.compact?compactLayout:attributes){
      const location=locations[name];
      if(location<0)continue;
      gl.enableVertexAttribArray(location);
-     gl.vertexAttribPointer(location,size,gl.FLOAT,false,40,offset);
+     gl.vertexAttribPointer(location,size,type,type!==gl.FLOAT,index?.compact?24:40,offset);
     }
     if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);
    }
@@ -546,5 +576,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();

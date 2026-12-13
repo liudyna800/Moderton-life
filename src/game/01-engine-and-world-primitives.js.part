@@ -27,8 +27,63 @@ function initialGraphicsMode(){
  return 'balance';
 }
 const initialQualityMode=initialGraphicsMode();
+// Opt-in, fixed at world generation. Other links keep the full street models.
+const tabletGeometry=!!realGL&&new URLSearchParams(location.search).get('tablet')==='1';
 const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
 const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
+// World geometry uses no skeleton, facial animation or wheel transformations.
+// Keep attribute bindings identical so both programs share the same VAOs.
+// The tablet's opaque pass shades rigid surfaces per vertex. Only depth
+// fog and the night light atlas vary per pixel on large road triangles.
+// Work in camera-relative, scaled coordinates to keep mediump in range.
+const fixedWorldVS=`
+attribute vec3 aPos,aNormal,aColor;
+attribute float aGlow;
+uniform mat4 uVP;
+uniform vec3 uEye,uSun,uSunTint,uSkyTint;
+uniform vec4 uInteriorBox;
+uniform float uDay,uDirect,uBuildingPower;
+varying mediump vec3 tint,relative;
+varying mediump vec4 atlas;
+void main(){
+ gl_Position=uVP*vec4(aPos,1.);
+ relative=(aPos-uEye)*.00721;
+ vec3 n=aNormal;
+ float night=1.-smoothstep(.10,.48,uDay);
+ vec2 edges=uInteriorBox.zw-abs(aPos.xz-uInteriorBox.xy);
+ float interior=step(.025,min(edges.x,edges.y));
+ float lamp=night*(1.-interior)*(1.-smoothstep(3.,9.,aPos.y));
+ atlas=vec4((aPos.xz+110.)/280.,lamp,0.);
+ vec3 ambient=mix(vec3(.105,.135,.205),vec3(.56,.60,.64),uDay);
+ vec3 light=ambient*(.89+.16*n.y)+uSunTint*max(0.,dot(n,uSun))*uDirect*.57;
+ vec3 room=mix(vec3(.05,.06,.08)+uDay*.29,vec3(.69,.63,.55)+.16*uDay+.14*n.y,uBuildingPower);
+ vec3 c=aColor*mix(light,room,interior);
+ if(aGlow>9.5){
+  float base=aGlow>13.5?14.:(aGlow>11.5?12.:10.);
+  float lit=clamp(aGlow-base,0.,1.)*night*uBuildingPower;
+  c=mix(aColor*(.30+.7*uDay),vec3(.86,.65,.38),lit);
+  atlas.z=0.;
+ }else if(aGlow>7.)c=mix(vec3(.05,.34,.39),uSkyTint,.28)*(.5+.5*uDay);
+ else if(aGlow>4.5)c+=(aGlow>5.5?vec3(1.,.075,.025):vec3(.90,.96,1.))*(.2+night);
+ else if(aGlow>3.)c+=vec3(1.,.92,.72)*night*uBuildingPower;
+ else if(aGlow>.26&&aGlow<=2.)c+=aColor*aGlow*(.18+.92*night)*uBuildingPower;
+ tint=c*1.12;
+}`;
+const fixedWorldFS=`
+precision mediump float;
+varying vec3 tint,relative;
+varying vec4 atlas;
+uniform vec3 uFog;
+uniform sampler2D uCityLights;
+uniform float uNight;
+void main(){
+ vec3 c=tint;
+ if(uNight>.5){
+  vec2 lights=texture2D(uCityLights,clamp(atlas.xy,0.,1.)).rg;
+  c+=vec3(1.,.8,.53)*dot(lights,vec2(.85,.55))*atlas.z;
+ }
+ gl_FragColor=vec4(mix(clamp(c,0.,1.),uFog,min(.65,dot(relative,relative))),1.);
+}`;
 function worldProgram(shadows,water,mode,reflectionPass=false){
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
@@ -74,7 +129,10 @@ function worldProgram(shadows,water,mode,reflectionPass=false){
   }`;
  }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
- const vertex=shader(gl.VERTEX_SHADER,VS),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
+ return linkWorldProgram(VS,fragmentSource);
+}
+function linkWorldProgram(vertexSource,fragmentSource){
+ const vertex=shader(gl.VERTEX_SHADER,vertexSource),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
  const program=gl.createProgram();
  gl.attachShader(program,vertex);gl.attachShader(program,fragment);
  worldAttributeNames.forEach((name,index)=>gl.bindAttribLocation(program,index,name));
@@ -88,7 +146,7 @@ function worldProgram(shadows,water,mode,reflectionPass=false){
 let prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
 const loc={};
 const worldProgramLocations=new WeakMap();
-const worldUniformNames=['uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
+const worldUniformNames=['uNight','uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
 function bindWorldProgram(program){
  prog=program;
  gl.useProgram(prog);
@@ -127,6 +185,11 @@ try{
  supportsRainMirror=false;
  try{bindWorldProgram(worldProgram(supportsSunShadows,false));}
  catch(error){if(!supportsSunShadows)throw error;supportsSunShadows=false;bindWorldProgram(worldProgram(false,false));}
+}
+let fixedWorldProgram=null;
+if(tabletGeometry){
+ try{fixedWorldProgram=linkWorldProgram(fixedWorldVS,fixedWorldFS);}
+ catch(error){console.warn('Static shader unavailable',error);}
 }
 gl.enable(gl.DEPTH_TEST);
 // Sky is rendered as an infinitely distant spherical panorama, never as a world box.
@@ -362,13 +425,16 @@ function bench(x,z,g=groundHeight(x,z)){g=groundHeight(x,z);support("bench",x,z,
 function registerPublicSeats(x,z,rot,v,h,kind,slots,front){const c=Math.cos(rot),s=Math.sin(rot);for(const u of slots){const seat={x:x+u*c-v*s,z:z+u*s+v*c,yaw:kind==='buswait'?-rot:Math.PI-rot,relax:true,hipY:h+.075,public:true,id:publicSeats.length,kind};publicSeats.push({x:x+u*c-front*s,z:z+u*s+front*c,seat});}}
 const treeRecords=[];
 function tree(x,z){const g=groundHeight(x,z);support('tree',x,z,g);streetSolids.push({x,z,w:.24,d:.24});let state=(Math.imul(Math.round(x*100),73856093)^Math.imul(Math.round(z*100),19349663)^98317)>>>0;const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};const H=4.0+rand()*1.25, R=1.25+rand()*.40;const bark=rgb('795d43'),greens=['416c37','557b3e','6e9148','72994f','355e34'].map(rgb);treeRecords.push({x,z,g,H,R});
- function cylinder(a,b,r0,r1,N=9){let axis=norm(b.map((v,i)=>v-a[i])),u=norm(cross(axis,Math.abs(axis[1])>.94?[1,0,0]:[0,1,0])),v=cross(axis,u);const ring=(p,r,t)=>p.map((q,i)=>q+r*(u[i]*Math.cos(t)+v[i]*Math.sin(t)));for(let j=0;j<N;j++){let t=j*2*Math.PI/N,t2=(j+1)*2*Math.PI/N,nn=norm(u.map((q,i)=>q*Math.cos((t+t2)/2)+v[i]*Math.sin((t+t2)/2)));quad(ring(a,r0,t),ring(a,r0,t2),ring(b,r1,t2),ring(b,r1,t),nn,bark,-1,S);}}
- function clump(cx,cy,cz,rx,ry,rz,c){const N=10,M=7;let pts=[],norms=[];for(let i=0;i<=M;i++){let lat=-Math.PI/2+i*Math.PI/M;for(let j=0;j<N;j++){let ang=j*2*Math.PI/N,dx=Math.cos(lat)*Math.cos(ang),dy=Math.sin(lat),dz=Math.cos(lat)*Math.sin(ang),q=1+(rand()-.5)*.25;pts.push([cx+dx*rx*q,cy+dy*ry*q,cz+dz*rz*q]);norms.push(norm([dx/rx,dy/ry,dz/rz]));}}let emit=(a,b,d)=>{for(const i of [a,b,d])S.push(...pts[i],...norms[i],...c,-2);};for(let i=0;i<M;i++)for(let j=0;j<N;j++){let k=i*N+j,l=i*N+(j+1)%N;emit(k,l,k+N);emit(l,l+N,k+N);}}
+ function cylinder(a,b,r0,r1,N=9){if(tabletGeometry)N=5;let axis=norm(b.map((v,i)=>v-a[i])),u=norm(cross(axis,Math.abs(axis[1])>.94?[1,0,0]:[0,1,0])),v=cross(axis,u);const ring=(p,r,t)=>p.map((q,i)=>q+r*(u[i]*Math.cos(t)+v[i]*Math.sin(t)));for(let j=0;j<N;j++){let t=j*2*Math.PI/N,t2=(j+1)*2*Math.PI/N,nn=norm(u.map((q,i)=>q*Math.cos((t+t2)/2)+v[i]*Math.sin((t+t2)/2)));quad(ring(a,r0,t),ring(a,r0,t2),ring(b,r1,t2),ring(b,r1,t),nn,bark,-1,S);}}
+ function clump(cx,cy,cz,rx,ry,rz,c){const N=tabletGeometry?6:10,M=tabletGeometry?4:7;let pts=[],norms=[];for(let i=0;i<=M;i++){let lat=-Math.PI/2+i*Math.PI/M;for(let j=0;j<N;j++){let ang=j*2*Math.PI/N,dx=Math.cos(lat)*Math.cos(ang),dy=Math.sin(lat),dz=Math.cos(lat)*Math.sin(ang),q=1+(rand()-.5)*.25;pts.push([cx+dx*rx*q,cy+dy*ry*q,cz+dz*rz*q]);norms.push(norm([dx/rx,dy/ry,dz/rz]));}}let emit=(a,b,d)=>{for(const i of [a,b,d])S.push(...pts[i],...norms[i],...c,-2);};for(let i=0;i<M;i++)for(let j=0;j<N;j++){let k=i*N+j,l=i*N+(j+1)%N;if(!tabletGeometry||i>0)emit(k,l,k+N);if(!tabletGeometry||i+1<M)emit(l,l+N,k+N);}
+  // Preserve the deterministic position of the next branch.
+  if(tabletGeometry)for(let i=(M+1)*N;i<80;i++)rand();
+ }
  const lean=(rand()-.5)*.25;const mid=[x+lean,g+H*.54,z],top=[x+lean*.6,g+H*.88,z+.12];cylinder([x,g,z],mid,.205,.115,12);cylinder(mid,top,.115,.035,10);
  for(let j=0;j<5;j++){let a=j*2*Math.PI/5+rand()*.45,cx=x+Math.cos(a)*R*.58,cz=z+Math.sin(a)*R*.58,cy=g+H*(.68+rand()*.10);cylinder([x+lean*.6,g+H*.45,z],[cx,cy,cz],.075,.025,7);clump(cx,cy,cz,R*.72,H*.20,R*.70,greens[j]);}
  clump(x+lean,g+H*.91,z,R*.76,H*.19,R*.75,greens[2]);
  // Separate little leaf clusters break the spherical silhouette.
- for(let j=0;j<105;j++){let a=rand()*Math.PI*2,h=rand()*2-1,rr=Math.sqrt(1-h*h),dx=Math.cos(a)*rr,dz=Math.sin(a)*rr;let cx=x+dx*R*(.77+rand()*.29),cy=g+H*.77+h*H*.22,cz=z+dz*R*(.77+rand()*.29);let n=norm([dx,.35+h,dz]),u=norm(cross(n,[0,1,0])),v=cross(n,u),sz=.10+rand()*.13,c=greens[Math.floor(rand()*greens.length)];let p=(a,b)=>[cx+u[0]*a+v[0]*b,cy+u[1]*a+v[1]*b,cz+u[2]*a+v[2]*b];quad(p(-sz,0),p(0,-sz*.58),p(sz,0),p(0,sz*.58),n,c,-2,S);}}
+ for(let j=0;j<(tabletGeometry?20:105);j++){let a=rand()*Math.PI*2,h=rand()*2-1,rr=Math.sqrt(1-h*h),dx=Math.cos(a)*rr,dz=Math.sin(a)*rr;let cx=x+dx*R*(.77+rand()*.29),cy=g+H*.77+h*H*.22,cz=z+dz*R*(.77+rand()*.29);let n=norm([dx,.35+h,dz]),u=norm(cross(n,[0,1,0])),v=cross(n,u),sz=.10+rand()*.13,c=greens[Math.floor(rand()*greens.length)];let p=(a,b)=>[cx+u[0]*a+v[0]*b,cy+u[1]*a+v[1]*b,cz+u[2]*a+v[2]*b];quad(p(-sz,0),p(0,-sz*.58),p(sz,0),p(0,sz*.58),n,c,-2,S);}}
 const shadeMesh=[];function treeShadows(a,planes=null,hidden=null){
  shadeMesh.length=0;
  const steps=maxMode?36:highMode?28:16,range=highMode?62:38;
@@ -413,6 +479,16 @@ function lamp(x,z,dx,dz,road,axis){
   for(let k=0;k<rings.length-1;k++){let a=rings[k],b=rings[k+1];for(let i=0;i<N;i++){let t=2*Math.PI*i/N,t2=2*Math.PI*(i+1)/N;let p0=p(a,t),p1=p(a,t2),p2=p(b,t2),p3=p(b,t);let nn=norm(cross(p1.map((v,j)=>v-p0[j]),p3.map((v,j)=>v-p0[j])));let rad=[dx*Math.cos((t+t2)/2)-dz*Math.sin((t+t2)/2),0,dz*Math.cos((t+t2)/2)+dx*Math.sin((t+t2)/2)];if(dot(nn,rad)<0)nn=nn.map(v=>-v);quad(p0,p1,p2,p3,nn,color,glow,S);}}
   for(let j of [0,rings.length-1]){let r=rings[j],n=[0,j===0?-1:1,0];for(let i=0;i<N;i++)tri(point(reach+r[3],r[0]),p(r,2*Math.PI*i/N),p(r,2*Math.PI*(i+1)/N),n,color,glow,S);}
  }
+ // Same mounting points, lens and height. Small bolts and cooling fins
+ // fall below a pixel on the tablet at normal street viewing distances.
+ if(tabletGeometry){
+  tube(point(0,0),point(0,.35),.20,.12,baseSteel,6);
+  tube(point(0,.35),point(0,4.05),.112,.065,steel,6);
+  const curve=[point(0,4.05),point(.17,4.49),point(.63,4.68),point(reach-.24,4.68)];
+  for(let i=1;i<curve.length;i++)tube(curve[i-1],curve[i],.065,.065,steel,5);
+  housing([[4.595,.335,.135,0],[4.73,.43,.20,0],[4.82,.27,.10,-.025]],steel,2.2,8);
+  housing([[4.570,.28,.105,.035],[4.595,.31,.12,.035]],lens,streetLampLens,8);
+ }else{
  // Flush plinth, anchor plate, four nuts and tapered shaft with service cover.
  tube(point(0,0),point(0,.065),.22,.22,baseSteel,16);
  tube(point(0,.065),point(0,.12),.17,.15,trim,16);
@@ -431,6 +507,7 @@ function lamp(x,z,dx,dz,road,axis){
  // Rear cooling ribs, individual service panel and visible LED modules.
  for(let i=0;i<5;i++){const at=point(reach-.20+i*.087,4.795,0);box(...at,.032,.026,.21,trim,2.2,S,angle);}
  for(const v of [-.078,.078]){const at=point(reach+.03,4.563,v);box(...at,.39,.012,.045,lens,streetLampLens,S,angle);}
+ }
  lampRecords.push({x,z,g,dx,dz,road,axis,headX:hx,headZ:hz,headY:g+4.57,reach,model:'LED-curve'});
 }
 function streetLamps(){

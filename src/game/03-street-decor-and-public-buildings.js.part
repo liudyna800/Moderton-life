@@ -256,7 +256,13 @@ function grocery(x,z){
  q(0,3.09,0,w+.20,.18,d+.20,C.dark);q(0,2.70,fz+.28,w+.02,.56,.42,C.green);q(0,2.39,fz+.39,w+.02,.10,.48,C.dark);
  // sign
  const glyphs={'П':['11111','10001','10001','10001','10001','10001','10001'],'Р':['11110','10001','10001','11110','10000','10000','10000'],'О':['01110','10001','10001','10001','10001','10001','01110'],'Д':['01110','01010','01010','01010','10001','11111','10001'],'У':['10001','10001','01010','00100','01000','10000','10000'],'К':['10001','10010','10100','11000','10100','10010','10001'],'Т':['11111','00100','00100','00100','00100','00100','00100'],'Ы':['10001','10001','10001','11101','10101','10101','11101']};
- [...'ПРОДУКТЫ'].forEach((ch,i)=>glyphs[ch].forEach((row,j)=>[...row].forEach((v,k)=>{if(v==='1')q((i*6+k-23)*.074,2.92-j*.055,fz+.49,.070,.053,.024,C.white,false,.20)})));
+ [...'ПРОДУКТЫ'].forEach((ch,i)=>glyphs[ch].forEach((row,j)=>[...row].forEach((v,k)=>{if(v!=='1')return;
+  const u=(i*6+k-23)*.074,h=2.92-j*.055;
+  if(!tabletGeometry)q(u,h,fz+.49,.070,.053,.024,C.white,false,.20);
+  else{
+   const p=(a,b)=>[x+u+a,y+h+b,z+fz+.502];
+   quad(p(-.035,-.0265),p(.035,-.0265),p(.035,.0265),p(-.035,.0265),[0,0,1],C.white,.20,mesh);
+  }})));
  // Interior ceiling lining meets the roof slab; its underside is at 2.94 m.
  const ceilingBottom=2.94;
  q(0,(ceilingBottom+3.012)/2,0,w-.14,3.012-ceilingBottom,d-.14,rgb('e5e5de'),false,.08,'ceiling');
@@ -287,10 +293,15 @@ function grocery(x,z){
   else{add(0,.095,0,.14,.19,.098,main);add(0,.13,.05,.105,.078,.007,accent);add(0,.04,.051,.10,.014,.008,rgb('d7bb7b'));}
   let lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=first;i<mesh.length;i+=10)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],mesh[i+k]);hi[k]=Math.max(hi[k],mesh[i+k]);}b.displayProducts.push({id:g.id,lo,hi,support:y+h});
  }
- function shelf(cx,cz,angle,width,depth,rows,kind){const height=2.02,back=-depth/2+.035,front=depth/2;const side=rgb(kind==='cooler'?'a6b5b9':'52635e'),board=kind==='cooler'?ivory:lightWood;const put=(u,v,h,w,hh,d,col)=>block(cx,cz,angle,u,v,h,w,hh,d,col);
+ // Store contiguous shelf ranges separately for camera culling in the shop.
+ if(tabletGeometry)level.shelfSpans=[];
+ function shelf(cx,cz,angle,width,depth,rows,kind){
+  const renderStart=mesh.length;
+  const height=2.02,back=-depth/2+.035,front=depth/2;const side=rgb(kind==='cooler'?'a6b5b9':'52635e'),board=kind==='cooler'?ivory:lightWood;const put=(u,v,h,w,hh,d,col)=>block(cx,cz,angle,u,v,h,w,hh,d,col);
   put(0,back,height/2,width,height,.065,kind==='cooler'?rgb('c8d7d9'):rgb('bba687'));for(const u of [-width/2+.035,width/2-.035]){put(u,0,height/2,.07,height,depth,side);}
   put(0,0,.07,width,.14,depth,side);put(0,0,height-.035,width,.07,depth,side);footprint(cx,cz,Math.abs(Math.cos(angle))*width+Math.abs(Math.sin(angle))*depth,Math.abs(Math.sin(angle))*width+Math.abs(Math.cos(angle))*depth);
   const levels=[.20,.65,1.10,1.55];for(let r=0;r<levels.length;r++){const h=levels[r];put(0,0,h-.028,width-.12,.056,depth-.04,board);put(0,front-.017,h-.025,width-.10,.055,.036,ivory);const ids=rows[r],cols=Math.floor((width-.30)/.24);for(let i=0;i<cols;i++){const id=ids[Math.min(ids.length-1,Math.floor(i*ids.length/cols))],g=groceryCatalog.find(g=>g.id===id),u=(i-(cols-1)/2)*.24;const pos=transform(cx,cz,angle,u,.045);prod(g,pos[0],pos[1],h,angle,i);if(i%3===1)put(u,front+.003,h-.022,.105,.037,.012,rgb('faf5e4'));}}
+  level.shelfSpans?.push({renderStart,renderEnd:mesh.length});
   b.displayFixtures.push({kind,cx:x+cx,cz:z+cz,angle,width,depth,levels:levels.map(h=>y+h)});
  }
  shelf(-4.94,-2.10,-Math.PI/2,2.95,.60,[['rice','tea'],['bread'],['tea','rice'],['bread','tea']],'dry');

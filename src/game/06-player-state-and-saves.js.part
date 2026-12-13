@@ -52,7 +52,6 @@ function repairPlayer(){
 restorePlayerState(saved);
 
 function residentSavePosition(n){
- const b=buildingAt(n);
  if(n.liftRide){const ride=n.liftRide,p=liftPoint(ride.b,ride.to);return {x:p.x,z:p.z,floor:ride.to,angle:n.angle};}
  if(n.stairWalk){const r=n.stairWalk,p=stairLanding(r.b,r.to,true);return {x:p.x,z:p.z,floor:r.to,angle:n.angle};}
  return {x:n.x,z:n.z,floor:n.floor||0,angle:n.angle};
@@ -83,7 +82,20 @@ function restoreResidentPositions(data){
  rebuildCrowd();return restored;
 }
 function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDialogueAI.snapshot(),bankCards,cityLife:cityLife?.snapshot()??saved?.cityLife,traffic:trafficSnapshot(),aurora:marketSaveData(),neighbors:rememberedPairs(),papersRead,lastPaperDay,bankBalance,savedAt:Date.now(),citizens:npcs.map(n=>({position:residentSavePosition(n),brain:smartSnapshot(n),civicNext:n.civicNext||0,civicFile:n.civicFile||null,encounter:n.encounter,postponed:n.postponed,food:n.food,energy:n.energy,social:n.social,hygiene:n.hygiene,wallet:n.wallet,npcBank:n.npcBank||0,nextBank:n.nextBank||0,nextMcd:n.nextMcd||0,mcdPending:n.mcdPending||null,lastPaid:n.lastPaid,daysWorked:n.daysWorked,mood:n.life.mood,clean:n.life.clean,nextShop:n.life.nextShop,lastMeal:n.life.lastMeal,memory:n.life.memory,groceries:n.groceries})),inventory,stocks:Object.fromEntries(buildings.filter(b=>b.kiosk).map(b=>[b.id,b.stock])),stats,cash,minutes,day,worked,met,relationships,player:player.stairActive?{...player,...(player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?mcdonalds.stair.lower:mcdonalds.stair.upper),floor:player.z<(mcdonalds.stair.z0+mcdonalds.stair.z1)/2?0:1,stairActive:false}:player,visited:[...visited],doors:Object.fromEntries(doors.filter(d=>d.target===1).map(d=>[d.id,1])),doorHolds:Object.fromEntries(doors.filter(d=>d.target===1&&d.hold>0).map(d=>[d.id,d.hold]))};}
-function save(){if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
+// Only the periodic checkpoint may wait for an idle slot. Visibility changes,
+ // exports, menu saves and graphics recovery still take an immediate snapshot.
+let queuedCheckpoint=0;
+function queueAutosave(){
+ if(!tabletGeometry||!window.requestIdleCallback||!window.cancelIdleCallback){save();return;}
+ if(queuedCheckpoint||resetting)return;
+ queuedCheckpoint=window.requestIdleCallback(()=>{
+  queuedCheckpoint=0;
+  if(!resetting)save();
+ },{timeout:1000});
+}
+function save(){
+ if(queuedCheckpoint){window.cancelIdleCallback(queuedCheckpoint);queuedCheckpoint=0;}
+ if(resetting)return false;try{const data=JSON.stringify(snapshot());localStorage.setItem(SAVE_KEY,data);if(localStorage.getItem(SAVE_KEY)!==data)throw Error('verification');saveStatus='ok';return true;}catch{saveStatus='blocked';return false;}finally{updateSaveStatus();}}
 function updateSaveStatus(){const el=$('saveStatus');if(el)el.textContent=saveStatus==='ok'?'Автосохранение работает · день '+day+', '+fmtNpcTime(Math.floor(minutes)).replace('NaN','00'):saveStatus==='blocked'?'Браузер не разрешает сохранять. Используйте «Экспорт сохранения».':'Автосохранение: проверяется';}
 function exportSave(){const data=JSON.stringify(snapshot());const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='moderton-save-day'+day+'-'+String(Math.floor(minutes/60)).padStart(2,'0')+String(Math.floor(minutes%60)).padStart(2,'0')+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),15000);notify('Файл сохранения подготовлен');}
 function resetResidentNavigation(n){

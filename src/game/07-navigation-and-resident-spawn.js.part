@@ -8,7 +8,13 @@ function residentName(index){
  return firstNames[(slot+cycle*29)%count]+' '+surnames[(slot*17+cycle*53)%surnames.length];
 }
 const jobs=['дизайнер','курьер','программист','студент','бариста','архитектор','продавец','библиотекарь'];const personalities=['общительный','спокойный','любознательный','деловой'];const clothes=['547b9e','ba805d','657e5c','9e6b8c','8a8b9a','c8b580','394d63'];const npcs=[];
-function onRoad(x,z){if(suburbRoadAt(x,z)||civicRoadAt(x,z))return true;if(civicPaveAt(x,z))return false;return mainRoadAt(x,z);}
+// All road and pavement rectangles are final before navGrid construction.
+const roadSurfaceIndex=makeSurfaceIndex([...suburbRoadRects,...civicRoadRects]);
+const civicWalkIndex=makeSurfaceIndex([...civicPaveRects,bankPave,officePave,mcdPave,mcdNorthWalk,auroraPave,auroraNorthWalk]);
+function onRoad(x,z){
+ if(surfaceContains(roadSurfaceIndex,x,z))return true;
+ return mainRoadAt(x,z)&&!surfaceContains(civicWalkIndex,x,z);
+}
 const suburbAllCrossings=cityCrossings;
 const suburbCrossingIndex=makeSurfaceIndex(suburbAllCrossings.map(c=>({...c,w:24,d:24})));
 function crosswalkAt(x,z,tolerance=.85){return (tolerance<=12?suburbCrossingIndex(x,z):suburbAllCrossings).some(c=>c.axis==='x'?Math.abs(x-c.x)<=tolerance&&Math.abs(z-c.z)<=5.05:Math.abs(z-c.z)<=tolerance&&Math.abs(x-c.x)<=5.05);}
@@ -49,7 +55,15 @@ function modertonCrowdPriority(a,b){
 }
 
 const crowdCells=new Map(),CELL=2;let crowdReady=false,planningBudget=2;const cellKey=(x,z,f)=>f*1048576+(Math.floor(x/CELL)+512)*1024+Math.floor(z/CELL)+512;
-function rebuildCrowd(){crowdCells.clear();for(const n of (trafficReady?npcs.concat(trafficVisitors):npcs)){n.crowdKey=null;updateCrowdCell(n);}crowdReady=true;}
+// Reuse occupied buckets between ticks without changing occupant order.
+const freeBuckets=[];
+function rebuildCrowd(){
+ for(const cell of crowdCells.values()){cell.length=0;freeBuckets.push(cell);}
+ crowdCells.clear();
+ for(const n of npcs){n.crowdKey=null;updateCrowdCell(n);}
+ if(trafficReady)for(const n of trafficVisitors){n.crowdKey=null;updateCrowdCell(n);}
+ crowdReady=true;
+}
 // Bounded, occupancy-aware A* on the same collision-checked floor grid.
 // Congestion is transient: never store these routes in the static route cache.
 function adaptiveFloorPath(b,f,n,dest,limit=1900){
@@ -103,11 +117,20 @@ function adaptiveFloorPath(b,f,n,dest,limit=1900){
 
 function crowdBody(n){return n.seated&&Number.isFinite(n.seated.x)&&Number.isFinite(n.seated.z)?n.seated:n;}
 function crowdDistance(a,b){return dist(crowdBody(a),crowdBody(b));}
-function updateCrowdCell(n){const p=crowdBody(n),k=n.liftRide?null:cellKey(p.x,p.z,n.floor||0);if(n.crowdKey===k)return;if(n.crowdKey){const old=crowdCells.get(n.crowdKey);if(old){const i=old.indexOf(n);if(i>=0)old.splice(i,1);if(!old.length)crowdCells.delete(n.crowdKey);}}n.crowdKey=k;if(k){let a=crowdCells.get(k);if(!a)crowdCells.set(k,a=[]);a.push(n);}}
+function updateCrowdCell(n){const p=crowdBody(n),k=n.liftRide?null:cellKey(p.x,p.z,n.floor||0);if(n.crowdKey===k)return;if(n.crowdKey){const old=crowdCells.get(n.crowdKey);if(old){const i=old.indexOf(n);if(i>=0)old.splice(i,1);if(!old.length){crowdCells.delete(n.crowdKey);freeBuckets.push(old);}}}n.crowdKey=k;if(k){let a=crowdCells.get(k);if(!a)crowdCells.set(k,a=freeBuckets.pop()||[]);a.push(n);}}
 function nearbyActors(x,z,f,r){if(!crowdReady)return npcs;const result=[];let a=Math.floor((x-r-.3)/CELL),b=Math.floor((x+r+.3)/CELL),c=Math.floor((z-r-.3)/CELL),d=Math.floor((z+r+.3)/CELL);for(let i=a;i<=b;i++)for(let j=c;j<=d;j++){const ar=crowdCells.get(f*1048576+(i+512)*1024+j+512);if(ar)result.push(...ar);}return result;}
 
 function sameLayer(a,b){return (a.floor||0)===(b.floor||0);}
-function crowdPeers(n,x,z,f,r){const peers=nearbyActors(x,z,f,r).filter(a=>a!==n&&!a.liftRide&&(a.floor||0)===f&&dist(crowdBody(a),{x,z})<r);if(n!==player&&(player.floor||0)===f&&!player.stairActive&&dist(player,{x,z})<r)peers.push(player);return peers;}
+function crowdPeers(n,x,z,f,r){
+ const peers=[],radius2=r*r;
+ for(const a of nearbyActors(x,z,f,r)){
+  if(a===n||a.liftRide||(a.floor||0)!==f)continue;
+  const p=crowdBody(a),dx=p.x-x,dz=p.z-z;
+  if(dx*dx+dz*dz<radius2)peers.push(a);
+ }
+ if(n!==player&&(player.floor||0)===f&&!player.stairActive&&(player.x-x)**2+(player.z-z)**2<radius2)peers.push(player);
+ return peers;
+}
 function freeOfActors(n,x,z,f=n.floor||0,gap=BODY_SPACE){for(const a of crowdPeers(n,x,z,f,gap)){if(a===n||a.liftRide||(a.floor||0)!==f)continue;const body=crowdBody(a),dx=x-body.x,dz=z-body.z;if(dx*dx+dz*dz<gap*gap-1e-8)return false;}return true;}
 function stationFree(n,task,p){for(const a of npcs){const t=a.task;if(a!==n&&t&&t.b===task.b&&t.f===task.f&&!(dist(t.point,p)>=STATION_SPACE))return false;}if(trafficReady)for(const a of trafficVisitors){const t=a.task;if(a!==n&&t&&t.b===task.b&&t.f===task.f&&!(dist(t.point,p)>=STATION_SPACE))return false;}return freeOfActors(n,p.x,p.z,task.f,STATION_SPACE);}
 function roomForPoint(f,p){return f.rooms.find(r=>Math.abs(p.x-r.x)<r.w&&Math.abs(p.z-r.z)<r.d);}

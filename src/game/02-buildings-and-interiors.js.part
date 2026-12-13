@@ -38,6 +38,9 @@ function building(x,z,w,d,h,typ,name,front=1){
   function cabinet(lx,lz,ww=1.7,dd=.55,hh=.92){q(lx,hh/2,lz,ww,hh,dd,wood,true,0,'furniture',.018);q(lx,hh+.035,lz,ww+.06,.07,dd+.05,white,false,0,'detail',.015);const n=Math.max(1,Math.round(ww/.48)),s=ww/n;for(let i=0;i<n;i++){const a=lx-ww/2+s*(i+.5);q(a,hh*.5,lz+dd/2+.006,s-.028,hh-.15,.022,wood.map(v=>Math.min(1,v*1.12)));q(a,hh*.76,lz+dd/2+.022,.15,.028,.035,metal)}}
   function shelf(lx,lz,ww=1.8){q(lx,1.06,lz,ww,2.12,.42,wood,true);for(let k=0;k<4;k++){q(lx,.34+k*.46,lz+.05,ww,.065,.46,white);for(let a=-ww/2+.12;a<ww/2-.1;a+=.18){let hh=.19+rnd()*.18;q(lx+a,.40+k*.46+hh/2,lz+.25,.13,hh,.09,pick([rgb('9b5653'),green,rgb('d4b574'),softBlue,white]));}}}
   function rug(lx,lz,ww,dd,c=rgb('c6b28a')){q(lx,.036,lz,ww,.012,dd,c)}
+  // Keep the outside rectangles of ordinary apartment blocks for the opaque
+  // distance model. The near mesh, doors and all collision data are unchanged.
+  if(tabletGeometry&&residential)level.exteriorFaces=[];
   // Real masonry openings. Glass is a separate blended surface, not an opaque box.
   function facade(axis,side,withDoor=false){
    const length=axis==='x'?w+.16:d-.16, fixed=side*(axis==='x'?d:w)/2, wallTop=floorH;
@@ -46,7 +49,20 @@ function building(x,z,w,d,h,typ,name,front=1){
    const centers=axis==='x'?[-(roomEdge+roomW*.52),roomEdge+roomW*.52]:Array.from({length:rows},(_,i)=>-d/2+(i+.5)*roomD);
    for(const c of centers){const width=panoramic?(axis==='x'?roomW-.75:roomD-.65):(axis==='x'?Math.min(2.0,roomW*.42):Math.min(1.9,roomD-.85));openings.push({a:c-width/2,b:c+width/2});}
    openings.sort((a,b)=>a.a-b.a);
-   function piece(a,b,lo,hi,c=wall,solid=true,depth=.16,offset=0){if(b-a<.002||hi-lo<.002)return;const m=(a+b)/2,cy=(lo+hi)/2,finish=c===wall?facadeMaterial:0;if(axis==='x')q(m,cy,fixed+offset,b-a,hi-lo,depth,c,solid,finish,'wall');else q(fixed+offset,cy,m,depth,hi-lo,b-a,c,solid,finish,'wall');if(c===wall){const t=fixed+offset-side*(depth/2+.0015),P=(u,h)=>axis==='x'?[x+u,y+h,z+t]:[x+t,y+h,z+u],n=axis==='x'?[0,0,-side]:[-side,0,0],paint=rgb(panoramic?'e5eaeb':civic?'e6e0d5':typ==='gym'?'d6e1df':'eee2d1');quad(P(a,lo),P(b,lo),P(b,hi),P(a,hi),n,paint,.18,mesh);}}
+   function piece(a,b,lo,hi,c=wall,solid=true,depth=.16,offset=0){if(b-a<.002||hi-lo<.002)return;const m=(a+b)/2,cy=(lo+hi)/2,finish=c===wall?facadeMaterial:0;if(axis==='x')q(m,cy,fixed+offset,b-a,hi-lo,depth,c,solid,finish,'wall');else q(fixed+offset,cy,m,depth,hi-lo,b-a,c,solid,finish,'wall');if(level.exteriorFaces){
+     const u0=axis==='z'&&a===-length/2?a-.16:a;
+     const u1=axis==='z'&&b===length/2?b+.16:b;
+     const plane=fixed+offset+side*depth/2;
+     const p=(u,v)=>axis==='x'?[x+u,y+v,z+plane]:[x+plane,y+v,z+u];
+     // Keep the door reveal in 3D so the recessed leaf meets its jambs.
+     if(c!==wall||withDoor&&lo===2.22){
+      const alongX=axis==='x';
+      box(x+(alongX?m:fixed+offset),y+cy,z+(alongX?fixed+offset:m),
+       alongX?b-a:depth,hi-lo,alongX?depth:b-a,c,finish,level.exteriorFaces);
+     }
+     else quad(p(u0,lo),p(u1,lo),p(u1,hi),p(u0,hi),axis==='x'?[0,0,side]:[side,0,0],c,finish,level.exteriorFaces);
+    }
+    if(c===wall){const t=fixed+offset-side*(depth/2+.0015),P=(u,h)=>axis==='x'?[x+u,y+h,z+t]:[x+t,y+h,z+u],n=axis==='x'?[0,0,-side]:[-side,0,0],paint=rgb(panoramic?'e5eaeb':civic?'e6e0d5':typ==='gym'?'d6e1df':'eee2d1');quad(P(a,lo),P(b,lo),P(b,hi),P(a,hi),n,paint,.18,mesh);}}
    let cursor=-length/2;
    for(const o of openings){piece(cursor,o.a,0,wallTop);const m=(o.a+o.b)/2;
     if(o.door){registerDoor(b,level,axis,x,z+fixed,o.b-o.a-.18,"Входная дверь",true);piece(o.a,o.b,2.22,wallTop,wall,false);piece(o.a,o.a+.09,0,2.22,dark);piece(o.b-.09,o.b,0,2.22,dark);piece(o.a+.09,o.b-.09,2.15,2.22,civic?dark:white,false,civic?.18:.24);}
@@ -56,12 +72,16 @@ function building(x,z,w,d,h,typ,name,front=1){
   }
   q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
   for(const side of [-1,1]){facade('x',side,f===0&&side===front);facade('z',side);}
+  const corniceStart=mesh.length;
   // Continuous narrow cornices above all window and door openings.
   if(residential)for(const side of [-1,1]){
    q(0,2.82,side*(d/2+.105),w+.12,.09,.055,rgb('e1d7c7'),false,0,'facade-detail');
    q(side*(w/2+.105),2.82,0,.055,.09,d-.16,rgb('e1d7c7'),false,0,'facade-detail');
   }
   level.shellEnd=mesh.length;
+  if(level.exteriorFaces){
+   level.exteriorFaces.push(...mesh.slice(corniceStart));
+  }
   // An apartment has one entrance and its own private hallway.
 
   for(let si=0;si<2;si++){

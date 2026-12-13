@@ -24,7 +24,10 @@ const locomotionAudit={samples:0,avoids:0,following:0,shortcuts:0,outdoorReplans
 function locomotionSample(a,dt){
  const p=crowdBody(a),last=a.motionSample,valid=last&&last.floor===(a.floor||0)&&!a.liftRide&&!a.seated&&!a.lying&&dist(p,last)<Math.max(.35,dt*4.5);
  const k=1-Math.exp(-dt*14),vx=valid?(p.x-last.x)/Math.max(.001,dt):0,vz=valid?(p.z-last.z)/Math.max(.001,dt):0;
- a.motionSample={x:p.x,z:p.z,floor:a.floor||0,vx:valid?last.vx+(vx-last.vx)*k:0,vz:valid?last.vz+(vz-last.vz)*k:0};locomotionAudit.samples++;
+ const sample=last||(a.motionSample={});
+ sample.x=p.x;sample.z=p.z;sample.floor=a.floor||0;
+ sample.vx=valid?last.vx+(vx-last.vx)*k:0;sample.vz=valid?last.vz+(vz-last.vz)*k:0;
+ locomotionAudit.samples++;
 }
 function locomotionSampleAll(dt){locomotionSample(player,dt);for(const n of npcs)locomotionSample(n,dt);if(trafficReady)for(const n of trafficVisitors)locomotionSample(n,dt);}
 function locomotionFollowSpeed(speed,lead,narrow){

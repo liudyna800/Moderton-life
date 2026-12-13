@@ -427,8 +427,10 @@ function updateSunShadow(atm,now){
   gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.7,6);
   function caster(buffer,count){
    if(!count)return;buffer=resolveWorldStatic(buffer);if(!buffer)return;
-   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.vertexAttribPointer(position,3,gl.FLOAT,false,40,0);gl.vertexAttribPointer(normal,3,gl.FLOAT,false,40,12);
-   const index=gpuIndexRecords.get(buffer);
+   const index=gpuIndexRecords.get(buffer),stride=index?.compact?24:40;
+   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+   gl.vertexAttribPointer(position,3,gl.FLOAT,false,stride,0);
+   gl.vertexAttribPointer(normal,3,index?.compact?gl.BYTE:gl.FLOAT,!!index?.compact,stride,12);
    if(index){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);gl.drawElements(gl.TRIANGLES,index.n,index.type,0);}
    else gl.drawArrays(gl.TRIANGLES,0,count/10);
   }

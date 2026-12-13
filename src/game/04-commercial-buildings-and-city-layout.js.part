@@ -910,6 +910,14 @@ function buildPrivateHouse(x,z,index,region){
    const xx=x+s*5.95+(i-.5)*.55,zz=z+3.12+j*.45;
    const phase=(j*2+i+index)*2.39996,h=.29+.065*((i+j+index)%3),g=paveY+.024;
    const stem=[xx,g+h,zz],color=rgb(['d97b9a','e6be59','8e85c9','f1e5d5','b85b64'][(i+j+index)%5]);
+   if(tabletGeometry){
+    // Crossed blossom and a flat stem on the same planting grid.
+    const tip=stem[1];
+    quad([xx-.012,g,zz],[xx+.012,g,zz],[xx+.012,tip,zz],[xx-.012,tip,zz],[0,0,1],rgb('47733e'));
+    for(const dir of [-1,1])quad([xx-.08,tip+.04,zz-dir*.05],[xx,tip-.025,zz-dir*.05],
+     [xx+.08,tip+.04,zz+dir*.05],[xx,tip+.092,zz+dir*.05],[0,1,0],color);
+    continue;
+   }
    parkTube([xx,g,zz],stem,.009,rgb('47733e'),5);
    for(let k=0;k<2;k++){const ang=phase+k*2.7,root=[xx,g+h*(.32+k*.22),zz];leaf(root,[xx+Math.cos(ang)*.11,root[1]+.055,zz+Math.sin(ang)*.11],.026,rgb('598c45'),(A,B,C,n,col)=>tri(A,B,C,n,col));}
    for(let k=0;k<5;k++){const ang=phase+k*Math.PI*2/5;leaf(stem,[xx+Math.cos(ang)*.075,stem[1]+.035,zz+Math.sin(ang)*.075],.029,color,(A,B,C,n,col)=>tri(A,B,C,n,col));}

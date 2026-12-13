@@ -495,7 +495,7 @@ function crossingFlowStep(n,f,goal,dt){
  const bodies=near.map(o=>({p:crowdBody(o),gap:o===player?.58:BODY_SPACE,before:dist(n,crowdBody(o))}));
  const options=f.entered?[0,.18,-.18,.34,-.34]:[0,.30,-.30,.60,-.60,.92,-.92,1.26,-1.26,1.50,-1.50];
  let best=null;
- for(const angle of options)for(const scale of [1,.65,.35]){
+ candidates: for(const angle of options)for(const scale of [1,.65,.35]){
   const h=a+angle,m=length*scale,X=n.x+Math.sin(h)*m,Z=n.z+Math.cos(h)*m,road=onRoad(X,Z);
   if(!crossingStepForward(n,f,X,Z))continue;
   if(blocked(X,Z,n)||trafficWalkBlocked(X,Z,n)||road&&(!crosswalkAt(X,Z,.83)||!f.entered&&!f.admit||trafficPedWait(n,{x:X,z:Z})))continue;
@@ -503,6 +503,9 @@ function crossingFlowStep(n,f,goal,dt){
   if(bodies.some(o=>!modertonCrowdGap(o.before,Math.hypot(X-o.p.x,Z-o.p.z),o.gap)))continue;
   const progress=len-Math.hypot(X-goal.x,Z-goal.z),score=progress/Math.max(length,.001)-Math.abs(angle)*.055;
   if(score>.001&&(!best||score>best.score))best={x:X,z:Z,angle:h,score};
+  // A safe, straight, full step reaches the maximum possible progress.
+  // All remaining candidates are shorter or have a turn penalty.
+  if(angle===0&&scale===1&&score>.9999)break candidates;
  }
  if(!best)return 0;const moved=dist(n,best);n.x=best.x;n.z=best.z;n.angle=n.crowdHeading=best.angle;updateCrowdCell(n);return moved;
 }

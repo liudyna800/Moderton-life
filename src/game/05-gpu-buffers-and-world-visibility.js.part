@@ -2,9 +2,17 @@ const db=gl.createBuffer(),shadowBuffer=gl.createBuffer();
 const worldMeshStore=ModertonEngine.createWebGLMeshStore(gl,!!realGL,loc);
 const {indexExtension:gpuIndexExt,vaoExtension:gpuVaoExt,indices:gpuIndexRecords,
  audit:gpuAudit,uploadDynamic,uploadStatic,deleteStaticBuffer}=worldMeshStore;
-const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,indexCompiles:0,hotBytes:0};
-function worldStaticBuffer(data){
+const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,precompiled:0,indexCompiles:0,hotBytes:0};
+function worldStaticBuffer(data,precompile=false){
  if(!lowMemoryBoot||fallback)return uploadStatic(data);
+ if(tabletGeometry&&precompile&&data.length>=90){
+  const compiled=ModertonEngine.compileScenery(data,!!gpuIndexExt);
+  if(compiled){
+   worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=compiled.byteLength;
+   worldStaticAudit.precompiled++;
+   return {worldDeferred:true,compiled,buffer:null,gpuBytes:compiled.byteLength,lastFrame:-Infinity};
+  }
+ }
  const packed=packHouseVertices(data),owned=packed instanceof Float32Array?packed.slice():packed;
  const handle={worldDeferred:true,data:owned,buffer:null,indices:null,prepared:false,gpuBytes:owned.length*4,lastFrame:-Infinity};
  worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=owned.byteLength;return handle;
@@ -17,6 +25,7 @@ function resolveWorldStatic(handle){
   touchWorldBuffer(handle,previousFrame);
   return handle.buffer;
  }
+ if(handle.compiled)return retainWorldBuffer(handle,handle.compiled.vertices,handle.compiled,previousFrame);
  let vertices=unpackHouseVertices(handle.data);
  if(!handle.prepared){
   handle.prepared=true;
@@ -130,7 +139,7 @@ let lastLightBuilding=undefined,lastLightPower=-1;function interiorLight(b){cons
 // and a pair of pedestrian heads at the actual crossing. All model parts share a local frame.
 const trafficHeads=[],signalPoles=[],signalApproaches=[],signalAudit={missing:[],staticTriangles:0,uploads:0,activeTriangles:0};
 const signalMetal=rgb('606a70'),signalDark=rgb('20272b'),signalTrim=rgb('343e43'),signalRubber=rgb('11191c');
-function signalTube(x,z,y0,y1,r0,r1,color,N=12,out=S){for(let i=0;i<N;i++){const a=i*2*Math.PI/N,b=(i+1)*2*Math.PI/N,point=(t,y,r)=>[x+r*Math.cos(t),y,z+r*Math.sin(t)],p=point(a,y0,r0),q=point(b,y0,r0),r=point(b,y1,r1),s=point(a,y1,r1);quad(p,q,r,s,norm([Math.cos((a+b)/2),(r0-r1)/(y1-y0),Math.sin((a+b)/2)]),color,0,out);tri([x,y1,z],s,r,[0,1,0],color,0,out);}}
+function signalTube(x,z,y0,y1,r0,r1,color,N=12,out=S){if(tabletGeometry)N=6;for(let i=0;i<N;i++){const a=i*2*Math.PI/N,b=(i+1)*2*Math.PI/N,point=(t,y,r)=>[x+r*Math.cos(t),y,z+r*Math.sin(t)],p=point(a,y0,r0),q=point(b,y0,r0),r=point(b,y1,r1),s=point(a,y1,r1);quad(p,q,r,s,norm([Math.cos((a+b)/2),(r0-r1)/(y1-y0),Math.sin((a+b)/2)]),color,0,out);tri([x,y1,z],s,r,[0,1,0],color,0,out);}}
 function signalHead(x,y,z,fx,fz,axis,nx,nz,arm,side){
  const ped=axis==='ped',w=ped?.32:.36,h=ped?.66:1.06,depth=.27,angle=Math.atan2(-fx,fz),u=[fz,0,-fx],f=[fx,0,fz];
  const point=(a,b,c)=>[x+a*u[0]+c*f[0],y+b,z+a*u[2]+c*f[2]],normal=(a,b,c)=>[a*u[0]+c*f[0],b,a*u[2]+c*f[2]];
@@ -138,6 +147,10 @@ function signalHead(x,y,z,fx,fz,axis,nx,nz,arm,side){
  // Moulded chamfered polycarbonate housing and a continuous gasket, not stacked boxes.
  const oct=(W,H,r)=>[[-W/2+r,-H/2],[W/2-r,-H/2],[W/2,-H/2+r],[W/2,H/2-r],[W/2-r,H/2],[-W/2+r,H/2],[-W/2,H/2-r],[-W/2,-H/2+r]];
  function shell(W,H,r,d0,d1,col){const p=oct(W,H,r);for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],nn=norm(normal(b[1]-a[1],a[0]-b[0],0));quad(point(...a,d0),point(...b,d0),point(...b,d1),point(...a,d1),nn,col);tri(point(0,0,d0),point(...b,d0),point(...a,d0),normal(0,0,-1),col);tri(point(0,0,d1),point(...a,d1),point(...b,d1),normal(0,0,1),col);}}
+ if(tabletGeometry){
+  block(0,0,0,w,h,depth,signalDark);
+  block(0,0,-.17,.09,h*.55,.08,signalMetal);
+ }else{
  if(!ped)shell(w+.13,h+.13,.055,-.103,-.075,signalRubber);
  shell(w,h,.038,-depth/2,depth/2,signalDark);shell(w-.026,h-.026,.029,depth/2+.002,depth/2+.012,signalTrim);
  // Rear bracket, cable entry and two stainless fasteners.
@@ -145,24 +158,30 @@ function signalHead(x,y,z,fx,fz,axis,nx,nz,arm,side){
  block(0,0,-depth/2-.009,w-.065,h-.10,.018,signalRubber);
  for(const a of [-1,1])for(const b of [-1,1])block(a*(w/2-.048),b*(h/2-.075),-depth/2-.022,.026,.026,.014,signalMetal);
  for(let j=0;j<4;j++)block(0,-h*.15+j*.042,-depth/2-.022,w*.46,.015,.012,signalTrim);
+ }
  const colors=ped?['red','green']:['red','yellow','green'],active={},detail={};
  const ring=(out,cy,r0,r1,d0,d1,c,N=20)=>{for(let j=0;j<N;j++){const a=j*2*Math.PI/N,b=(j+1)*2*Math.PI/N,p=(t,r,d)=>point(Math.cos(t)*r,cy+Math.sin(t)*r,d);quad(p(a,r0,d0),p(b,r0,d0),p(b,r1,d1),p(a,r1,d1),norm(normal(Math.cos((a+b)/2),Math.sin((a+b)/2),.5)),c,0,out);}};
  function disk(out,a,cy,r,d,col,glow=0,N=18){for(let j=0;j<N;j++){const t=j*2*Math.PI/N,k=(j+1)*2*Math.PI/N;tri(point(a,cy,d+.002),point(a+r*Math.cos(t),cy+r*Math.sin(t),d),point(a+r*Math.cos(k),cy+r*Math.sin(k),d),normal(0,0,1),col,glow,out);}}
  function line(out,a,b,W,c,d){const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy),ox=-dy/l*W/2,oy=dx/l*W/2;quad(point(a[0]+ox,a[1]+oy,d),point(a[0]-ox,a[1]-oy,d),point(b[0]-ox,b[1]-oy,d),point(b[0]+ox,b[1]+oy,d),normal(0,0,1),c,-6,out);}
  for(let i=0;i<colors.length;i++){const c=colors[i],cy=(colors.length-1-2*i)*(ped?.15:.172),r=ped?.115:.137,front=depth/2+.013,glass=front+.028,dim=rgb(c==='red'?'4b2527':c==='yellow'?'514623':'224438');active[c]=[];detail[c]=[];
+  if(tabletGeometry){
+   disk(S,0,cy,r-.005,depth/2+.006,dim,0,8);
+   block(0,cy+r+.008,front+.075,r*2,.018,.17,signalRubber);
+  }else{
   if(!ped){ring(S,cy,r+.014,r+.010,front,front+.027,signalRubber);ring(S,cy,r+.010,r-.006,front+.027,glass,signalTrim);disk(S,0,cy,r-.006,glass,dim);}
   else {block(0,cy,front+.009,.255,.255,.018,signalRubber);block(0,cy,front+.021,.226,.226,.008,dim);}
   // Visor wraps around the upper half; its inner and outer skins close at the lip and sides.
   const len=ped?.145:.22,rad=r+.012,N=10;for(let j=0;j<N;j++){const a=-.12+j*(Math.PI+.24)/N,b=-.12+(j+1)*(Math.PI+.24)/N,p=(t,R,D)=>point(R*Math.cos(t),cy+R*Math.sin(t),D),v=(t)=>normal(Math.cos(t),Math.sin(t),0);quad(p(a,rad,front),p(b,rad,front),p(b,rad,front+len),p(a,rad,front+len),v((a+b)/2),signalDark);quad(p(b,rad-.014,front),p(a,rad-.014,front),p(a,rad-.014,front+len),p(b,rad-.014,front+len),v((a+b)/2).map(v=>-v),signalRubber);quad(p(a,rad-.014,front+len),p(a,rad,front+len),p(b,rad,front+len),p(b,rad-.014,front+len),normal(0,0,1),signalTrim);if(j===0||j===N-1){const t=j===0?a:b;quad(p(t,rad-.014,front),p(t,rad,front),p(t,rad,front+len),p(t,rad-.014,front+len),normal(0,-1,0),signalDark);}}
+  }
   const lit=rgb(c==='red'?'ff3b32':c==='yellow'?'ffd239':'46f582');
-  if(!ped){disk(active[c],0,cy,r-.007,glass+.005,lit,-6,20);const bright=rgb(c==='red'?'ffaba0':c==='yellow'?'fff4a6':'b1ffca');for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){const px=a*.025,py=b*.025;if(px*px+py*py>(r-.024)**2)continue;disk(detail[c],px,cy+py,.006,glass+.010,bright,-6,5);}}
+  if(!ped){disk(active[c],0,cy,r-.007,glass+.005,lit,-6,20);const bright=rgb(c==='red'?'ffaba0':c==='yellow'?'fff4a6':'b1ffca');if(!tabletGeometry)for(let a=-4;a<=4;a++)for(let b=-4;b<=4;b++){const px=a*.025,py=b*.025;if(px*px+py*py>(r-.024)**2)continue;disk(detail[c],px,cy+py,.006,glass+.010,bright,-6,5);}}
   else {const d=front+.03,head=[0,cy+.073];disk(active[c],head[0],head[1],.019,d,lit,-6,12);line(active[c],[0,cy+.046],[0,cy-.018],.030,lit,d);if(c==='red'){for(const sign of [-1,1]){line(active[c],[0,cy+.038],[sign*.041,cy-.006],.017,lit,d);line(active[c],[0,cy-.012],[sign*.022,cy-.087],.019,lit,d);}}else{line(active[c],[0,cy+.04],[-.045,cy+.007],.017,lit,d);line(active[c],[0,cy+.035],[.044,cy+.014],.017,lit,d);line(active[c],[0,cy-.012],[-.052,cy-.082],.019,lit,d);line(active[c],[0,cy-.012],[.053,cy-.061],.019,lit,d);}}
  }
  const head={id:trafficHeads.length,x,y,z,fx,fz,axis,nx,nz,arm,side,active,detail};trafficHeads.push(head);return head;
 }
 function signalPole(x,z,g,height){const p={x,z,g,height};signalPoles.push(p);const steel=signalMetal;
- box(x,g+.045,z,.36,.09,.36,rgb('969f9c'));signalTube(x,z,g+.09,g+.20,.116,.094,signalDark);signalTube(x,z,g+.20,g+height,.067,.046,steel);signalTube(x,z,g+height,g+height+.04,.046,.027,signalTrim);box(x,g+.43,z+.058,.092,.23,.016,signalTrim);
- for(const a of [-1,1])for(const b of [-1,1]){box(x+a*.125,g+.105,z+b*.125,.035,.027,.035,steel);}
+ box(x,g+.045,z,.36,.09,.36,rgb('969f9c'));signalTube(x,z,g+.09,g+.20,.116,.094,signalDark);signalTube(x,z,g+.20,g+height,tabletGeometry?.086:.067,tabletGeometry?.073:.046,steel);signalTube(x,z,g+height,g+height+.04,.046,.027,signalTrim);box(x,g+.43,z+.058,.092,.23,.016,signalTrim);
+ if(!tabletGeometry)for(const a of [-1,1])for(const b of [-1,1]){box(x+a*.125,g+.105,z+b*.125,.035,.027,.035,steel);}
  streetSolids.push({x,z,w:.18,d:.18});return p;}
 const signalGeometryStart=S.length;
 const signalSites=new Map();for(const x of roads)for(const z of roads)signalSites.set(suburbKey(x,z),{x,z});for(const n of suburbJunctions)signalSites.set(suburbKey(n.x,n.z),n);
@@ -210,7 +229,7 @@ if(!fallback){
  packedSuburbStreet.push(S);
  window.modertonBoot?.stage(11.4,'Улицы и дороги','Подготовка участков мира');
  const report=await ModertonEngine.compileStreetPages(packedSuburbStreet,lowMemoryBoot?12:22.5,
-  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar),count:ar.length,bounds:meshBounds(ar)}),
+  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)}),
   lowMemoryBoot?bootYield:null);
  bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
@@ -249,7 +268,7 @@ function retailShellOnly(b,inside,eye,edgeDist){
  // Use the actual camera eye, not its heading or the player's body position.
  if(!b.station&&eye[2]<b.entryZ-.10)return true;
  if(b.station&&Math.abs(eye[0]-b.x)<b.w/2-.10&&Math.abs(eye[2]-b.z)>b.d/2+.10)return true;
- const limit=mobileCityLOD()?renderRange(fastMode?8:14,6):retailDetailDistance();
+ const limit=tabletGeometry&&fastMode&&!b.station?3.5:mobileCityLOD()?renderRange(fastMode?8:14,6):retailDetailDistance();
  return edgeDist>limit;
 }
 function privateInteriorLimit(){return lowMemoryBoot?(fastMode?8:16):(fastMode?20:48);}
@@ -311,7 +330,7 @@ function splitPackedFloor(packed,split){
  return {xyz,ids,attributes,length:split.common.length,byteLength:xyz.byteLength+ids.byteLength+attributes.byteLength};
 }
 function createRoomRenderBuffers(b,f,data,packed){
- const split=splitRoomMeshes(data,(b.centralRetail||b.station)?(f.retailRenderSpans||[]):f.rooms);
+ const split=splitRoomMeshes(data,(b.centralRetail||b.station)?(f.retailRenderSpans||[]):(f.shelfSpans||f.rooms));
  if(packed)f.privateInteriorData=splitPackedFloor(packed,split);
  if(!split)return data;
  f.roomRenderParts=split.parts;f.commonCount=split.common.length;
@@ -328,6 +347,25 @@ function createRoomRenderBuffers(b,f,data,packed){
  }
  return split.common;
 }
+// Flatten only the opaque distant window. Use the same opening, mullion,
+ // frame thickness and light tag as the two glass panes on the near model.
+function apartmentExterior(f){
+ const out=f.exteriorFaces;
+ for(const w of f.windows){
+  const {axis,side,x,z,width,lo,hi,frameWidth:t,mullion:m}=w;
+  const depth=side*w.wallThickness*.5;
+  const p=(u,h)=>axis==='x'?[x+u,h,z+depth]:[x+depth,h,z+u];
+  const n=axis==='x'?[0,0,side]:[side,0,0];
+  const frame=f.mesh.slice(w.frameStart+6,w.frameStart+9);
+  const a=-width/2,b=width/2;
+  const rect=(l,r,y,h,c=frame,g=0)=>quad(p(l,y),p(r,y),p(r,h),p(l,h),n,c,g,out);
+  rect(a,b,lo,lo+t);rect(a,b,hi-t,hi);
+  rect(a,a+t,lo+t,hi-t);rect(b-t,b,lo+t,hi-t);rect(-m,m,lo+t,hi-t);
+  const pane=[.32,.40,.46],tag=f.glassMesh[w.glassStart+9];
+  rect(a+t,-m,lo+t,hi-t,pane,tag);rect(m,b-t,lo+t,hi-t,pane,tag);
+ }
+ return out;
+}
 let bootFloorCounter=0;const bootFloorTotal=buildings.reduce((n,b)=>n+b.floors.length,0);
 for(const b of buildings)for(const f of b.floors){
  const packed=b.privateHouse&&f.packedHouse&&f.mesh.ids?f.mesh:null;
@@ -339,16 +377,17 @@ for(const b of buildings)for(const f of b.floors){
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh,packed):f.mesh;
 if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
  const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
- const shellHead=slice(0,f.shellEnd);
+ const shellHead=f.exteriorFaces?apartmentExterior(f):slice(0,f.shellEnd);
  const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
  const extras=[];
- appendShellGlass(extras,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);
+ if(!f.exteriorFaces)appendShellGlass(extras,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);
  for(const d of f.doors)if(d.entry)emitDoor(d,extras);
  const shell=new Float32Array(shellHead.length+(shellTail?.length||0)+extras.length);
  shell.set(shellHead);
  if(shellTail)shell.set(shellTail,shellHead.length);
  shell.set(extras,shellHead.length+(shellTail?.length||0));
- f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell);
+ f.exteriorFaces=null;
+ f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell,true);
 }f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
   const exterior=f.glassMesh.slice(0,f.exteriorGlassEnd),detail=f.glassMesh.slice(f.exteriorGlassEnd);

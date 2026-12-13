@@ -48,3 +48,67 @@ for(const x of [-32,-16.01,-16,-.1,0,15.99,16,64])for(const max of [48,68,94,160
  assert.deepEqual(nearby({x,z:-x},max),expected);
 }
 console.log('Signal visibility matches full scan');
+
+// GPU staging must preserve every position and material tag, including
+// negative foliage tags, and preserve the original triangle order.
+const fixture=[];
+for(let q=0;q<32;q++){
+ for(const [x,y] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]){
+  fixture.push(q+x,y,-q*.3,-.6,.8,0,.2,.96,.58,[-2,.125,3.65,14.61][q%4]);
+ }
+}
+const raw=new Float32Array(fixture);
+const staged=engine.compileScenery(raw,false);
+assert.ok(staged.compact&&staged.byteLength<raw.byteLength);
+assert.equal(staged.indices.length,raw.length/10);
+const floats=new Float32Array(staged.vertices.buffer),normals=new Int8Array(staged.vertices.buffer);
+for(let i=0;i<staged.indices.length;i++){
+ const j=staged.indices[i];
+ for(let k=0;k<3;k++){
+  assert.equal(floats[j*6+k],raw[i*10+k]);
+  assert.ok(Math.abs(normals[j*24+12+k]/127-raw[i*10+3+k])<=.5/127);
+  assert.ok(Math.abs(staged.vertices[j*24+16+k]/255-raw[i*10+6+k])<=.5/255);
+ }
+ assert.equal(floats[j*6+5],raw[i*10+9]);
+}
+raw[6]=1.25;
+assert.equal(engine.compileScenery(raw,false),null);
+console.log('Compact scenery positions, tags, colours, normals and fallback OK');
+
+// Even an expensive begin() must allow forward progress without granting
+// another entire budget. Every resident is visited once, in order.
+let time=0,begun=0;
+const clockEngine=Function('performance',read('src/engine/moderton-engine.js')+';return ModertonEngine')({now:()=>time});
+const scheduler=clockEngine.createResidentScheduler(),visited=[];
+function begin(){time+=8;begun++;return {count:700,start:13};}
+function update(start,from,to,dt){
+ assert.equal(start,13);assert.equal(dt,.05);
+ for(let i=from;i<to;i++)visited.push(i);
+ time+=.2;
+}
+assert.equal(scheduler.advance(.05,.05,4,begin,update),false);
+assert.equal(visited.length,8);
+for(let i=0;i<20&&scheduler.pending();i++)scheduler.advance(.016,.05,4,begin,update);
+assert.equal(begun,1);assert.equal(scheduler.pending(),false);
+assert.deepEqual(visited,Array.from({length:700},(_,i)=>i));
+console.log('Simulation deadline and all 700 resident updates OK');
+
+// Idle checkpoints cannot overwrite a newer immediate save.
+const saves=section('06');
+const idleCallbacks=new Map();
+let writes=0,request=0;
+const idle=Function('window','localStorage',`
+ const tabletGeometry=true,resetting=false,SAVE_KEY='test';let saveStatus;
+ const updateSaveStatus=()=>{},snapshot=()=>({version:98});
+ ${saves.slice(saves.indexOf('let queuedCheckpoint='),saves.indexOf('function updateSaveStatus'))}
+ return {queueAutosave,save};
+`)({
+ requestIdleCallback(callback){idleCallbacks.set(++request,callback);return request;},
+ cancelIdleCallback(id){idleCallbacks.delete(id);}
+},{setItem(){writes++;},getItem(){return '{"version":98}';}});
+idle.queueAutosave();idle.queueAutosave();
+assert.equal(idleCallbacks.size,1);
+assert.ok(idle.save());assert.equal(idleCallbacks.size,0);
+idle.queueAutosave();idleCallbacks.get(request)();
+assert.equal(writes,2);
+console.log('Idle and immediate save coordination OK');
