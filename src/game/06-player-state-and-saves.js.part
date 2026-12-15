@@ -86,7 +86,7 @@ function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDi
  // exports, menu saves and graphics recovery still take an immediate snapshot.
 let queuedCheckpoint=0;
 function queueAutosave(){
- if(!tabletGeometry||!window.requestIdleCallback||!window.cancelIdleCallback){save();return;}
+ if(!(tabletGeometry||mobile)||!window.requestIdleCallback||!window.cancelIdleCallback){save();return;}
  if(queuedCheckpoint||resetting)return;
  queuedCheckpoint=window.requestIdleCallback(()=>{
   queuedCheckpoint=0;
@@ -110,7 +110,7 @@ function resetResidentNavigation(n){
   activity:0,think:1.2+n.id%23*.12,shoppingIntent:null,doneAt:{}
  });
  Object.assign(n.life,{follow:null,returnHome:false,shopPhase:null,shopId:null,shoppingList:[],failed:{},breakDay:-1,breakShift:-1,walkRemaining:0});
- if(n.pose){n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}
+ if(n.pose){n.pose.trail=null;n.pose.stepTime=undefined;n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}
 }
 function importSave(v){
  if(!validSave(v))throw Error('Некорректное сохранение');

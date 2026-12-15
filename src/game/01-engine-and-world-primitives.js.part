@@ -19,7 +19,10 @@ let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
 let supportsRainMirror=Boolean(realGL);
 const qualitySaveKey='moderton-quality-v18';
 function initialGraphicsMode(){
- if(safeBoot||new URLSearchParams(location.search).get('tablet')==='1')return 'fast';
+ if(safeBoot)return 'fast';
+ const query=new URLSearchParams(location.search);
+ if(query.get('quality')==='balance')return 'balance';
+ if(query.get('tablet')==='1')return 'fast';
  try{
   const saved=localStorage.getItem(qualitySaveKey);
   if(Object.hasOwn(modertonGraphicsPresets,saved))return saved;
@@ -28,7 +31,7 @@ function initialGraphicsMode(){
 }
 const initialQualityMode=initialGraphicsMode();
 // Opt-in, fixed at world generation. Other links keep the full street models.
-const tabletGeometry=!!realGL&&new URLSearchParams(location.search).get('tablet')==='1';
+const tabletGeometry=!!realGL&&initialQualityMode==='fast'&&new URLSearchParams(location.search).get('tablet')==='1';
 const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
 const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
 // World geometry uses no skeleton, facial animation or wheel transformations.
@@ -84,7 +87,21 @@ void main(){
  }
  gl_FragColor=vec4(mix(clamp(c,0.,1.),uFog,min(.65,dot(relative,relative))),1.);
 }`;
-function worldProgram(shadows,water,mode,reflectionPass=false){
+// Full Balance materials for rigid meshes. No wheel, face or skeletal work
+// on the street and building vertices. Keep the same clip coordinates.
+const rigidVS=`
+attribute vec3 aPos,aNormal,aColor;
+attribute float aGlow;
+uniform mat4 uVP;
+varying vec3 vPos,vNormal,vColor;
+varying float vGlow;
+void main(){
+ vPos=aPos;vNormal=aNormal;vColor=aColor;vGlow=aGlow;
+ gl_Position=uVP*vec4(aPos,1.);
+}`;
+function worldProgram(shadows,water,mode,reflectionPass=false,rigid=false){
+ // Shadow maps and mirror textures are only generated at Ultra and above.
+ if(mode==='balance'){shadows=false;water=false;}
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
   bool clippedWaterMirror(vec3 p,vec3 n){return false;}
@@ -129,7 +146,11 @@ function worldProgram(shadows,water,mode,reflectionPass=false){
   }`;
  }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
- return linkWorldProgram(VS,fragmentSource);
+ if(rigid){
+  fragmentSource=fragmentSource.replace('uIndoor,uGlass,uDirect','uIndoor,uDirect')
+   .replace('varying vec3 vPos','const float uGlass=0.;\nvarying vec3 vPos');
+ }
+ return linkWorldProgram(rigid?rigidVS:VS,fragmentSource);
 }
 function linkWorldProgram(vertexSource,fragmentSource){
  const vertex=shader(gl.VERTEX_SHADER,vertexSource),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
@@ -143,7 +164,7 @@ function linkWorldProgram(vertexSource,fragmentSource){
  }
  return program;
 }
-let prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
+let balanceRigidProgram=null,prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
 const loc={};
 const worldProgramLocations=new WeakMap();
 const worldUniformNames=['uNight','uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
@@ -170,6 +191,10 @@ function switchWorldProgram(mode){
   if(activeWorldProgramMode===null&&prog)return;
   program=worldProgram(supportsSunShadows,supportsRainMirror);
   mode=null;
+ }
+ if(mode==='balance'&&!balanceRigidProgram){
+  try{balanceRigidProgram=worldProgram(false,false,mode,false,true);}
+  catch(error){console.warn('Using shared Balance shader',error);}
  }
  const previous=prog;
  bindWorldProgram(program);
@@ -273,7 +298,13 @@ const S=[],D=[],colliders=[],places=[],roads=[-90,-45,0,45,90];
 const roadEdge=95,carLimit=92;let trafficReady=false;const trafficParking=[{id:0,x:114,z:51.8,owner:null},{id:1,x:126,z:51.8,owner:null}];const trafficBay=(x,z)=>x>=110&&x<=130&&z>=50&&z<=53.6;
 const eastConnections=[-45,0,45];
 const mainRoadAt=(x,z)=>(Math.abs(x)<=roadEdge&&Math.abs(z)<=roadEdge&&roads.some(r=>Math.abs(x-r)<=5||Math.abs(z-r)<=5))||(x>=roadEdge&&x<=100&&eastConnections.some(r=>Math.abs(z-r)<=5));const col={road:rgb('343e47'),walk:rgb('a2a4a2'),grass:rgb('577a51'),white:rgb('dfdfd1'),yellow:rgb('d6bb6c'),dark:rgb('24323c'),window:rgb('83b4c1'),lit:rgb('ffe5a1')};
-function tri(a,b,c,n,color,g=0,out=S){for(const p of [a,b,c])out.push(...p,...n,...color,g)}function quad(a,b,c,d,n,color,g=0,out=S){tri(a,b,c,n,color,g,out);tri(a,c,d,n,color,g,out)}
+function tri(a,b,c,n,color,g=0,out=S){
+ const nx=n[0],ny=n[1],nz=n[2],r=color[0],green=color[1],blue=color[2];
+ out.push(a[0],a[1],a[2],nx,ny,nz,r,green,blue,g,
+          b[0],b[1],b[2],nx,ny,nz,r,green,blue,g,
+          c[0],c[1],c[2],nx,ny,nz,r,green,blue,g);
+}
+function quad(a,b,c,d,n,color,g=0,out=S){tri(a,b,c,n,color,g,out);tri(a,c,d,n,color,g,out)}
 function box(x,y,z,w,h,d,c,g=0,out=S,angle=0){const co=Math.cos(angle),si=Math.sin(angle),v=(a,b,k)=>[x+a*co-k*si,y+b,z+a*si+k*co],n=(a,b,k)=>[a*co-k*si,b,a*si+k*co],a=w/2,b=h/2,k=d/2;const p=[v(-a,-b,-k),v(a,-b,-k),v(a,b,-k),v(-a,b,-k),v(-a,-b,k),v(a,-b,k),v(a,b,k),v(-a,b,k)];for(const [ids,nn] of [[[0,1,2,3],n(0,0,-1)],[[5,4,7,6],n(0,0,1)],[[4,0,3,7],n(-1,0,0)],[[1,5,6,2],n(1,0,0)],[[3,2,6,7],n(0,1,0)],[[4,5,1,0],n(0,-1,0)]])quad(...ids.map(i=>p[i]),nn,c,g,out)}
 // Continuous window frame: only exposed surfaces, with two individually fitted panes.
 // u = horizontal along facade; v = height; depth = outward from the wall centre.

@@ -15,7 +15,7 @@ function renderDoors(visibleFloors){for(const {b,f} of visibleFloors){if(!f.door
 function building(x,z,w,d,h,typ,name,front=1){
  w=d>10?18.4:16.2; typ=typ||'residence'; name=typ==='residence'?`Дом №${buildings.length+1}`:name;
  const residential=typ==='residence'||typ==='home',civic=name==='Міська рада',panoramic=name==='Skyline · Бизнес-центр';
- const b={id:buildings.length,x,z,w,d,front,type:typ,name,civic,panoramic,levels:typ==='residence'?3+Math.floor(rnd()*2):typ==='home'?4:typ==='work'?3:2,floors:[],entryZ:z+front*d/2};buildings.push(b);
+ const b={id:buildings.length,x,z,w,d,front,type:typ,name,civic,panoramic,regularFacade:true,levels:typ==='residence'?3+Math.floor(rnd()*2):typ==='home'?4:typ==='work'?3:2,floors:[],entryZ:z+front*d/2};buildings.push(b);
  const wall=panoramic?rgb('465964'):civic?rgb('d5cbb7'):pick(['b8aa98','9eaaa9','b99c86','8d9ba6','c6b9a2','b2a6a4'].map(rgb)), wood=rgb('97765a'), dark=rgb('38444a'), white=rgb('e8e3d8'), metal=rgb('9ba6a7'), green=rgb('63916c'), softBlue=rgb('8ea7b7');
  const p={x,z:b.entryZ+front*.85,type:typ,name,front,building:b};places.push(p);b.place=p;
  colliders.push({x,z,w:w/2,d:d/2,building:b});

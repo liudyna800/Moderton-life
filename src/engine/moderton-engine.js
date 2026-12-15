@@ -61,17 +61,76 @@ const ModertonEngine = (() => {
   };
  }
 
+ // Keep the 30 Hz deadlines on the display clock, including 60/90/120 Hz
+ // panels. After a missed deadline draw at the next opportunity. Never queue
+ // extra frames to pay for time lost during a stall or pause.
+ function createFramePacer(rate){
+  const period=1000/rate;
+  let next=null;
+  return {
+   reset(){next=null;},
+   due(now){
+    if(next===null||now-next>=period){next=now+period;return true;}
+    if(now+.75<next)return false;
+    next+=period;
+    return true;
+   }
+  };
+ }
+
+ // Draw a short distance behind the simulation, along the actual path. Samples
+ // are on the simulation clock, even when a tick spans several display frames.
+ // Never extrapolate through a closed door or blend across a teleport.
+ function sampleWalk(p,x,z,floor,stamp,viewTime,reset){
+  let trail=p.trail;
+  if(!trail)trail=p.trail={times:new Float64Array(8),xs:new Float64Array(8),zs:new Float64Array(8),head:0,count:0};
+  const {times,xs,zs}=trail;
+  let h=trail.head;
+  if(reset||trail.floor!==floor||stamp-times[h]>.32||stamp<times[h]||
+     (xs[h]-x)**2+(zs[h]-z)**2>.66**2)trail.count=0;
+  if(!trail.count||stamp!==times[h]){
+   h=trail.head=(h+1)&7;
+   trail.count=Math.min(8,trail.count+1);
+   trail.floor=floor;
+   times[h]=stamp;xs[h]=x;zs[h]=z;
+  }
+  let end=h;
+  for(let i=1;i<trail.count&&times[end]>viewTime;i++){
+   const start=(end+7)&7;
+   if(times[start]<=viewTime){
+    const t=(viewTime-times[start])/(times[end]-times[start]);
+    p.motionX=xs[start]+(xs[end]-xs[start])*t;
+    p.motionZ=zs[start]+(zs[end]-zs[start])*t;
+    return;
+   }
+   end=start;
+  }
+  p.motionX=xs[end];p.motionZ=zs[end];
+ }
+
+ function orderResidents(actors,start,visibleFrame,order,waiting){
+  let near=0,far=0;
+  for(let i=0;i<actors.length;i++){
+   const actor=actors[(start+i)%actors.length];
+   if(actor.pose.frameSeen===visibleFrame)order[near++]=actor;
+   else waiting[far++]=actor;
+  }
+  for(let i=0;i<far;i++)order[near+i]=waiting[i];
+  return order;
+ }
+
  function createResidentScheduler() {
-  let elapsed = 0;
+  let elapsed = 0, tickTime = 0;
   let active = null;
   return {
    advance(dt, interval, budget, begin, update) {
     const deadline = budget === Infinity ? Infinity : performance.now() + budget;
-    elapsed = Math.min(.20, elapsed + dt);
+    elapsed = Math.min(.35, elapsed + dt);
     if (!active) {
-     if (elapsed + 1e-6 < interval) return false;
+     if (elapsed + .0005 < interval) return false;
      const step = Math.min(.10, elapsed);
      elapsed -= step;
+     tickTime += step;
      active = { ...begin(step), step, next: 0 };
     }
     // Count tick setup against the budget, including the crowd and business
@@ -88,6 +147,8 @@ const ModertonEngine = (() => {
     } while (performance.now() < deadline);
     return false;
    },
+   get tickTime(){return tickTime;},
+   get clock(){return tickTime+elapsed;},
    pending() { return active !== null; }
   };
  }
@@ -473,11 +534,20 @@ const ModertonEngine = (() => {
  // XYZ and material IDs remain float32. Normals and colours use normalized
  // bytes, padded to four bytes for aligned reads. Out-of-range materials
  // stay on the original float path.
- function compileScenery(src,wide){
+ function compileScenery(src,wide,lossless=false){
   const indexed=indexMesh(src,wide);
   if(!indexed)return null;
   const {vertices,indices}=indexed;
   const count=vertices.length/10;
+  if(lossless){
+   for(let j=0;j<vertices.length;j+=10){
+    for(let k=0;k<3;k++){
+     const n=vertices[j+k+3],c=vertices[j+k+6];
+     if(Math.fround(Math.round(n*127)/127)!==n||Math.fround(Math.round(c*255)/255)!==c||
+        Math.abs(n)>1||c<0||c>1)return indexed;
+    }
+   }
+  }
   const data=new ArrayBuffer(count*24);
   const bytes=new Uint8Array(data),signed=new Int8Array(data),floats=new Float32Array(data);
   for(let i=0;i<count;i++){
@@ -576,5 +646,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();

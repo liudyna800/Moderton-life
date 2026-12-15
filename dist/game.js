@@ -61,17 +61,76 @@ const ModertonEngine = (() => {
   };
  }
 
+ // Keep the 30 Hz deadlines on the display clock, including 60/90/120 Hz
+ // panels. After a missed deadline draw at the next opportunity. Never queue
+ // extra frames to pay for time lost during a stall or pause.
+ function createFramePacer(rate){
+  const period=1000/rate;
+  let next=null;
+  return {
+   reset(){next=null;},
+   due(now){
+    if(next===null||now-next>=period){next=now+period;return true;}
+    if(now+.75<next)return false;
+    next+=period;
+    return true;
+   }
+  };
+ }
+
+ // Draw a short distance behind the simulation, along the actual path. Samples
+ // are on the simulation clock, even when a tick spans several display frames.
+ // Never extrapolate through a closed door or blend across a teleport.
+ function sampleWalk(p,x,z,floor,stamp,viewTime,reset){
+  let trail=p.trail;
+  if(!trail)trail=p.trail={times:new Float64Array(8),xs:new Float64Array(8),zs:new Float64Array(8),head:0,count:0};
+  const {times,xs,zs}=trail;
+  let h=trail.head;
+  if(reset||trail.floor!==floor||stamp-times[h]>.32||stamp<times[h]||
+     (xs[h]-x)**2+(zs[h]-z)**2>.66**2)trail.count=0;
+  if(!trail.count||stamp!==times[h]){
+   h=trail.head=(h+1)&7;
+   trail.count=Math.min(8,trail.count+1);
+   trail.floor=floor;
+   times[h]=stamp;xs[h]=x;zs[h]=z;
+  }
+  let end=h;
+  for(let i=1;i<trail.count&&times[end]>viewTime;i++){
+   const start=(end+7)&7;
+   if(times[start]<=viewTime){
+    const t=(viewTime-times[start])/(times[end]-times[start]);
+    p.motionX=xs[start]+(xs[end]-xs[start])*t;
+    p.motionZ=zs[start]+(zs[end]-zs[start])*t;
+    return;
+   }
+   end=start;
+  }
+  p.motionX=xs[end];p.motionZ=zs[end];
+ }
+
+ function orderResidents(actors,start,visibleFrame,order,waiting){
+  let near=0,far=0;
+  for(let i=0;i<actors.length;i++){
+   const actor=actors[(start+i)%actors.length];
+   if(actor.pose.frameSeen===visibleFrame)order[near++]=actor;
+   else waiting[far++]=actor;
+  }
+  for(let i=0;i<far;i++)order[near+i]=waiting[i];
+  return order;
+ }
+
  function createResidentScheduler() {
-  let elapsed = 0;
+  let elapsed = 0, tickTime = 0;
   let active = null;
   return {
    advance(dt, interval, budget, begin, update) {
     const deadline = budget === Infinity ? Infinity : performance.now() + budget;
-    elapsed = Math.min(.20, elapsed + dt);
+    elapsed = Math.min(.35, elapsed + dt);
     if (!active) {
-     if (elapsed + 1e-6 < interval) return false;
+     if (elapsed + .0005 < interval) return false;
      const step = Math.min(.10, elapsed);
      elapsed -= step;
+     tickTime += step;
      active = { ...begin(step), step, next: 0 };
     }
     // Count tick setup against the budget, including the crowd and business
@@ -88,6 +147,8 @@ const ModertonEngine = (() => {
     } while (performance.now() < deadline);
     return false;
    },
+   get tickTime(){return tickTime;},
+   get clock(){return tickTime+elapsed;},
    pending() { return active !== null; }
   };
  }
@@ -473,11 +534,20 @@ const ModertonEngine = (() => {
  // XYZ and material IDs remain float32. Normals and colours use normalized
  // bytes, padded to four bytes for aligned reads. Out-of-range materials
  // stay on the original float path.
- function compileScenery(src,wide){
+ function compileScenery(src,wide,lossless=false){
   const indexed=indexMesh(src,wide);
   if(!indexed)return null;
   const {vertices,indices}=indexed;
   const count=vertices.length/10;
+  if(lossless){
+   for(let j=0;j<vertices.length;j+=10){
+    for(let k=0;k<3;k++){
+     const n=vertices[j+k+3],c=vertices[j+k+6];
+     if(Math.fround(Math.round(n*127)/127)!==n||Math.fround(Math.round(c*255)/255)!==c||
+        Math.abs(n)>1||c<0||c>1)return indexed;
+    }
+   }
+  }
   const data=new ArrayBuffer(count*24);
   const bytes=new Uint8Array(data),signed=new Int8Array(data),floats=new Float32Array(data);
   for(let i=0;i<count;i++){
@@ -576,7 +646,7 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();
 (async()=>{'use strict';
 var cityAudio=null,cityLife=null;
@@ -599,7 +669,10 @@ let supportsSunShadows=Boolean(realGL&&fullFragmentPrecision);
 let supportsRainMirror=Boolean(realGL);
 const qualitySaveKey='moderton-quality-v18';
 function initialGraphicsMode(){
- if(safeBoot||new URLSearchParams(location.search).get('tablet')==='1')return 'fast';
+ if(safeBoot)return 'fast';
+ const query=new URLSearchParams(location.search);
+ if(query.get('quality')==='balance')return 'balance';
+ if(query.get('tablet')==='1')return 'fast';
  try{
   const saved=localStorage.getItem(qualitySaveKey);
   if(Object.hasOwn(modertonGraphicsPresets,saved))return saved;
@@ -608,7 +681,7 @@ function initialGraphicsMode(){
 }
 const initialQualityMode=initialGraphicsMode();
 // Opt-in, fixed at world generation. Other links keep the full street models.
-const tabletGeometry=!!realGL&&new URLSearchParams(location.search).get('tablet')==='1';
+const tabletGeometry=!!realGL&&initialQualityMode==='fast'&&new URLSearchParams(location.search).get('tablet')==='1';
 const shaderQuality={fast:0,balance:0,high:1,max:2,ultra:3,mega:4,megaMax:5};
 const worldAttributeNames=['aPos','aNormal','aColor','aGlow'];
 // World geometry uses no skeleton, facial animation or wheel transformations.
@@ -664,7 +737,21 @@ void main(){
  }
  gl_FragColor=vec4(mix(clamp(c,0.,1.),uFog,min(.65,dot(relative,relative))),1.);
 }`;
-function worldProgram(shadows,water,mode,reflectionPass=false){
+// Full Balance materials for rigid meshes. No wheel, face or skeletal work
+// on the street and building vertices. Keep the same clip coordinates.
+const rigidVS=`
+attribute vec3 aPos,aNormal,aColor;
+attribute float aGlow;
+uniform mat4 uVP;
+varying vec3 vPos,vNormal,vColor;
+varying float vGlow;
+void main(){
+ vPos=aPos;vNormal=aNormal;vColor=aColor;vGlow=aGlow;
+ gl_Position=uVP*vec4(aPos,1.);
+}`;
+function worldProgram(shadows,water,mode,reflectionPass=false,rigid=false){
+ // Shadow maps and mirror textures are only generated at Ultra and above.
+ if(mode==='balance'){shadows=false;water=false;}
  let fragmentSource=shadows?FS:FS.replace(shadowUniforms,'').replace(shadowLighting,'float sunVisibility(vec3 normal,float sunFacing){return 1.;}');
  if(!water)fragmentSource=fragmentSource.replace(waterUniforms,'').replace(waterHelpers,`
   bool clippedWaterMirror(vec3 p,vec3 n){return false;}
@@ -709,7 +796,11 @@ function worldProgram(shadows,water,mode,reflectionPass=false){
   }`;
  }
  if(!fullFragmentPrecision)fragmentSource=fragmentSource.replace('highp','mediump');
- return linkWorldProgram(VS,fragmentSource);
+ if(rigid){
+  fragmentSource=fragmentSource.replace('uIndoor,uGlass,uDirect','uIndoor,uDirect')
+   .replace('varying vec3 vPos','const float uGlass=0.;\nvarying vec3 vPos');
+ }
+ return linkWorldProgram(rigid?rigidVS:VS,fragmentSource);
 }
 function linkWorldProgram(vertexSource,fragmentSource){
  const vertex=shader(gl.VERTEX_SHADER,vertexSource),fragment=shader(gl.FRAGMENT_SHADER,fragmentSource);
@@ -723,7 +814,7 @@ function linkWorldProgram(vertexSource,fragmentSource){
  }
  return program;
 }
-let prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
+let balanceRigidProgram=null,prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
 const loc={};
 const worldProgramLocations=new WeakMap();
 const worldUniformNames=['uNight','uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
@@ -750,6 +841,10 @@ function switchWorldProgram(mode){
   if(activeWorldProgramMode===null&&prog)return;
   program=worldProgram(supportsSunShadows,supportsRainMirror);
   mode=null;
+ }
+ if(mode==='balance'&&!balanceRigidProgram){
+  try{balanceRigidProgram=worldProgram(false,false,mode,false,true);}
+  catch(error){console.warn('Using shared Balance shader',error);}
  }
  const previous=prog;
  bindWorldProgram(program);
@@ -853,7 +948,13 @@ const S=[],D=[],colliders=[],places=[],roads=[-90,-45,0,45,90];
 const roadEdge=95,carLimit=92;let trafficReady=false;const trafficParking=[{id:0,x:114,z:51.8,owner:null},{id:1,x:126,z:51.8,owner:null}];const trafficBay=(x,z)=>x>=110&&x<=130&&z>=50&&z<=53.6;
 const eastConnections=[-45,0,45];
 const mainRoadAt=(x,z)=>(Math.abs(x)<=roadEdge&&Math.abs(z)<=roadEdge&&roads.some(r=>Math.abs(x-r)<=5||Math.abs(z-r)<=5))||(x>=roadEdge&&x<=100&&eastConnections.some(r=>Math.abs(z-r)<=5));const col={road:rgb('343e47'),walk:rgb('a2a4a2'),grass:rgb('577a51'),white:rgb('dfdfd1'),yellow:rgb('d6bb6c'),dark:rgb('24323c'),window:rgb('83b4c1'),lit:rgb('ffe5a1')};
-function tri(a,b,c,n,color,g=0,out=S){for(const p of [a,b,c])out.push(...p,...n,...color,g)}function quad(a,b,c,d,n,color,g=0,out=S){tri(a,b,c,n,color,g,out);tri(a,c,d,n,color,g,out)}
+function tri(a,b,c,n,color,g=0,out=S){
+ const nx=n[0],ny=n[1],nz=n[2],r=color[0],green=color[1],blue=color[2];
+ out.push(a[0],a[1],a[2],nx,ny,nz,r,green,blue,g,
+          b[0],b[1],b[2],nx,ny,nz,r,green,blue,g,
+          c[0],c[1],c[2],nx,ny,nz,r,green,blue,g);
+}
+function quad(a,b,c,d,n,color,g=0,out=S){tri(a,b,c,n,color,g,out);tri(a,c,d,n,color,g,out)}
 function box(x,y,z,w,h,d,c,g=0,out=S,angle=0){const co=Math.cos(angle),si=Math.sin(angle),v=(a,b,k)=>[x+a*co-k*si,y+b,z+a*si+k*co],n=(a,b,k)=>[a*co-k*si,b,a*si+k*co],a=w/2,b=h/2,k=d/2;const p=[v(-a,-b,-k),v(a,-b,-k),v(a,b,-k),v(-a,b,-k),v(-a,-b,k),v(a,-b,k),v(a,b,k),v(-a,b,k)];for(const [ids,nn] of [[[0,1,2,3],n(0,0,-1)],[[5,4,7,6],n(0,0,1)],[[4,0,3,7],n(-1,0,0)],[[1,5,6,2],n(1,0,0)],[[3,2,6,7],n(0,1,0)],[[4,5,1,0],n(0,-1,0)]])quad(...ids.map(i=>p[i]),nn,c,g,out)}
 // Continuous window frame: only exposed surfaces, with two individually fitted panes.
 // u = horizontal along facade; v = height; depth = outward from the wall centre.
@@ -1122,7 +1223,7 @@ function renderDoors(visibleFloors){for(const {b,f} of visibleFloors){if(!f.door
 function building(x,z,w,d,h,typ,name,front=1){
  w=d>10?18.4:16.2; typ=typ||'residence'; name=typ==='residence'?`Дом №${buildings.length+1}`:name;
  const residential=typ==='residence'||typ==='home',civic=name==='Міська рада',panoramic=name==='Skyline · Бизнес-центр';
- const b={id:buildings.length,x,z,w,d,front,type:typ,name,civic,panoramic,levels:typ==='residence'?3+Math.floor(rnd()*2):typ==='home'?4:typ==='work'?3:2,floors:[],entryZ:z+front*d/2};buildings.push(b);
+ const b={id:buildings.length,x,z,w,d,front,type:typ,name,civic,panoramic,regularFacade:true,levels:typ==='residence'?3+Math.floor(rnd()*2):typ==='home'?4:typ==='work'?3:2,floors:[],entryZ:z+front*d/2};buildings.push(b);
  const wall=panoramic?rgb('465964'):civic?rgb('d5cbb7'):pick(['b8aa98','9eaaa9','b99c86','8d9ba6','c6b9a2','b2a6a4'].map(rgb)), wood=rgb('97765a'), dark=rgb('38444a'), white=rgb('e8e3d8'), metal=rgb('9ba6a7'), green=rgb('63916c'), softBlue=rgb('8ea7b7');
  const p={x,z:b.entryZ+front*.85,type:typ,name,front,building:b};places.push(p);b.place=p;
  colliders.push({x,z,w:w/2,d:d/2,building:b});
@@ -2016,7 +2117,7 @@ function buildMcDonalds(){
  function level(f){const y=base+f*floorH;const l={f,y,mesh:[],glassMesh:[],solids:[],shapes:[],objects:[],rooms:[],doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};l.rooms.push({name:f?'Панорамна зала':'Зал ресторану',x,z,w:hw-.15,d:hd-.15,f,furniture:[]});b.floors.push(l);return l;}
  function q(l,a,h,c,W,H,D,col,solid=false,glow=0,kind='detail',round=0){if(![a,h,c,W,H,D].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid restaurant box');if(round>0)modertonFurnitureShape((u,v,k)=>[x+a+u,l.y+h+v,z+c+k],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,l.mesh):tri(a,b,c,n,col,glow,l.mesh),0,0,0,W,H,D,col,round);else box(x+a,l.y+h,z+c,W,H,D,col,glow,l.mesh);const o={x:x+a,y:l.y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(kind==='wall'||solid)l.opaqueBoxes.push(o);if(solid){l.solids.push({x:o.x,z:o.z,w:o.w,d:o.d});l.shapes.push({x:o.x,z:o.z,w:o.w,d:o.d,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')',kind});}return o;}
  function obj(l,name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:l.f,actions,description};l.objects.push(o);roomObjects.push(o);return o;}
- function text(l,str,a,y,c,W,H,color,side=-1,glow=.35){const cv=document.createElement('canvas');const CW=W>2?480:224,CH=W>2?80:48;cv.width=CW;cv.height=CH;const g=cv.getContext('2d');g.font=`bold ${Math.round(CH*.78)}px Arial, sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='white';g.fillText(str,CW/2,CH/2,CW-4);const pixels=g.getImageData(0,0,CW,CH).data;let left=CW,right=-1,top=CH,bot=-1;const alpha=(i,j)=>pixels[(j*CW+i)*4+3];for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)if(alpha(i,j)>140){left=Math.min(left,i);right=Math.max(right,i);top=Math.min(top,j);bot=Math.max(bot,j);}if(right<=left)return;const step=2;for(let j=top;j<=bot;j+=step){let i=left;while(i<=right){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=right&&alpha(k,j)>140)k++;const px=t=>x+a+side*((t-left)/(right-left+1)-.5)*W,py=t=>l.y+y+(.5-(t-top)/(bot-top+step))*H;quad([px(i),py(j),z+c],[px(k),py(j),z+c],[px(k),py(j+step),z+c],[px(i),py(j+step),z+c],[0,0,side],color,glow,l.mesh);i=k;}}}
+ function text(l,str,a,y,c,W,H,color,side=-1,glow=.35){const cv=document.createElement('canvas');const CW=W>2?480:224,CH=W>2?80:48;cv.width=CW;cv.height=CH;const g=cv.getContext('2d',{willReadFrequently:true});g.font=`bold ${Math.round(CH*.78)}px Arial, sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='white';g.fillText(str,CW/2,CH/2,CW-4);const pixels=g.getImageData(0,0,CW,CH).data;let left=CW,right=-1,top=CH,bot=-1;const alpha=(i,j)=>pixels[(j*CW+i)*4+3];for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)if(alpha(i,j)>140){left=Math.min(left,i);right=Math.max(right,i);top=Math.min(top,j);bot=Math.max(bot,j);}if(right<=left)return;const step=2;for(let j=top;j<=bot;j+=step){let i=left;while(i<=right){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=right&&alpha(k,j)>140)k++;const px=t=>x+a+side*((t-left)/(right-left+1)-.5)*W,py=t=>l.y+y+(.5-(t-top)/(bot-top+step))*H;quad([px(i),py(j),z+c],[px(k),py(j),z+c],[px(k),py(j+step),z+c],[px(i),py(j+step),z+c],[0,0,side],color,glow,l.mesh);i=k;}}}
  function round(l,a,c,lo,hi,r0,r1,col,N=10,glow=0){const P=(r,h,i)=>[x+a+Math.cos(i*2*Math.PI/N)*r,l.y+h,z+c+Math.sin(i*2*Math.PI/N)*r];for(let i=0;i<N;i++){const j=i+1,t=(i+.5)*2*Math.PI/N,n=norm([Math.cos(t),(r0-r1)/(hi-lo),Math.sin(t)]);quad(P(r0,lo,i),P(r0,lo,j),P(r1,hi,j),P(r1,hi,i),n,col,glow,l.mesh);tri([x+a,l.y+hi,z+c],P(r1,hi,i),P(r1,hi,j),[0,1,0],col,glow,l.mesh);tri([x+a,l.y+lo,z+c],P(r0,lo,j),P(r0,lo,i),[0,-1,0],col,glow,l.mesh);}}
  function burger(l,a,h,c,k=1){const layers=[[.052,.14,.15,'cb9148'],[.025,.15,.15,'74462c'],[.012,.16,.16,'e6b83b'],[.015,.155,.15,'638b42'],[.017,.14,.14,'b9523b'],[.043,.15,.12,'d79d53'],[.020,.12,.065,'e4b96b']];let yy=h,prev=0;const N=10,P=(r,v,i)=>[x+a+Math.cos(i*2*Math.PI/N)*r*k,l.y+v,z+c+Math.sin(i*2*Math.PI/N)*r*k];
   for(const [height,r0,r1,color] of layers){const col=rgb(color),top=yy+height*k;for(let i=0;i<N;i++){const j=i+1,t=(i+.5)*2*Math.PI/N;if(prev===0)tri([x+a,l.y+yy,z+c],P(r0,yy,j),P(r0,yy,i),[0,-1,0],col,0,l.mesh);else if(Math.abs(prev-r0)>1e-8)quad(P(prev,yy,i),P(prev,yy,j),P(r0,yy,j),P(r0,yy,i),[0,prev>r0?1:-1,0],col,0,l.mesh);quad(P(r0,yy,i),P(r0,yy,j),P(r1,top,j),P(r1,top,i),norm([Math.cos(t),(r0-r1)/height,Math.sin(t)]),col,0,l.mesh);}yy=top;prev=r1;}
@@ -2221,7 +2322,7 @@ function buildAurora(){
  function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Aurora geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);let r={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(solid||kind==='wall')level.opaqueBoxes.push(r);if(kind==='wall')registerOccludingWall(b,level,x+a,y+h,z+c,W,H,D);if(solid){solids.push({x:r.x,z:r.z,w:r.w,d:r.d});shapes.push({...r,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}return r;}
  function obj(name,a,c,actions,description,role){const o={name,x:x+a,z:z+c,f:0,building:b,actions,description,shopRole:role};objects.push(o);roomObjects.push(o);return o;}
  const textCache=new Map();
- function text(str,a,h,c,W,H,col,side=-1,glow=.15){const key=str+(H<.24?':small':'');let bits=textCache.get(key);if(!bits){const cv=document.createElement('canvas');cv.width=640;cv.height=128;const ctx=cv.getContext('2d');ctx.font='900 100px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,320,64,630);const d=ctx.getImageData(0,0,640,128).data;let L=640,R=0,T=128,B=0;for(let j=0;j<128;j++)for(let i=0;i<640;i++)if(d[(j*640+i)*4+3]>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}bits=[];const stride=H<.24?5:3;for(let j=T;j<=B;j+=stride){for(let i=L;i<=R;){if(d[(j*640+i)*4+3]<=140){i++;continue;}let k=i+1;while(k<=R&&d[(j*640+k)*4+3]>140)k++;bits.push([(i-L)/(R-L+1)-.5,(k-L)/(R-L+1)-.5,.5-(j-T)/(B-T+stride),.5-(j+stride-T)/(B-T+stride)]);i=k;}}textCache.set(key,bits);}for(const [u,v,t,k] of bits){const P=(s,r)=>[x+a+side*s*W,y+h+r*H,z+c];quad(P(u,t),P(v,t),P(v,k),P(u,k),[0,0,side],col,glow,mesh);}}
+ function text(str,a,h,c,W,H,col,side=-1,glow=.15){const key=str+(H<.24?':small':'');let bits=textCache.get(key);if(!bits){const cv=document.createElement('canvas');cv.width=640;cv.height=128;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.font='900 100px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,320,64,630);const d=ctx.getImageData(0,0,640,128).data;let L=640,R=0,T=128,B=0;for(let j=0;j<128;j++)for(let i=0;i<640;i++)if(d[(j*640+i)*4+3]>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}bits=[];const stride=H<.24?5:3;for(let j=T;j<=B;j+=stride){for(let i=L;i<=R;){if(d[(j*640+i)*4+3]<=140){i++;continue;}let k=i+1;while(k<=R&&d[(j*640+k)*4+3]>140)k++;bits.push([(i-L)/(R-L+1)-.5,(k-L)/(R-L+1)-.5,.5-(j-T)/(B-T+stride),.5-(j+stride-T)/(B-T+stride)]);i=k;}}textCache.set(key,bits);}for(const [u,v,t,k] of bits){const P=(s,r)=>[x+a+side*s*W,y+h+r*H,z+c];quad(P(u,t),P(v,t),P(v,k),P(u,k),[0,0,side],col,glow,mesh);}}
  function circle(a,h,c,r,col,side=-1){for(let i=0;i<32;i++){const P=t=>[x+a+Math.cos(t)*r,y+h+Math.sin(t)*r,z+c];tri([x+a,y+h,z+c],P(i*Math.PI/16),P((i+1)*Math.PI/16),[0,0,side],col,.12,mesh);}}
  q(0,-.10,0,w,.20,d,C.floor);q(0,.022,0,w-.16,.044,d-.16,C.floor);q(0,2.925,0,w+.18,.25,d+.18,C.white);q(0,3.10,0,w+.24,.10,d+.24,C.black);
  // Full height back and side walls with exact, non-overlapping corner joins.
@@ -2369,7 +2470,7 @@ function buildPodorozhnyk(){
   const p=ctx.getImageData(0,0,640,96).data,alpha=(i,j)=>p[(j*640+i)*4+3];let L=640,R=-1,T=96,B=-1;
   for(let j=0;j<96;j++)for(let i=0;i<640;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,side],col,g,mesh);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,side],col,g,mesh));
  }
  function disk(a,h,c,r,col,g=0){for(let i=0;i<36;i++){const p=t=>[x+a+Math.cos(t)*r,y+h+Math.sin(t)*r,z+c];tri([x+a,y+h,z+c],p(i*Math.PI/18),p((i+1)*Math.PI/18),[0,0,1],col,g,mesh);}}
  function logo(a,h,c,r){disk(a,h,c,r,C.dark,.12);disk(a,h,c+.004,r*.92,C.white,.65);q(a-r*.20,h+r*.14,c+.014,r*.27,r*1.04,.025,C.green,false,.55);q(a-r*.16,h+r*.23,c+.016,r*1.04,r*.27,.025,C.green,false,.55);for(let i=0;i<20;i++){const t=i*Math.PI/20,t2=(i+1)*Math.PI/20,P=(v,k)=>[x+a+r*.24+Math.cos(v)*r*k,y+h-r*.12-Math.sin(v)*r*k,z+c+.032];quad(P(t,.52),P(t2,.52),P(t2,.22),P(t,.22),[0,0,1],C.green,.55,mesh);}}
@@ -2476,6 +2577,23 @@ function findShawarmaSite(zones){
  return null;
 }
 function onRoadForKiosk(x,z){return civicRoadAt(x,z)||mainRoadAt(x,z);}
+// Join matching horizontal runs down the sign. This only removes internal
+// edges: every original glyph pixel has the same coverage, depth and colour.
+function signRectangles(L,R,T,B,alpha,emit){
+ const runs=[],last=new Map();
+ for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){
+  if(alpha(i,j)<=140){i++;continue;}
+  let k=i+1;while(k<=R&&alpha(k,j)>140)k++;
+  const prior=last.get(i);
+  if(prior&&prior.k===k&&prior.bottom===j)prior.bottom+=2;
+  else{
+   const row={i,k,top:j,bottom:j+2};
+   last.set(i,row);runs.push(row);
+  }
+  i=k;
+ }
+ for(const r of runs)emit(r.i,r.k,r.top,r.bottom);
+}
 function buildShawarmaKiosk(site,index){
  const {x,z,w,d}=site,hw=w/2,hd=d/2,y=base,front=1,th=.15,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
  const brands=[['Шаурма · Street Grill','STREET GRILL','b05d2b'],['Шаурма · Лаваш','ЛАВАШ','47754b'],['Шаурма · Urban Kebab','URBAN KEBAB','a43e32']],brand=brands[index],accent=rgb(brand[2]);
@@ -2487,7 +2605,7 @@ function buildShawarmaKiosk(site,index){
  function q(a,h,c,W,H,D,col,solid=false,g=0,wall=false){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid kiosk geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);const o={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind:wall?'wall':'detail'};if(solid||wall)level.opaqueBoxes.push(o);if(wall)registerOccludingWall(b,level,o.x,o.y,o.z,W,H,D);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}}
  function tube(a,c,lo,hi,r0,r1,col,N=12,g=0){const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,col,g,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],col,g,mesh);}}
  const cv=document.createElement('canvas');cv.width=480;cv.height=80;const ctx=cv.getContext('2d',{willReadFrequently:true});
- function text(str,a,h,c,W,H,col,side=1,g=.18){ctx.clearRect(0,0,480,80);ctx.font='bold 60px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,240,40,470);const data=ctx.getImageData(0,0,480,80).data,alpha=(i,j)=>data[(j*480+i)*4+3];let L=480,R=-1,T=80,B=-1;for(let j=0;j<80;j++)for(let i=0;i<480;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,side],col,g,mesh);i=k;}}
+ function text(str,a,h,c,W,H,col,side=1,g=.18){ctx.clearRect(0,0,480,80);ctx.font='bold 60px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,240,40,470);const data=ctx.getImageData(0,0,480,80).data,alpha=(i,j)=>data[(j*480+i)*4+3];let L=480,R=-1,T=80,B=-1;for(let j=0;j<80;j++)for(let i=0;i<480;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,side],col,g,mesh));}
  // Sealed shell with structural window apertures and a centered working entrance.
  q(0,-.10,0,w,.20,d,C.dark);q(0,.022,0,w-.15,.044,d-.15,C.floor);
  q(0,1.4,-hd,w+th,2.8,th,C.tile,true,0,true);
@@ -3086,7 +3204,7 @@ function buildCentralRetail(site,index){
   const data=ctx.getImageData(0,0,300,48).data,alpha=(a,j)=>data[(j*300+a)*4+3];let L=300,R=-1,T=48,B=-1;
   for(let j=0;j<48;j++)for(let i=0;i<300;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;const P=(a,j)=>[x+((a-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+hd+.204];
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,1],white,.6,mesh);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,1],white,.6,mesh));
  }
  q(0,-.1,0,w,.2,d,dark);q(0,.022,0,w-.16,.044,d-.16,floorColor);wall(0,1.5,-hd,w+th,3,th);
  for(const a of [-hw,hw])wall(a,1.5,0,th,3,d-th);
@@ -3357,7 +3475,7 @@ function buildRailStation(layout){
   for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;
   const K=(i,j)=>{const u=((i-L)/(R-L+1)-.5)*W,v=h+(.5-(j-T)/(B-T+2))*H;return axis==='x'?P(a,v,c-front*side*u):P(a+front*side*u,v,c);};
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(K(i,j),K(k,j),K(k,j+2),K(i,j+2),axis==='x'?[side,0,0]:[0,0,front*side],col,.4,out);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(K(i,j),K(k,j),K(k,end),K(i,end),axis==='x'?[side,0,0]:[0,0,front*side],col,.4,out));
  }
  function clockFace(a,h,c,side){
   const T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
@@ -4064,7 +4182,7 @@ function setupPaint(){if(!realGL||fallback)return false;try{
 function paintTile(p,img){const tile=document.createElement('canvas');tile.width=tile.height=PAINT_TILE;const ctx=tile.getContext('2d',{willReadFrequently:true});const width=img.naturalWidth||img.width,height=img.naturalHeight||img.height,scale=Math.min((PAINT_TILE-8)/width,(PAINT_TILE-8)/height);const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));ctx.drawImage(img,4,4,w,h);const data=ctx.getImageData(4,4,w,h).data;let x0=w,y0=h,x1=-1,y1=-1,clear=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(data[(y*w+x)*4+3]<16){clear++;continue;}x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}if(x1<x0||clear<w*h*.04)throw Error('No transparent decal');const i=graffitiRecords.indexOf(p),tx=(i%4)*PAINT_TILE,ty=Math.floor(i/4)*PAINT_TILE;const cw=x1-x0+1,ch=y1-y0+1;const mesh=makeGraffitiMesh(p,cw/ch);for(let k=0;k<mesh.length;k+=10){mesh[k+6]=(tx+4+x0+.5+mesh[k+6]*(cw-1))/PAINT_SIZE;mesh[k+7]=(ty+4+y0+.5+mesh[k+7]*(ch-1))/PAINT_SIZE;}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,paintAtlas);gl.texSubImage2D(gl.TEXTURE_2D,0,tx,ty,gl.RGBA,gl.UNSIGNED_BYTE,tile);gl.activeTexture(gl.TEXTURE0);p.mesh=mesh;p.bounds=meshBounds(mesh);p.status='ready';paintAudit.ready++;paintAudit.uploads++;}
 function localPaint(p){
  const tile=document.createElement('canvas');tile.width=320;tile.height=144;
- const c=tile.getContext('2d'),i=graffitiRecords.indexOf(p),colors=['#6bceb9','#d992aa','#a49bd7','#e7b769'];
+ const c=tile.getContext('2d',{willReadFrequently:true}),i=graffitiRecords.indexOf(p),colors=['#6bceb9','#d992aa','#a49bd7','#e7b769'];
  c.translate(161,87);c.rotate(-.055);c.transform(1,0,-.14,1,0,0);
  c.font='italic 900 76px system-ui,sans-serif';c.lineJoin='round';c.textAlign='center';
  c.lineWidth=12;c.strokeStyle='#293640';c.strokeText(p.name,0,2,272);
@@ -4093,16 +4211,25 @@ const {indexExtension:gpuIndexExt,vaoExtension:gpuVaoExt,indices:gpuIndexRecords
 const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,precompiled:0,indexCompiles:0,hotBytes:0};
 function worldStaticBuffer(data,precompile=false){
  if(!lowMemoryBoot||fallback)return uploadStatic(data);
- if(tabletGeometry&&precompile&&data.length>=90){
-  const compiled=ModertonEngine.compileScenery(data,!!gpuIndexExt);
+ let indices=null,prepared=data.length<900,bytes=data.length*4;
+ if((tabletGeometry&&precompile||mobile&&!safeBoot)&&data.length>=900){
+  const source=data instanceof Float32Array?data:new Float32Array(data);
+  const compiled=ModertonEngine.compileScenery(source,!!gpuIndexExt,!tabletGeometry);
+  prepared=true;
   if(compiled){
-   worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=compiled.byteLength;
    worldStaticAudit.precompiled++;
-   return {worldDeferred:true,compiled,buffer:null,gpuBytes:compiled.byteLength,lastFrame:-Infinity};
+   if(compiled.compact){
+    worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=compiled.byteLength;
+    return {worldDeferred:true,compiled,buffer:null,gpuBytes:compiled.byteLength,lastFrame:-Infinity};
+   }
+   // Retain full Float32 normals and colours for curved or tinted meshes.
+   // Pack just the unique vertices. Eviction never requires re-indexing.
+   data=compiled.vertices;indices=compiled.indices;bytes=compiled.byteLength;
+   worldStaticAudit.cpuBytes+=indices.byteLength;
   }
  }
  const packed=packHouseVertices(data),owned=packed instanceof Float32Array?packed.slice():packed;
- const handle={worldDeferred:true,data:owned,buffer:null,indices:null,prepared:false,gpuBytes:owned.length*4,lastFrame:-Infinity};
+ const handle={worldDeferred:true,data:owned,buffer:null,indices,prepared,gpuBytes:bytes,lastFrame:-Infinity};
  worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=owned.byteLength;return handle;
 }
 function resolveWorldStatic(handle){
@@ -4313,11 +4440,26 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
+function streetChunk(ar){
+ const chunk={buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
+ if(!mobile)return chunk;
+ const depth=[];
+ // A handful of large road and pavement triangles can cover most of a
+ // screen. Reuse their exact coordinates for the existing early depth pass.
+ for(let i=0;i<ar.length;i+=30){
+  if(ar[i+1]!==ar[i+11]||ar[i+1]!==ar[i+21]||ar[i+1]>.25)continue;
+  const twiceArea=(ar[i+10]-ar[i])*(ar[i+22]-ar[i+2])-(ar[i+20]-ar[i])*(ar[i+12]-ar[i+2]);
+  if(Math.abs(twiceArea)<12)continue;
+  for(let j=i;j<i+30;j+=10)depth.push(ar[j],ar[j+1],ar[j+2]);
+ }
+ if(depth.length)chunk.groundDepth=new Float32Array(depth);
+ return chunk;
+}
 if(!fallback){
  packedSuburbStreet.push(S);
  window.modertonBoot?.stage(11.4,'Улицы и дороги','Подготовка участков мира');
  const report=await ModertonEngine.compileStreetPages(packedSuburbStreet,lowMemoryBoot?12:22.5,
-  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)}),
+  lowMemoryBoot?180000:90000,ar=>streetChunks.push(streetChunk(ar)),
   lowMemoryBoot?bootYield:null);
  bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
@@ -4534,10 +4676,10 @@ function fillCameraDepthMask(walls,m){
   cameraDepthMask.stamp([corner(a,lo),corner(b,lo),corner(b,hi),corner(a,hi)]);
  }
 }
-const occluderDepthVertices=new Float32Array(12*6*3);
+const occluderDepthVertices=new Float32Array(4096*9);
 let occluderDepthPipeline=null,occluderDepthUnavailable=false;
-function drawOccluderDepth(walls,m){
- if(!mobile||!walls.length||occluderDepthUnavailable)return 0;
+function drawOccluderDepth(walls,m,streets){
+ if(!mobile||occluderDepthUnavailable)return 0;
  let offset=0;
  for(const wall of walls){
   if(wall.skipDepth||wall.score<.06)continue;
@@ -4553,7 +4695,14 @@ function drawOccluderDepth(walls,m){
   };
   corner(a,low);corner(b,low);corner(b,high);
   corner(a,low);corner(b,high);corner(a,high);
-  if(offset===occluderDepthVertices.length)break;
+  if(offset===12*18)break;
+ }
+ const wallCount=offset/18;
+ if(qualityMode==='balance')for(const chunk of streets){
+  const vertices=chunk.groundDepth;
+  if(!vertices||offset+vertices.length>occluderDepthVertices.length)continue;
+  occluderDepthVertices.set(vertices,offset);
+  offset+=vertices.length;
  }
  if(!offset)return 0;
  if(!occluderDepthPipeline){
@@ -4583,19 +4732,50 @@ function drawOccluderDepth(walls,m){
   gl.bufferData(gl.ARRAY_BUFFER,occluderDepthVertices.subarray(0,offset),gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+  // Bias away from the camera. The real surface at the same location must
+  // still pass LESS, including at a grazing angle or on 16-bit depth.
+  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,2);
   gl.drawArrays(gl.TRIANGLES,0,offset/3);
  }finally{
+  gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.disableVertexAttribArray(position);
   gl.colorMask(true,true,true,true);
   gl.useProgram(prog);
  }
- return offset/18;
+ return wallCount;
+}
+// The full-distance residential shell already writes opaque depth in
+// every window. The near model has transparent glass, so only use this
+// continuous occluder beyond the detailed model switch. Leave the entire
+// entrance clear even if the door leaf is currently closed.
+function opaqueFacadeWalls(b,eye){
+ if(!b.regularFacade&&!b.privateHouse)return null;
+ const dx=Math.abs(b.x-eye[0]),dz=Math.abs(b.z-eye[2]);
+ const distance=Math.hypot(dx,dz);
+ if(distance>cityViewDistance()||distance<=44&&!b.privateHouse)return null;
+ if(b.privateHouse&&Math.hypot(Math.max(0,dx-b.w/2),Math.max(0,dz-b.d/2))<=privateHouseDetailDistance())return null;
+ const walls=[];
+ const top=base+(b.privateHouse?2.70:b.floors.length*floorH);
+ for(const axis of [0,2]){
+  const center=axis===0?b.x:b.z,half=(axis===0?b.w:b.d)/2,side=Math.sign(eye[axis]-center);
+  if(Math.abs(eye[axis]-center)<=half+.18)continue;
+  const along=axis===0?b.z:b.x,span=(axis===0?b.d:b.w)/2-.16;
+  const add=(left,right,lo)=>walls.push({axis,center:center+side*half,depth:0,
+   minU:along+left,maxU:along+right,minY:base+lo,maxY:top,skipDepth:true});
+  if(axis===2&&side===b.front){
+   add(-span,-1.05,0);add(1.05,span,0);
+   if(top>base+2.55)add(-span,span,2.32);
+  }else add(-span,span,0);
+ }
+ return walls;
 }
 function cameraOccluders(eye,m,planes,inside=null){
  const result=[];
  for(const building of buildings){
-  if(building!==inside&&dist(building,player)>28)continue;
-  const walls=building.occludingWalls||[];
+  const facade=mobile&&!tabletGeometry&&qualityMode==='balance'&&!adaptiveGraphics&&building!==inside
+   ?opaqueFacadeWalls(building,eye):null;
+  if(!facade&&building!==inside&&dist(building,player)>28)continue;
+  const walls=facade||building.occludingWalls||[];
   // Use actual opaque interior wall boxes, not a room's bounding box.
   // Door/window openings were emitted as separate wall segments and stay open.
   let candidates=walls;
@@ -4647,7 +4827,7 @@ function cameraOccluders(eye,m,planes,inside=null){
   }
  }
  result.sort((a,b)=>b.score-a.score);
- return result.slice(0,inside?48:24);
+ return result.slice(0,inside||mobile&&qualityMode==='balance'&&!adaptiveGraphics?48:24);
 }
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){
@@ -4813,7 +4993,7 @@ function snapshot(){return {version:98,residentPlacementVersion,dialogueAI:npcDi
  // exports, menu saves and graphics recovery still take an immediate snapshot.
 let queuedCheckpoint=0;
 function queueAutosave(){
- if(!tabletGeometry||!window.requestIdleCallback||!window.cancelIdleCallback){save();return;}
+ if(!(tabletGeometry||mobile)||!window.requestIdleCallback||!window.cancelIdleCallback){save();return;}
  if(queuedCheckpoint||resetting)return;
  queuedCheckpoint=window.requestIdleCallback(()=>{
   queuedCheckpoint=0;
@@ -4837,7 +5017,7 @@ function resetResidentNavigation(n){
   activity:0,think:1.2+n.id%23*.12,shoppingIntent:null,doneAt:{}
  });
  Object.assign(n.life,{follow:null,returnHome:false,shopPhase:null,shopId:null,shoppingList:[],failed:{},breakDay:-1,breakShift:-1,walkRemaining:0});
- if(n.pose){n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}
+ if(n.pose){n.pose.trail=null;n.pose.stepTime=undefined;n.pose.glance=null;n.pose.phoneTilt=n.pose.eyeX=n.pose.eyeY=0;}
 }
 function importSave(v){
  if(!validSave(v))throw Error('Некорректное сохранение');
@@ -6515,22 +6695,42 @@ function replanCrowdTask(n){
  return false;
 }
 let crowdRepairCredit=1;
+const residentOrder=[],offscreenResidents=[];
 function beginResidentTick(dt){shortcutBudget=simulationMs>12?8:18;crowdRepairCredit=Math.min(2,crowdRepairCredit+dt*(fastMode?2:4));crowdRepathBudget=Math.floor(crowdRepairCredit);restockMarket();updateBusinesses(dt);dispatchChurch(dt);syncUniforms();restockGroceries();rebuildCrowd();locomotionSampleAll(dt);socialUpdate(dt);smartMeetingTick();planCredit=Math.min(5,planCredit+dt*(fastMode?27:42));planningBudget=Math.min(3,Math.floor(planCredit));const start=citizenCursor;citizenCursor=(citizenCursor+13)%npcs.length;
- return {start,count:npcs.length};
+ // Freeze the rotated order for this tick. Process visible actors together
+ // so they do not receive their next pose at opposite ends of a long tick.
+ const order=mobile&&locked30
+  ?ModertonEngine.orderResidents(npcs,start,residentFrame-1,residentOrder,offscreenResidents)
+  :start;
+ return {start:order,count:npcs.length};
 }
 function npcUpdate(dt){
  const {start,count}=beginResidentTick(dt);
  updateResidentRange(start,0,count,dt);
 }
+function scheduledResident(start,i){
+ return typeof start==='number'?npcs[(start+i)%npcs.length]:start[i];
+}
 function updateResidentRange(start,from,to,dt){
- for(let i=from;i<to;i++){const n=npcs[(start+i)%npcs.length];citizenFidget(n,dt);
+ runResidentRange(start,from,to,dt);
+ // Retain the logical time of each resident's last completed movement.
+ const stamp=residentScheduler.tickTime;
+ for(let i=from;i<to;i++)scheduledResident(start,i).pose.stepTime=stamp;
+}
+function runResidentRange(start,from,to,dt){
+ for(let i=from;i<to;i++){const n=scheduledResident(start,i);citizenFidget(n,dt);
 if(activeTalk?.n===n)n.streetGesture=null;
 if(stablePedestrianTick(n,dt))continue;
 npcApplyDeferredMeeting(n);
 if(holdCitizenForTalk(n)||waitForCrowdPass(n)){n.walkVelocity=0;continue;}if(n.flexible&&n.job!=='самозанятый'&&n.lastPaid!==day&&minutes>=480+(n.id%120)){n.wallet=Math.min(1e7,n.wallet+180+n.id%5*15);n.lastPaid=day;}if(n.gateCooldown)n.gateCooldown.left=Math.max(0,n.gateCooldown.left-dt);const held=n.path.find(q=>q.kind==='gateEnd'&&gateOwners.get(q.gate)===n);if(held){n.gateHeld=(n.gateHeld||0)+dt;if(n.gateHeld>14){stabilityAudit.gateExpirations++;retreatGate(n,held.gate);continue;}}n.greetCooldown=Math.max(0,(n.greetCooldown||0)-dt);n.food=clamp(n.food-dt*.024,0,100);n.energy=clamp(n.energy-dt*.015,0,100);n.social=clamp(n.social-dt*.018,0,100);n.hygiene=clamp(n.hygiene-dt*.014,0,100);n.life.clean=clamp(n.life.clean-dt*.012,0,100);n.life.mood=clamp(n.life.mood+dt*((n.food+n.energy+n.social+n.hygiene)/400-.65)*.20,0,100);n.chat=Math.max(0,n.chat-dt);if(n.stairWalk){if(n.conversation)endConversation(n.conversation);updateStairCitizen(n,dt);continue;}if(n.liftRide){n.liftRide.left-=dt;if(n.liftRide.left<=0){const ride=n.liftRide;if(leaveLift(n,ride)){n.state='Вышел из лифта';citizenAudit.liftTrips++;}else{ride.left=.35;ride.waited=(ride.waited||0)+.35;crowdAudit.liftWaits++;if(ride.waited>10)rescueLift(n,ride);}}continue;}const businessHere=buildingAt(n),h=businessHere?.business;if(h?.phase==='closing'&&h.closingKeeper===n&&npcs.some(o=>o!==n&&buildingAt(o)===businessHere)){n.state='Проверяет здание перед закрытием';n.think=0;continue;}if(!n.trafficWait){smartReview(n);reconsiderLeisure(n);}if(streetHabit(n,dt))continue;
  const idle=!n.path.length&&(!n.task||!n.arrived||n.task.mode==='sleep'&&!n.lying||n.task.mode==='work'&&buildingAt(n)!==n.work.building);n.idleFor=idle?(n.idleFor||0)+dt:0;
  if(n.idleFor>18+(n.id%9)){const old=n.task?.mode;if(old)n.life.failed[old]=speechClock+25;n.life.follow=null;n.shoppingIntent=null;n.life.shopPhase=null;n.life.shopId=null;n.life.returnHome=false;if(recoverCitizen(n)||relocateCitizen(n,blocked(n.x,n.z,n))){n.idleFor=0;publicAudit.recovered++;continue;}n.task=null;n.arrived=false;n.seated=null;n.lying=null;n.think=0;n.idleFor=0;}
- if(n.task?.mode==='bench'&&n.arrived&&weather.rain>.28)n.task.duration=n.activity;n.think-=dt;if(!n.path.length&&n.yielding){n.yielding=false;n.think=.65+(n.id%7)*.15;}if(!n.path.length&&n.task&&!n.arrived&&n.floor===n.task.f&&dist(n,n.task.point)<=.24){finishTask(n,dt);continue;}if(!n.path.length&&n.think<=0&&planningBudget>0&&!(n.arrived&&n.task&&Number.isFinite(n.task.duration)&&n.activity<n.task.duration&&n.energy>=18&&n.hygiene>=24&&n.food>=26)){planningBudget--;planCredit=Math.max(0,planCredit-1);stabilityAudit.planningTicks++;choose(n);n.think=n.path.length||n.task?Math.max(n.think,2.5+(n.id%23)*.14):Math.max(.35,Math.min(n.think,1.3+(n.id%5)*.15));}locomotionShortcut(n);const p=n.path[0];if(!p){clearCrossingWait(n);n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.crowdWaitAge=0;finishTask(n,dt);if(n.arrived){n.gridlock=0;if(n.activity>=n.task?.duration)n.think=Math.min(n.think,.12);}continue;}if(n.seated){n.seated=null;updateCrowdCell(n);n.standWait=.72;}if(n.standWait>0){n.standWait-=dt;continue;}let dx=p.x-n.x,dz=p.z-n.z,l=Math.hypot(dx,dz);
+ if(n.task?.mode==='bench'&&n.arrived&&weather.rain>.28)n.task.duration=n.activity;n.think-=dt;if(!n.path.length&&n.yielding){n.yielding=false;n.think=.65+(n.id%7)*.15;}if(!n.path.length&&n.task&&!n.arrived&&n.floor===n.task.f&&dist(n,n.task.point)<=.24){finishTask(n,dt);continue;}if(!n.path.length&&n.think<=0&&planningBudget>0&&!(n.arrived&&n.task&&Number.isFinite(n.task.duration)&&n.activity<n.task.duration&&n.energy>=18&&n.hygiene>=24&&n.food>=26)){planningBudget--;planCredit=Math.max(0,planCredit-1);stabilityAudit.planningTicks++;choose(n);n.think=n.path.length||n.task?Math.max(n.think,2.5+(n.id%23)*.14):Math.max(.35,Math.min(n.think,1.3+(n.id%5)*.15));}locomotionShortcut(n);
+ // Intermediate grid points have no arrival action. Keep the time budget
+ // for the next step. Gates, crossing stops, detours and destinations still
+ // go through the ordinary arrival checks below.
+ while(n.path.length>1&&locomotionOrdinary(n.path[0])&&dist(n,n.path[0])<.065)n.path.shift();
+ const p=n.path[0];if(!p){clearCrossingWait(n);n.walkVelocity=0;n.crowdPass=null;n.crowdWatch=null;n.crowdWaitAge=0;finishTask(n,dt);if(n.arrived){n.gridlock=0;if(n.activity>=n.task?.duration)n.think=Math.min(n.think,.12);}continue;}if(n.seated){n.seated=null;updateCrowdCell(n);n.standWait=.72;}if(n.standWait>0){n.standWait-=dt;continue;}let dx=p.x-n.x,dz=p.z-n.z,l=Math.hypot(dx,dz);
  const destination=n.path.length===1&&!p.kind&&!p.crowdDetour&&!p.streetDetour&&!p.parkingDetour;
  const arrivalRadius=destination?.19:.065;
  if(l<arrivalRadius){if(p.kind==='gateStart'){if(!gateAcquire(n,p)){n.gateWait=(n.gateWait||0)+dt;n.state='Ожидает очереди у входа';gateAudit.waiting++;if(n.gateWait>4&&gateOwners.get(p.gate)!==n)resolveCrowdJam(n,p);if(n.gateWait>22)retreatGate(n,p.gate);continue;}}if(p.kind==='gateEnd'){releaseGates(n);n.gateWait=0;gateAudit[p.direction==='in'?'entered':'exited']++;}if(p.kind==='stairs'){const st=p.b.stair,end=stairLanding(p.b,p.to,true);if((player.stairActive&&buildingAt(player)===p.b)||npcs.some(o=>o!==n&&o.stairWalk?.b===p.b)||!freeOfActors(n,end.x,end.z,p.to,.55)){n.state='Ожидает свободную лестницу';n.stairWait=(n.stairWait||0)+dt;if(n.stairWait>32){n.stairWait=0;n.path=[];n.task=null;n.arrived=false;n.think=1+n.id%5*.3;}continue;}n.stairWait=0;n.path.shift();n.stairWalk=p;n.stairActive=true;n.x=p.x;n.z=p.z;continue;}n.path.shift();if(p.habitStop&&beginStreetHabit(n,p.habitStop,p.habitYaw))continue;if(p.yieldPocket){beginCrowdPocketWait(n);continue;}if(p.kind==='lift'){clearCrossingWait(n);n.liftRide={...p,left:1.8+Math.abs(p.to-n.floor)*.65};updateCrowdCell(n);n.state='Едет в лифте · этаж '+(p.to+1);}continue;}if(waitAtCrossing(n,p,dt)){
@@ -6936,7 +7136,7 @@ function trafficCrossingHold(node,crossing){
  const stamp=trafficOccupancyTick;
  if(crossing.occupancyAt!==stamp){
   const stripe={x:crossing.x,z:crossing.z,yaw:crossing.axis==='x'?0:Math.PI/2};
-  crossing.occupied=cars.some(c=>{
+  crossing.occupied=nearbyTrafficCars(stripe,8).some(c=>{
    const p=trafficCarPose(c);
    return Math.abs(p.x-stripe.x)<8&&Math.abs(p.z-stripe.z)<8&&trafficOverlapDepth(p,stripe,1.18,2.43,.98,5.04)>0;
   });
@@ -6959,8 +7159,12 @@ function trafficHeadCrossing(n,h){
 }
 function trafficCrossingFor(p,apron=0){
  let best=null,score=Infinity;
- const candidates=apron<=6?(trafficCrossingIndex??=makeSurfaceIndex(trafficCrossingList.map(c=>({...c,w:24,d:24,original:c})) ))(p.x,p.z).map(c=>c.original):trafficCrossingList;
- for(const c of candidates){
+ // Queue lookahead uses apron 7, so the 5.1 m crosswalk needs at least
+ // 12.1 m per side. Keep the original iteration order when distances tie.
+ const indexed=apron<=7;
+ const candidates=indexed?(trafficCrossingIndex??=makeSurfaceIndex(trafficCrossingList.map(c=>({x:c.x,z:c.z,w:26,d:26,original:c}))))(p.x,p.z):trafficCrossingList;
+ for(const item of candidates){
+  const c=indexed?item.original:item;
   const along=c.axis==='x'?Math.abs(p.x-c.x):Math.abs(p.z-c.z);
   const across=c.axis==='x'?Math.abs(p.z-c.z):Math.abs(p.x-c.x);
   if(along<=1.25+apron*.35&&across<=5.1+apron&&along<score){best=c;score=along;}
@@ -8071,8 +8275,16 @@ function humanPose(n,dt,ground=actorGround(n)){
  if(stairs)ground=base+.044+floorH*clamp((n.z-stairs.z0)/(stairs.z1-stairs.z0),0,1);
  const jumped=Math.hypot(n.x-p.x,n.z-p.z)>.66;
  const oldX=p.motionX??n.x,oldZ=p.motionZ??n.z;
- const blend=jumped||n.lying?1:1-Math.exp(-dt*17);
- p.motionX=oldX+(n.x-oldX)*blend;p.motionZ=oldZ+(n.z-oldZ)*blend;
+ if(mobile&&!n.car&&p.stepTime!==undefined){
+  const reset=jumped||n.lying||n.seated||p.frameSeen!==residentFrame-1||n.liftRide;
+  const lag=locked30?.12:.10;
+  ModertonEngine.sampleWalk(p,n.x,n.z,n.floor||0,p.stepTime,residentScheduler.clock-lag,reset);
+  p.frameSeen=residentFrame;
+  if(stairs)ground=base+.044+floorH*clamp((p.motionZ-stairs.z0)/(stairs.z1-stairs.z0),0,1);
+ }else{
+  const blend=jumped||n.lying?1:1-Math.exp(-dt*17);
+  p.motionX=oldX+(n.x-oldX)*blend;p.motionZ=oldZ+(n.z-oldZ)*blend;
+ }
  const dx=p.motionX-oldX,dz=p.motionZ-oldZ;
  const travel=jumped?0:Math.hypot(dx,dz);
  p.x=n.x;p.z=n.z;
@@ -8116,7 +8328,7 @@ let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxM
 let residentCycleMs=0, simulationMs=0, simulationTicks=0;
 // Adapt only simulation cadence when CPU time is high, independent of rendering preset.
 const residentScheduler=ModertonEngine.createResidentScheduler();
-const simulationRate=()=>Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
+const simulationRate=()=>mobile&&locked30?15:Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
 const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
@@ -8311,7 +8523,7 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
 const distantCitizenBones=new WeakMap();
 function renderCitizenBones(n,lod,distance){
  const p=n.pose;
- if(lod!==2||distance<28||p.sit>.02||p.lying||n.stairActive||n.streetGesture)return actorBones(n,p,distance<26);
+ if(lod!==2||distance<28||mobile&&p.walk>.05||p.sit>.02||p.lying||n.stairActive||n.streetGesture)return actorBones(n,p,distance<26);
  const cached=distantCitizenBones.get(n);
  const stamp=Math.floor(citizenRenderTime/68);
  const x=p.rx??n.x,z=p.rz??n.z,y=p.ground;
@@ -8380,7 +8592,7 @@ if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max
 }
 // Cull residents fully hidden inside opaque walls before animation/mesh work.
  // Include seated/lying offsets and shadow extent in the conservative bounds.
- if((fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
+ if((mobile||fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
   const bounds={a:[Math.min(n.x,px)-1.65,gy-.4,Math.min(n.z,pz)-1.65],b:[Math.max(n.x,px)+1.65,gy+2.8,Math.max(n.z,pz)+1.65]};
   if(hidden(bounds)){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}
  }
@@ -8632,7 +8844,27 @@ function distantVehicle(c){
  fleetMeshes.set(key,mesh);
  return c.farMesh=mesh;
 }
-function getVehicle(c,lod){const empty=!!c.visitor,cache=empty?c.emptyCache:c.cache;if(!cache[lod]){const a=carMesh({...c,empty},lod);cache[lod]={body:vehicleBuffer(a.body),glass:vehicleBuffer(a.glass),wheels:vehicleBuffer(a.wheels)};}return cache[lod];}
+// Geometry depends on the body type, paint, seat/occupant palette and LOD.
+ // Share immutable buffers only. Motion, lights and passengers stay per car.
+const vehicleVariants=new Map(),vehicleRunningGear=new Map();
+function getVehicle(c,lod){
+ const empty=!!c.visitor,cache=empty?c.emptyCache:c.cache;
+ if(cache[lod])return cache[lod];
+ const type=c.type+':'+lod;
+ const key=[type,c.color.join(','),c.id%4,c.passengers,empty].join('/');
+ let variant=vehicleVariants.get(key);
+ if(!variant){
+  const a=carMesh({...c,empty},lod);
+  let fixed=vehicleRunningGear.get(type);
+  if(!fixed){
+   fixed={glass:vehicleBuffer(a.glass),wheels:vehicleBuffer(a.wheels)};
+   vehicleRunningGear.set(type,fixed);
+  }
+  variant={body:vehicleBuffer(a.body),...fixed};
+  vehicleVariants.set(key,variant);
+ }
+ return cache[lod]=variant;
+}
 let vehicleVisible=[],vehicleStats={visible:0,triangles:0,particles:0};
 function carVisible(p,m){let x=p.x,y=1,z=p.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];return w>-4&&Math.abs(cx)<w+5&&Math.abs(cy)<w+5;}
 function renderVehicles(m,planes,hidden){
@@ -9409,10 +9641,12 @@ function renderFountainSurface(atm,m,eye,bloomActive,planes,hidden){
 }
 const keys={},joy={x:0,y:0};let dragging=null;const adaptiveGraphicsKey='moderton-adaptive-fps-v1';
 const adaptiveQuery=new URLSearchParams(location.search).get('fps');
-let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30;
+let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30,locked30=false;
+const framePacer=ModertonEngine.createFramePacer(30);
 try{
  const saved=localStorage.getItem(adaptiveGraphicsKey);
- if(saved==='fixed')adaptiveGraphics=false;
+ if(saved==='fixed'||saved==='lock30')adaptiveGraphics=false;
+ locked30=saved==='lock30';
  if(saved==='30'||saved==='45'){adaptiveGraphics=true;adaptiveTarget=Number(saved);}
 }catch{}
 if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
@@ -9428,12 +9662,15 @@ function renderRange(limit,min){
  if(!adaptiveGraphics||!realGL||!mobile)return limit;
  return Math.min(limit,Math.max(min,limit*adaptiveResolution.range));
 }
-if(adaptiveQuery==='fixed')adaptiveGraphics=false;
+if(['fixed','30','45','lock30'].includes(adaptiveQuery))locked30=adaptiveQuery==='lock30';
+if(adaptiveQuery==='fixed'||locked30)adaptiveGraphics=false;
 function setAdaptiveGraphics(value){
- adaptiveGraphics=value!=='fixed';
+ locked30=value==='lock30';
+ framePacer.reset();
+ adaptiveGraphics=!locked30&&value!=='fixed';
  if(adaptiveGraphics)adaptiveTarget=Number(value);
  adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
- try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):'fixed');}catch{}
+ try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):locked30?'lock30':'fixed');}catch{}
  if(new URLSearchParams(location.search).has('fps')){
   const url=new URL(location.href);
   url.searchParams.delete('fps');
@@ -10104,7 +10341,7 @@ function updateJump(dt){
  if(jumpHeight<=0){resetJump();cityAudio?.event("land",null,"people",.9);}
 }
 
-function notify(s){if(/недостаточно|не удалось|закрыто|заблокирован/i.test(s))cityAudio?.event('error',null,'ui',.65);$('toast').textContent=s;$('toast').style.opacity=1;toastUntil=performance.now()+3500}function hidePanel(){churchConcertAudio.pause();document.body.classList.remove('phone-mode');clearPlayerInput();paused=false;started=true;$('overlay').style.display='none';cityAudio?.unlock();cityAudio?.event('uiClose',null,'ui',.85)}function panel(html){churchConcertAudio.pause();document.body.classList.remove('phone-mode');closeCitizenTalk();paused=true;cityAudio?.silenceWorld();if(document.pointerLockElement)document.exitPointerLock();$('panel').innerHTML=html;$('overlay').style.display='flex';cityAudio?.event('uiOpen',null,'ui',.6);clearPlayerInput()}function dialogueAISettings(){
+function notify(s){if(/недостаточно|не удалось|закрыто|заблокирован/i.test(s))cityAudio?.event('error',null,'ui',.65);$('toast').textContent=s;$('toast').style.opacity=1;toastUntil=performance.now()+3500}function hidePanel(){churchConcertAudio.pause();document.body.classList.remove('phone-mode');clearPlayerInput();last=performance.now();framePacer.reset();paused=false;started=true;$('overlay').style.display='none';cityAudio?.unlock();cityAudio?.event('uiClose',null,'ui',.85)}function panel(html){churchConcertAudio.pause();document.body.classList.remove('phone-mode');closeCitizenTalk();paused=true;cityAudio?.silenceWorld();if(document.pointerLockElement)document.exitPointerLock();$('panel').innerHTML=html;$('overlay').style.display='flex';cityAudio?.event('uiOpen',null,'ui',.6);clearPlayerInput()}function dialogueAISettings(){
  const settings=npcDialogueAI.info();
  panel(`<h2>Реплики жителей · нейросеть</h2><p>Провайдер получает контекст вымышленного жителя и историю беседы. Не вводите личные данные, пароли или ключи в чат с жителями. Запросы могут расходовать лимит API. Ключ можно сохранить только в этом браузере. Он не попадёт в файл сохранения. Локальное хранилище не зашифровано; не сохраняйте ключ на общем устройстве.</p>
  <div id="aiDialogueControls">
@@ -10128,7 +10365,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 250</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>Меняет чёткость 3D, на сенсорных устройствах также дальность прорисовки.</small></span><select id="adaptiveGraphics"><option value="fixed" ${adaptiveGraphics?'':'selected'}>Выкл.</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 250 · Планшеты</h2><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 251</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -10515,7 +10752,9 @@ function resetFrameMeter(){
  measureStart=frameCount=frameWork=frameSamples=frameWorst=0;
  frameIntervals.length=0;
 }
-document.addEventListener('visibilitychange',resetFrameMeter);
+document.addEventListener('visibilitychange',()=>{
+ resetFrameMeter();framePacer.reset();last=performance.now();
+});
 function frame(now){
  if(frameStopped||contextLost)return;
  requestAnimationFrame(frame);
@@ -10564,8 +10803,36 @@ function setWorldFrameUniforms(atm,m,eye,inside){
 if(realGL)bindStreetContact();
 }
 const renderPassStats={skippedMirrors:0,waterCopyPixels:0,skySkipped:false};
+function advanceResidents(dt,spare){
+ const simulationStart=performance.now();
+ const pending=residentScheduler.pending();
+ // At 30 Hz reserve most of the frame for the player, traffic and graphics.
+ // If a display refresh was missed, let a delayed tick make up time without
+ // increasing the physics step or consuming the entire next frame.
+ let budget=Infinity;
+ if(mobile){
+  if(spare)budget=3;
+  else if(locked30)budget=clamp(dt*240,pending?11:8,24);
+  else if(adaptiveGraphics&&realGL)budget=adaptiveResolution.residentBudget(dt,pending);
+  else budget=clamp(dt*240,4,24);
+ }
+ const completed=residentScheduler.advance(dt,1/simulationRate(),budget,
+  beginResidentTick,updateResidentRange);
+ residentCycleMs+=performance.now()-simulationStart;
+ if(completed){
+  simulationMs=simulationMs*.9+residentCycleMs*.1;
+  residentCycleMs=0;simulationTicks++;
+ }else if(!residentScheduler.pending())residentCycleMs=0;
+}
 function runFrame(now){
  if(document.hidden){last=now;adaptiveResolution.reset();return;}
+ if(paused)framePacer.reset();
+ else if(locked30&&!framePacer.due(now)){
+  // Finish part of an existing tick on a spare display refresh. Do not start
+  // a new tick, add time twice or submit another frame to the GPU.
+  if(mobile&&residentScheduler.pending())advanceResidents(0,true);
+  return;
+ }
  if(paused&&lastRender&&now-lastRender<200){last=now;return;}
  if(adaptiveGraphics&&realGL){
   if(paused)adaptiveResolution.reset();
@@ -10574,7 +10841,8 @@ function runFrame(now){
  residentFrame++;
  if(paused)resetFrameMeter();
  else if(frameMeter&&measureStart&&now>last)frameIntervals.push(now-last);
- const dt=clamp((now-last)/1000,0,.10);last=now;
+ const elapsedFrame=clamp((now-last)/1000,0,.25);
+ const dt=Math.min(.10,elapsedFrame);last=now;
 if(!paused){if(!measureStart)measureStart=now;else frameCount++;if(now-measureStart>=2000){fpsValue=Math.round(frameCount*1000/(now-measureStart));$('fps').textContent=`${fpsValue} FPS · ${cv.width}×${cv.height}${fallback?' · 2D':adaptiveGraphics?' · авто':''}`;$('fps').title=`${fallback?'2D fallback':'WebGL'} · ${gpuAudit.drawCalls} draw calls · ${Math.round(gpuAudit.bytesSaved/1048576)} MB mesh savings · ${simulationMs.toFixed(1)} ms AI`;gpuAudit.drawCalls=0;gpuAudit.submittedVertices=0;
 $('fps').title=`ИИ: ${simulationRate()} Гц · ${simulationMs.toFixed(1)} мс/тик · Транспорт: ${trafficCpuMs.toFixed(1)} мс/кадр · Люди: ${actorCpuMs.toFixed(1)} · Тени: ${shadowCpuMs.toFixed(1)} · Мир: ${worldCpuMs.toFixed(1)} · Отражения: ${mirrorCpuMs.toFixed(1)} мс · ${qualityLabel()} · Треугольники: ${renderStats.triangles} · Комнаты: ${renderStats.roomsDrawn||0} видимых / ${renderStats.roomsCulled||0} скрытых · Пропущено: ${renderStats.roomTrianglesSkipped||0} треуг. · Интерьеры в GPU: ${privateInteriorCache.size} (${(privateInteriorAudit.bytes/1048576).toFixed(1)} МБ) · Магазины: ${retailRenderAudit.fullDraws} полных / ${retailRenderAudit.shellDraws} фасадов · скрыто ${retailRenderAudit.hiddenTriangles|0} треуг. · кэш магазинов ${(retailRenderAudit.bytes/1048576).toFixed(1)} МБ`;
 if(frameMeter&&frameSamples){
@@ -10591,16 +10859,7 @@ if(frameMeter&&frameSamples){
 }
 measureStart=now;frameCount=frameWork=frameSamples=frameWorst=0;}}
 if(!paused){let x=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+joy.x,z=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)-joy.y,len=Math.hypot(x,z);if(len>.08){let sprint=wantsToRun()&&stats.energy>10,speed=buildingAt(player)?(sprint?3.2:1.85):(sprint?5.7:2.7),scale=Math.min(1,len)/len;move(player,(Math.sin(player.yaw)*z-Math.cos(player.yaw)*x)*speed*dt*scale,(Math.cos(player.yaw)*z+Math.sin(player.yaw)*x)*speed*dt*scale);bob+=dt*(sprint?13:8);stats.energy=clamp(stats.energy-dt*(sprint?.12:.018),0,100);stats.hygiene=clamp(stats.hygiene-dt*(sprint?.06:.012),0,100)}else bob*=.92;updateJump(dt);timeAdd(dt*.65);stats.food=clamp(stats.food-dt*.018,0,100);stats.mood=clamp(stats.mood-dt*(stats.food<20?.06:.008),0,100);// Independent, bounded NPC clock; player and doors remain per-frame.
-const simulationStart=performance.now();
-const residentBudget=!mobile?Infinity:adaptiveGraphics&&realGL
- ?adaptiveResolution.residentBudget(dt,residentScheduler.pending()):clamp(dt*240,4,24);
-const completed=residentScheduler.advance(dt,1/simulationRate(),residentBudget,
- beginResidentTick,updateResidentRange);
-residentCycleMs+=performance.now()-simulationStart;
-if(completed){
- simulationMs=simulationMs*.9+residentCycleMs*.1;
- residentCycleMs=0;simulationTicks++;
-}else if(!residentScheduler.pending())residentCycleMs=0;
+advanceResidents(mobile?elapsedFrame:dt,false);
 const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs*.9+(performance.now()-trafficStart)*.1;animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(!saveT)saveT=now;if(now-saveT>=12000){saveT=now;queueAutosave()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);setWorldFrameUniforms(atm,m,eye,inside);
 const planes=frustum(m);
 renderPassStats.skippedMirrors=0;renderPassStats.waterCopyPixels=0;renderPassStats.skySkipped=false;
@@ -10608,14 +10867,15 @@ const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,plan
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
 const visibleFloors=[],{occluders,hidden,streets}=sceneVisibility(eye,m,planes,inside);
-const animatedProgram=fastMode&&fixedWorldProgram?prog:null;
+const rigidProgram=fastMode?fixedWorldProgram:qualityMode==='balance'?balanceRigidProgram:null;
+const animatedProgram=rigidProgram?prog:null;
 if(animatedProgram){
- bindWorldProgram(fixedWorldProgram);
+ bindWorldProgram(rigidProgram);
  lastLightBuilding=undefined;lastLightPower=-1;
  setWorldFrameUniforms(atm,m,eye,inside);
 }
 try{
-renderStats.depthWalls=drawOccluderDepth(occluders,m);
+renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
 for(const chunk of streets){
  draw(chunk.buffer,chunk.count);
  renderStats.chunks++;renderStats.triangles+=chunk.count/30;
@@ -10632,8 +10892,8 @@ for(const b of buildings){
  if(b!==inside&&(compactCity?edgeDist:distance)>viewDistance)continue;
  // These shops have a solid back and sides. The only possible view into
  // a shop from outdoors is through the front door or its window openings.
- const hiddenShop=tabletGeometry&&b!==inside&&(b.kiosk||b.shawarma||b.centralRetail)&&
-  (eye[2]<b.entryZ-.12||!boxInFrustum(planes,b.x-b.w/2,base,b.entryZ-.12,b.x+b.w/2,base+2.4,b.entryZ+.12));
+ const hiddenShop=(tabletGeometry||mobile&&qualityMode==='balance')&&b!==inside&&(b.kiosk||b.shawarma||b.centralRetail)&&
+  (eye[2]<b.entryZ-.12||!boxInFrustum(planes,b.x-b.w/2,base,b.entryZ-.12,b.x+b.w/2,base+3.2,b.entryZ+.12));
  const exteriorOnly=hiddenShop||((b.centralRetail||b.station)?retailShellOnly(b,inside,eye,edgeDist):b!==inside&&
   (b.privateHouse?(!!inside||edgeDist>privateHouseDetailDistance()):edgeDist>(compactCity?roomDistance:fastMode?9:megaMode?109:maxMode?90:highMode?72:b.mcd?38:44)));
  for(const f of b.floors){
@@ -11484,5 +11744,5 @@ cv.addEventListener('webglcontextrestored',()=>{
   location.reload();
  }catch{}
 });
-addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={worldStaticAudit,lowMemoryBoot,safeBoot,bootMemoryAudit,railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{renderPassStats,setAdaptiveGraphics,fountainWaterCenter,engine:()=>({version:ModertonEngine.version,simulationTicks,simulationMs,shaderMode:activeWorldProgramMode}),setQualityMode,shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
+addEventListener('pagehide',()=>{if(started)save();});document.addEventListener('visibilitychange',()=>{if(document.hidden){clearPlayerInput();if(started)save();}});addEventListener('beforeunload',()=>{if(started)save();});document.addEventListener('freeze',()=>{if(started)save();});if(new URLSearchParams(location.search).has('diagnostics'))window.modertonDebug={worldStaticAudit,lowMemoryBoot,safeBoot,bootMemoryAudit,railStation,stationLayout,stationHomeSites,centralRetailShops,centralRetailAudit,retailRenderAudit,retailInteriorCache,retailShellOnly,suburbBlocks,suburbEdges,suburbJunctions,suburbCrossings,privateHouses,suburbAudit,suburbLots,suburbLanes,crossingApproachAudit,locomotionAudit,npcConflictAudit,crossingStabilityAudit,activityFallbackAudit,pedestrianRecoveryAudit,crossingExitAudit,crossingFlowAudit,crossingFlowIntent,crossingFlowTick,roomObjects,objectPanel,bankPanel,trafficVisitorTick,trafficGuest,serviceAudit,servicePoints,civicClientPoints,civicVisit,serviceActivity,mcdServer,bankServer,serviceReady,cityLife,gpuAudit,computeRoute,computeIndoorRoute,indoorRoute,spatialCandidates,doorLeaves,cityAudio,trafficAudit,trafficUpdate,trafficNodes,trafficEdges,trafficTurns,trafficSignal,trafficScheduledSignal,trafficRefreshCrossers,trafficCrossingList,trafficCrossingFor,trafficFinishCrossing,crowdStep,onRoad,trafficPointInCar,trafficParking,trafficVisitors,trafficHeads,signalPoles,signalApproaches,signalAudit,signalHeadState,renderTrafficSignals,trafficSnapshot,restoreTraffic,trafficCarPose,trafficPedWait,trafficBodiesOverlap,trafficGuestPlan,trafficPanel,guidance,guideStreet,streetSegmentClear,selectMapPin,updateGuidance,cityMapData,inventoryPanel,jumpPlayer,getJumpHeight:()=>jumpHeight,getMapPin:()=>mapPin,auroraCashier,payMarketCart,auroraDepartments,auroraGoods,marketSnapshot,marketPanel,smartAudit,brainOf,smartAgenda,smartSelect,smartLearn,smartMeetingTick,smartMeetings,smartMeetingTask,smartMeetingActivity,smartMeetingEligible,smartEndMeeting,smartReview,smartSnapshot,smartPanel,smartShopVisit,smartAuroraActivity,smartBrowseActivity,smartPlanText,smartRestore,reconsiderLeisure,POPULATION,homes,homeUse,reconsiderLeisure,sharedBench,resumeLeisure,taskExplanation,greetingFor,noticePlayer,endConversation,weatherAt,getWeather:()=>weather,editionGroups,decorAudit,streetEditions,stopClocks,commuteLead,weatherBreak,shopCost,cityPoseKind,streetProps,venueAudit,venueTask,selectVenueTask,venueLoad,citizenMenu,uniformStaff,uniformAudit,syncUniform,syncUniforms,gpuHuman,businessBuildings,businessAudit,updateBusinesses,businessHours,publicHours,businessEntry,businessPlan,gateAcquire,toggleDoor,mcdonalds,mcdStaff,restaurantAudit,stairAudit,stairStep,stairLanding,updateStairCitizen,skyline,skylineStaff,officePave,privatBank,bankStaff,bankTransfer,getBankBalance:()=>bankBalance,bankPave,civicRoadRects,civicPaveRects,civicCrossings,civicRoadAt,civicPaveAt,civicStaff,civicSeats,cityHall,cityBounds,auroraMarket,auroraStaff,pedestrianAudit,streetChatRisk,resolveCrowdJam,rebuildCrowd,paintAudit,paintTile,graffitiRecords,makeGraffitiMesh,fixAudit,relocateCitizen,validSave,repairPlayer,lightAudit,sampleCityLight,cityLightData,publicAudit,streetHabit,publicSeats,publicBins,streetMarks,streetAnimationAudit,streetActionMesh,citizenLooks,citizenProfile,humanHair,humanLoft,skullRings,hairline,makeHuman,emitDoor,lifeAudit,selectLifeTask,actualPlan,makeShoppingList,npcBuy,groceryCount,groceryCatalog,groceryAudit,purchaseProduct,eatProduct,shopTask,shopPanel,citizenLOD,inventory,stats,getCash:()=>cash,finishTask,openCitizenChat,closeCitizenTalk,updateCitizenTalk,speechContext,topicFor,speechClear,positionSpeech,paused:()=>paused,clock:()=>speechClock,activeTalk:()=>activeTalk,speak,speechAudit,dialogueTopics,expandedDialogue,realDialogue,greetings,farewells,replyGreetings,conversations,speechLog,startConversation,socialUpdate,extraActivities,leisureTask,renderSpeech,parks,parkSpots,parkGeometryAudit,places,parkAt,parkPath,buildings,doors,player,blocked,move,doorLeaves,animateDoors,toggleDoor,target,interact,npcs,npcUpdate,route,indoorRoute,planCitizen,choose,citizenAudit,crowdAudit,activityAudit,stabilityAudit,gateAudit,gateOwners,gateTrips,homeFixture,taskSpots,crowdStep,freeOfActors,homeCandidates,recoverCitizen,crosswalkAt,onRoad,streetSolids,save,hidePanel,fallback,bench,groundHeight,actorGround,groundAudit,roadSegments,base,floorH,treeRecords,lampRecords,crossingRecords,atmosphere,skyReady:!!skyProgram,citizenModels,getHuman,humanPose,citizenGait,citizenWalkingLeg,humanDraw,actorBones,gpuHuman,actorStats:()=>actorStats,cars,carMesh,carPosition,advanceCar,vehicleStats:()=>vehicleStats,meshData:()=>D,getGameTime:()=>({minutes,day}),importSave,snapshot,exportSave,saveState:()=>saveStatus,timeAdd,setTime:t=>{minutes=clamp(t,0,1439.99);weather=weatherAt(day,minutes);updateBusinesses(0,true);},renderFrame:frame,renderStats:()=>({...renderStats,fps:fpsValue,resolution:graphics.scale,mode:qualityMode,mobile,renderWidth:cv.width,renderHeight:cv.height}),streetChunks,frustum,inFrustum};window.modertonBoot?.stage(12,'Восстановление города','Загрузка жителей и сохранений');trafficReady=true;npcDialogueAI.restore(saved?.dialogueAI,true);restoreTraffic(saved?.traffic);restoreMarket(saved?.aurora);restoreEditions(saved);restoreNeighborhood(saved);weather=weatherAt(day,minutes);initializeVenuePopulation();restoreResidentPositions(saved);const newFoodPopulationAudit=initializeNewFoodPopulation();if(window.modertonDebug)Object.assign(window.modertonDebug,{renderPassStats,setAdaptiveGraphics,fountainWaterCenter,engine:()=>({version:ModertonEngine.version,simulationTicks,simulationMs,simulationTime:residentScheduler.tickTime,simulationClock:residentScheduler.clock,renderFrame:residentFrame,locked30,shaderMode:activeWorldProgramMode,rigidBalance:!!balanceRigidProgram}),setQualityMode,shawarmaKiosks,shawarmaStaff,shawarmaSiteAudit,newFoodPopulationAudit});cityLife?.enforceHousing();trafficRefreshCrossers();if(setupPaint())loadNextPaint();save();showMenu();window.modertonBoot?.stage(13,'Мир готовится к показу','Первый игровой кадр');requestAnimationFrame(frame);
 })().catch(error=>{console.error('Moderton Life boot',error);window.modertonBoot?.fail('Ошибка подготовки города: '+(error?.message||String(error)));});

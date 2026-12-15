@@ -366,7 +366,7 @@ function trafficCrossingHold(node,crossing){
  const stamp=trafficOccupancyTick;
  if(crossing.occupancyAt!==stamp){
   const stripe={x:crossing.x,z:crossing.z,yaw:crossing.axis==='x'?0:Math.PI/2};
-  crossing.occupied=cars.some(c=>{
+  crossing.occupied=nearbyTrafficCars(stripe,8).some(c=>{
    const p=trafficCarPose(c);
    return Math.abs(p.x-stripe.x)<8&&Math.abs(p.z-stripe.z)<8&&trafficOverlapDepth(p,stripe,1.18,2.43,.98,5.04)>0;
   });
@@ -389,8 +389,12 @@ function trafficHeadCrossing(n,h){
 }
 function trafficCrossingFor(p,apron=0){
  let best=null,score=Infinity;
- const candidates=apron<=6?(trafficCrossingIndex??=makeSurfaceIndex(trafficCrossingList.map(c=>({...c,w:24,d:24,original:c})) ))(p.x,p.z).map(c=>c.original):trafficCrossingList;
- for(const c of candidates){
+ // Queue lookahead uses apron 7, so the 5.1 m crosswalk needs at least
+ // 12.1 m per side. Keep the original iteration order when distances tie.
+ const indexed=apron<=7;
+ const candidates=indexed?(trafficCrossingIndex??=makeSurfaceIndex(trafficCrossingList.map(c=>({x:c.x,z:c.z,w:26,d:26,original:c}))))(p.x,p.z):trafficCrossingList;
+ for(const item of candidates){
+  const c=indexed?item.original:item;
   const along=c.axis==='x'?Math.abs(p.x-c.x):Math.abs(p.z-c.z);
   const across=c.axis==='x'?Math.abs(p.z-c.z):Math.abs(p.x-c.x);
   if(along<=1.25+apron*.35&&across<=5.1+apron&&along<score){best=c;score=along;}

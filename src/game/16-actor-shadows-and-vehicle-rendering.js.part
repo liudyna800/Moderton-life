@@ -244,7 +244,27 @@ function distantVehicle(c){
  fleetMeshes.set(key,mesh);
  return c.farMesh=mesh;
 }
-function getVehicle(c,lod){const empty=!!c.visitor,cache=empty?c.emptyCache:c.cache;if(!cache[lod]){const a=carMesh({...c,empty},lod);cache[lod]={body:vehicleBuffer(a.body),glass:vehicleBuffer(a.glass),wheels:vehicleBuffer(a.wheels)};}return cache[lod];}
+// Geometry depends on the body type, paint, seat/occupant palette and LOD.
+ // Share immutable buffers only. Motion, lights and passengers stay per car.
+const vehicleVariants=new Map(),vehicleRunningGear=new Map();
+function getVehicle(c,lod){
+ const empty=!!c.visitor,cache=empty?c.emptyCache:c.cache;
+ if(cache[lod])return cache[lod];
+ const type=c.type+':'+lod;
+ const key=[type,c.color.join(','),c.id%4,c.passengers,empty].join('/');
+ let variant=vehicleVariants.get(key);
+ if(!variant){
+  const a=carMesh({...c,empty},lod);
+  let fixed=vehicleRunningGear.get(type);
+  if(!fixed){
+   fixed={glass:vehicleBuffer(a.glass),wheels:vehicleBuffer(a.wheels)};
+   vehicleRunningGear.set(type,fixed);
+  }
+  variant={body:vehicleBuffer(a.body),...fixed};
+  vehicleVariants.set(key,variant);
+ }
+ return cache[lod]=variant;
+}
 let vehicleVisible=[],vehicleStats={visible:0,triangles:0,particles:0};
 function carVisible(p,m){let x=p.x,y=1,z=p.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];return w>-4&&Math.abs(cx)<w+5&&Math.abs(cy)<w+5;}
 function renderVehicles(m,planes,hidden){

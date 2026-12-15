@@ -39,7 +39,7 @@ function buildMcDonalds(){
  function level(f){const y=base+f*floorH;const l={f,y,mesh:[],glassMesh:[],solids:[],shapes:[],objects:[],rooms:[],doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};l.rooms.push({name:f?'Панорамна зала':'Зал ресторану',x,z,w:hw-.15,d:hd-.15,f,furniture:[]});b.floors.push(l);return l;}
  function q(l,a,h,c,W,H,D,col,solid=false,glow=0,kind='detail',round=0){if(![a,h,c,W,H,D].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid restaurant box');if(round>0)modertonFurnitureShape((u,v,k)=>[x+a+u,l.y+h+v,z+c+k],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,l.mesh):tri(a,b,c,n,col,glow,l.mesh),0,0,0,W,H,D,col,round);else box(x+a,l.y+h,z+c,W,H,D,col,glow,l.mesh);const o={x:x+a,y:l.y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(kind==='wall'||solid)l.opaqueBoxes.push(o);if(solid){l.solids.push({x:o.x,z:o.z,w:o.w,d:o.d});l.shapes.push({x:o.x,z:o.z,w:o.w,d:o.d,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')',kind});}return o;}
  function obj(l,name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:l.f,actions,description};l.objects.push(o);roomObjects.push(o);return o;}
- function text(l,str,a,y,c,W,H,color,side=-1,glow=.35){const cv=document.createElement('canvas');const CW=W>2?480:224,CH=W>2?80:48;cv.width=CW;cv.height=CH;const g=cv.getContext('2d');g.font=`bold ${Math.round(CH*.78)}px Arial, sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='white';g.fillText(str,CW/2,CH/2,CW-4);const pixels=g.getImageData(0,0,CW,CH).data;let left=CW,right=-1,top=CH,bot=-1;const alpha=(i,j)=>pixels[(j*CW+i)*4+3];for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)if(alpha(i,j)>140){left=Math.min(left,i);right=Math.max(right,i);top=Math.min(top,j);bot=Math.max(bot,j);}if(right<=left)return;const step=2;for(let j=top;j<=bot;j+=step){let i=left;while(i<=right){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=right&&alpha(k,j)>140)k++;const px=t=>x+a+side*((t-left)/(right-left+1)-.5)*W,py=t=>l.y+y+(.5-(t-top)/(bot-top+step))*H;quad([px(i),py(j),z+c],[px(k),py(j),z+c],[px(k),py(j+step),z+c],[px(i),py(j+step),z+c],[0,0,side],color,glow,l.mesh);i=k;}}}
+ function text(l,str,a,y,c,W,H,color,side=-1,glow=.35){const cv=document.createElement('canvas');const CW=W>2?480:224,CH=W>2?80:48;cv.width=CW;cv.height=CH;const g=cv.getContext('2d',{willReadFrequently:true});g.font=`bold ${Math.round(CH*.78)}px Arial, sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillStyle='white';g.fillText(str,CW/2,CH/2,CW-4);const pixels=g.getImageData(0,0,CW,CH).data;let left=CW,right=-1,top=CH,bot=-1;const alpha=(i,j)=>pixels[(j*CW+i)*4+3];for(let j=0;j<CH;j++)for(let i=0;i<CW;i++)if(alpha(i,j)>140){left=Math.min(left,i);right=Math.max(right,i);top=Math.min(top,j);bot=Math.max(bot,j);}if(right<=left)return;const step=2;for(let j=top;j<=bot;j+=step){let i=left;while(i<=right){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=right&&alpha(k,j)>140)k++;const px=t=>x+a+side*((t-left)/(right-left+1)-.5)*W,py=t=>l.y+y+(.5-(t-top)/(bot-top+step))*H;quad([px(i),py(j),z+c],[px(k),py(j),z+c],[px(k),py(j+step),z+c],[px(i),py(j+step),z+c],[0,0,side],color,glow,l.mesh);i=k;}}}
  function round(l,a,c,lo,hi,r0,r1,col,N=10,glow=0){const P=(r,h,i)=>[x+a+Math.cos(i*2*Math.PI/N)*r,l.y+h,z+c+Math.sin(i*2*Math.PI/N)*r];for(let i=0;i<N;i++){const j=i+1,t=(i+.5)*2*Math.PI/N,n=norm([Math.cos(t),(r0-r1)/(hi-lo),Math.sin(t)]);quad(P(r0,lo,i),P(r0,lo,j),P(r1,hi,j),P(r1,hi,i),n,col,glow,l.mesh);tri([x+a,l.y+hi,z+c],P(r1,hi,i),P(r1,hi,j),[0,1,0],col,glow,l.mesh);tri([x+a,l.y+lo,z+c],P(r0,lo,j),P(r0,lo,i),[0,-1,0],col,glow,l.mesh);}}
  function burger(l,a,h,c,k=1){const layers=[[.052,.14,.15,'cb9148'],[.025,.15,.15,'74462c'],[.012,.16,.16,'e6b83b'],[.015,.155,.15,'638b42'],[.017,.14,.14,'b9523b'],[.043,.15,.12,'d79d53'],[.020,.12,.065,'e4b96b']];let yy=h,prev=0;const N=10,P=(r,v,i)=>[x+a+Math.cos(i*2*Math.PI/N)*r*k,l.y+v,z+c+Math.sin(i*2*Math.PI/N)*r*k];
   for(const [height,r0,r1,color] of layers){const col=rgb(color),top=yy+height*k;for(let i=0;i<N;i++){const j=i+1,t=(i+.5)*2*Math.PI/N;if(prev===0)tri([x+a,l.y+yy,z+c],P(r0,yy,j),P(r0,yy,i),[0,-1,0],col,0,l.mesh);else if(Math.abs(prev-r0)>1e-8)quad(P(prev,yy,i),P(prev,yy,j),P(r0,yy,j),P(r0,yy,i),[0,prev>r0?1:-1,0],col,0,l.mesh);quad(P(r0,yy,i),P(r0,yy,j),P(r1,top,j),P(r1,top,i),norm([Math.cos(t),(r0-r1)/height,Math.sin(t)]),col,0,l.mesh);}yy=top;prev=r1;}
@@ -244,7 +244,7 @@ function buildAurora(){
  function q(a,h,c,W,H,D,col,solid=false,g=0,kind='detail'){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Aurora geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);let r={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind};if(solid||kind==='wall')level.opaqueBoxes.push(r);if(kind==='wall')registerOccludingWall(b,level,x+a,y+h,z+c,W,H,D);if(solid){solids.push({x:r.x,z:r.z,w:r.w,d:r.d});shapes.push({...r,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}return r;}
  function obj(name,a,c,actions,description,role){const o={name,x:x+a,z:z+c,f:0,building:b,actions,description,shopRole:role};objects.push(o);roomObjects.push(o);return o;}
  const textCache=new Map();
- function text(str,a,h,c,W,H,col,side=-1,glow=.15){const key=str+(H<.24?':small':'');let bits=textCache.get(key);if(!bits){const cv=document.createElement('canvas');cv.width=640;cv.height=128;const ctx=cv.getContext('2d');ctx.font='900 100px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,320,64,630);const d=ctx.getImageData(0,0,640,128).data;let L=640,R=0,T=128,B=0;for(let j=0;j<128;j++)for(let i=0;i<640;i++)if(d[(j*640+i)*4+3]>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}bits=[];const stride=H<.24?5:3;for(let j=T;j<=B;j+=stride){for(let i=L;i<=R;){if(d[(j*640+i)*4+3]<=140){i++;continue;}let k=i+1;while(k<=R&&d[(j*640+k)*4+3]>140)k++;bits.push([(i-L)/(R-L+1)-.5,(k-L)/(R-L+1)-.5,.5-(j-T)/(B-T+stride),.5-(j+stride-T)/(B-T+stride)]);i=k;}}textCache.set(key,bits);}for(const [u,v,t,k] of bits){const P=(s,r)=>[x+a+side*s*W,y+h+r*H,z+c];quad(P(u,t),P(v,t),P(v,k),P(u,k),[0,0,side],col,glow,mesh);}}
+ function text(str,a,h,c,W,H,col,side=-1,glow=.15){const key=str+(H<.24?':small':'');let bits=textCache.get(key);if(!bits){const cv=document.createElement('canvas');cv.width=640;cv.height=128;const ctx=cv.getContext('2d',{willReadFrequently:true});ctx.font='900 100px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,320,64,630);const d=ctx.getImageData(0,0,640,128).data;let L=640,R=0,T=128,B=0;for(let j=0;j<128;j++)for(let i=0;i<640;i++)if(d[(j*640+i)*4+3]>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}bits=[];const stride=H<.24?5:3;for(let j=T;j<=B;j+=stride){for(let i=L;i<=R;){if(d[(j*640+i)*4+3]<=140){i++;continue;}let k=i+1;while(k<=R&&d[(j*640+k)*4+3]>140)k++;bits.push([(i-L)/(R-L+1)-.5,(k-L)/(R-L+1)-.5,.5-(j-T)/(B-T+stride),.5-(j+stride-T)/(B-T+stride)]);i=k;}}textCache.set(key,bits);}for(const [u,v,t,k] of bits){const P=(s,r)=>[x+a+side*s*W,y+h+r*H,z+c];quad(P(u,t),P(v,t),P(v,k),P(u,k),[0,0,side],col,glow,mesh);}}
  function circle(a,h,c,r,col,side=-1){for(let i=0;i<32;i++){const P=t=>[x+a+Math.cos(t)*r,y+h+Math.sin(t)*r,z+c];tri([x+a,y+h,z+c],P(i*Math.PI/16),P((i+1)*Math.PI/16),[0,0,side],col,.12,mesh);}}
  q(0,-.10,0,w,.20,d,C.floor);q(0,.022,0,w-.16,.044,d-.16,C.floor);q(0,2.925,0,w+.18,.25,d+.18,C.white);q(0,3.10,0,w+.24,.10,d+.24,C.black);
  // Full height back and side walls with exact, non-overlapping corner joins.
@@ -392,7 +392,7 @@ function buildPodorozhnyk(){
   const p=ctx.getImageData(0,0,640,96).data,alpha=(i,j)=>p[(j*640+i)*4+3];let L=640,R=-1,T=96,B=-1;
   for(let j=0;j<96;j++)for(let i=0;i<640;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,side],col,g,mesh);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,side],col,g,mesh));
  }
  function disk(a,h,c,r,col,g=0){for(let i=0;i<36;i++){const p=t=>[x+a+Math.cos(t)*r,y+h+Math.sin(t)*r,z+c];tri([x+a,y+h,z+c],p(i*Math.PI/18),p((i+1)*Math.PI/18),[0,0,1],col,g,mesh);}}
  function logo(a,h,c,r){disk(a,h,c,r,C.dark,.12);disk(a,h,c+.004,r*.92,C.white,.65);q(a-r*.20,h+r*.14,c+.014,r*.27,r*1.04,.025,C.green,false,.55);q(a-r*.16,h+r*.23,c+.016,r*1.04,r*.27,.025,C.green,false,.55);for(let i=0;i<20;i++){const t=i*Math.PI/20,t2=(i+1)*Math.PI/20,P=(v,k)=>[x+a+r*.24+Math.cos(v)*r*k,y+h-r*.12-Math.sin(v)*r*k,z+c+.032];quad(P(t,.52),P(t2,.52),P(t2,.22),P(t,.22),[0,0,1],C.green,.55,mesh);}}
@@ -499,6 +499,23 @@ function findShawarmaSite(zones){
  return null;
 }
 function onRoadForKiosk(x,z){return civicRoadAt(x,z)||mainRoadAt(x,z);}
+// Join matching horizontal runs down the sign. This only removes internal
+// edges: every original glyph pixel has the same coverage, depth and colour.
+function signRectangles(L,R,T,B,alpha,emit){
+ const runs=[],last=new Map();
+ for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){
+  if(alpha(i,j)<=140){i++;continue;}
+  let k=i+1;while(k<=R&&alpha(k,j)>140)k++;
+  const prior=last.get(i);
+  if(prior&&prior.k===k&&prior.bottom===j)prior.bottom+=2;
+  else{
+   const row={i,k,top:j,bottom:j+2};
+   last.set(i,row);runs.push(row);
+  }
+  i=k;
+ }
+ for(const r of runs)emit(r.i,r.k,r.top,r.bottom);
+}
 function buildShawarmaKiosk(site,index){
  const {x,z,w,d}=site,hw=w/2,hd=d/2,y=base,front=1,th=.15,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[],level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
  const brands=[['Шаурма · Street Grill','STREET GRILL','b05d2b'],['Шаурма · Лаваш','ЛАВАШ','47754b'],['Шаурма · Urban Kebab','URBAN KEBAB','a43e32']],brand=brands[index],accent=rgb(brand[2]);
@@ -510,7 +527,7 @@ function buildShawarmaKiosk(site,index){
  function q(a,h,c,W,H,D,col,solid=false,g=0,wall=false){if(![a,h,c,W,H,D,...col].every(Number.isFinite)||Math.min(W,H,D)<=0)throw Error('Invalid kiosk geometry');box(x+a,y+h,z+c,W,H,D,col,g,mesh);const o={x:x+a,y:y+h,z:z+c,w:W/2,h:H/2,d:D/2,kind:wall?'wall':'detail'};if(solid||wall)level.opaqueBoxes.push(o);if(wall)registerOccludingWall(b,level,o.x,o.y,o.z,W,H,D);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({...o,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')'});}}
  function tube(a,c,lo,hi,r0,r1,col,N=12,g=0){const P=(t,v,R)=>[x+a+Math.cos(t)*R,y+v,z+c+Math.sin(t)*R];for(let i=0;i<N;i++){const t=i*2*Math.PI/N,k=(i+1)*2*Math.PI/N,n=norm([Math.cos((t+k)/2),(r0-r1)/(hi-lo),Math.sin((t+k)/2)]);quad(P(t,lo,r0),P(k,lo,r0),P(k,hi,r1),P(t,hi,r1),n,col,g,mesh);tri([x+a,y+hi,z+c],P(k,hi,r1),P(t,hi,r1),[0,1,0],col,g,mesh);}}
  const cv=document.createElement('canvas');cv.width=480;cv.height=80;const ctx=cv.getContext('2d',{willReadFrequently:true});
- function text(str,a,h,c,W,H,col,side=1,g=.18){ctx.clearRect(0,0,480,80);ctx.font='bold 60px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,240,40,470);const data=ctx.getImageData(0,0,480,80).data,alpha=(i,j)=>data[(j*480+i)*4+3];let L=480,R=-1,T=80,B=-1;for(let j=0;j<80;j++)for(let i=0;i<480;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,side],col,g,mesh);i=k;}}
+ function text(str,a,h,c,W,H,col,side=1,g=.18){ctx.clearRect(0,0,480,80);ctx.font='bold 60px Arial,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='white';ctx.fillText(str,240,40,470);const data=ctx.getImageData(0,0,480,80).data,alpha=(i,j)=>data[(j*480+i)*4+3];let L=480,R=-1,T=80,B=-1;for(let j=0;j<80;j++)for(let i=0;i<480;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}if(R<=L||B<=T)return;const P=(i,j)=>[x+a+side*((i-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+c];signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,side],col,g,mesh));}
  // Sealed shell with structural window apertures and a centered working entrance.
  q(0,-.10,0,w,.20,d,C.dark);q(0,.022,0,w-.15,.044,d-.15,C.floor);
  q(0,1.4,-hd,w+th,2.8,th,C.tile,true,0,true);
@@ -1109,7 +1126,7 @@ function buildCentralRetail(site,index){
   const data=ctx.getImageData(0,0,300,48).data,alpha=(a,j)=>data[(j*300+a)*4+3];let L=300,R=-1,T=48,B=-1;
   for(let j=0;j<48;j++)for(let i=0;i<300;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;const P=(a,j)=>[x+((a-L)/(R-L+1)-.5)*W,y+h+(.5-(j-T)/(B-T+2))*H,z+hd+.204];
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(P(i,j),P(k,j),P(k,j+2),P(i,j+2),[0,0,1],white,.6,mesh);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(P(i,j),P(k,j),P(k,end),P(i,end),[0,0,1],white,.6,mesh));
  }
  q(0,-.1,0,w,.2,d,dark);q(0,.022,0,w-.16,.044,d-.16,floorColor);wall(0,1.5,-hd,w+th,3,th);
  for(const a of [-hw,hw])wall(a,1.5,0,th,3,d-th);
@@ -1380,7 +1397,7 @@ function buildRailStation(layout){
   for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
   if(R<=L||B<=T)return;
   const K=(i,j)=>{const u=((i-L)/(R-L+1)-.5)*W,v=h+(.5-(j-T)/(B-T+2))*H;return axis==='x'?P(a,v,c-front*side*u):P(a+front*side*u,v,c);};
-  for(let j=T;j<=B;j+=2)for(let i=L;i<=R;){if(alpha(i,j)<=140){i++;continue;}let k=i+1;while(k<=R&&alpha(k,j)>140)k++;quad(K(i,j),K(k,j),K(k,j+2),K(i,j+2),axis==='x'?[side,0,0]:[0,0,front*side],col,.4,out);i=k;}
+  signRectangles(L,R,T,B,alpha,(i,k,j,end)=>quad(K(i,j),K(k,j),K(k,end),K(i,end),axis==='x'?[side,0,0]:[0,0,front*side],col,.4,out));
  }
  function clockFace(a,h,c,side){
   const T=(r,t)=>P(a+r*Math.cos(t),h+r*Math.sin(t),c);
@@ -2087,7 +2104,7 @@ function setupPaint(){if(!realGL||fallback)return false;try{
 function paintTile(p,img){const tile=document.createElement('canvas');tile.width=tile.height=PAINT_TILE;const ctx=tile.getContext('2d',{willReadFrequently:true});const width=img.naturalWidth||img.width,height=img.naturalHeight||img.height,scale=Math.min((PAINT_TILE-8)/width,(PAINT_TILE-8)/height);const w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));ctx.drawImage(img,4,4,w,h);const data=ctx.getImageData(4,4,w,h).data;let x0=w,y0=h,x1=-1,y1=-1,clear=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(data[(y*w+x)*4+3]<16){clear++;continue;}x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}if(x1<x0||clear<w*h*.04)throw Error('No transparent decal');const i=graffitiRecords.indexOf(p),tx=(i%4)*PAINT_TILE,ty=Math.floor(i/4)*PAINT_TILE;const cw=x1-x0+1,ch=y1-y0+1;const mesh=makeGraffitiMesh(p,cw/ch);for(let k=0;k<mesh.length;k+=10){mesh[k+6]=(tx+4+x0+.5+mesh[k+6]*(cw-1))/PAINT_SIZE;mesh[k+7]=(ty+4+y0+.5+mesh[k+7]*(ch-1))/PAINT_SIZE;}gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,paintAtlas);gl.texSubImage2D(gl.TEXTURE_2D,0,tx,ty,gl.RGBA,gl.UNSIGNED_BYTE,tile);gl.activeTexture(gl.TEXTURE0);p.mesh=mesh;p.bounds=meshBounds(mesh);p.status='ready';paintAudit.ready++;paintAudit.uploads++;}
 function localPaint(p){
  const tile=document.createElement('canvas');tile.width=320;tile.height=144;
- const c=tile.getContext('2d'),i=graffitiRecords.indexOf(p),colors=['#6bceb9','#d992aa','#a49bd7','#e7b769'];
+ const c=tile.getContext('2d',{willReadFrequently:true}),i=graffitiRecords.indexOf(p),colors=['#6bceb9','#d992aa','#a49bd7','#e7b769'];
  c.translate(161,87);c.rotate(-.055);c.transform(1,0,-.14,1,0,0);
  c.font='italic 900 76px system-ui,sans-serif';c.lineJoin='round';c.textAlign='center';
  c.lineWidth=12;c.strokeStyle='#293640';c.strokeText(p.name,0,2,272);

@@ -5,16 +5,25 @@ const {indexExtension:gpuIndexExt,vaoExtension:gpuVaoExt,indices:gpuIndexRecords
 const worldStaticCold=new Map(),worldStaticHot=new Map(),worldStaticAudit={deferred:0,uploads:0,evictions:0,cpuBytes:0,gpuBytes:0,peakGpuBytes:0,precompiled:0,indexCompiles:0,hotBytes:0};
 function worldStaticBuffer(data,precompile=false){
  if(!lowMemoryBoot||fallback)return uploadStatic(data);
- if(tabletGeometry&&precompile&&data.length>=90){
-  const compiled=ModertonEngine.compileScenery(data,!!gpuIndexExt);
+ let indices=null,prepared=data.length<900,bytes=data.length*4;
+ if((tabletGeometry&&precompile||mobile&&!safeBoot)&&data.length>=900){
+  const source=data instanceof Float32Array?data:new Float32Array(data);
+  const compiled=ModertonEngine.compileScenery(source,!!gpuIndexExt,!tabletGeometry);
+  prepared=true;
   if(compiled){
-   worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=compiled.byteLength;
    worldStaticAudit.precompiled++;
-   return {worldDeferred:true,compiled,buffer:null,gpuBytes:compiled.byteLength,lastFrame:-Infinity};
+   if(compiled.compact){
+    worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=compiled.byteLength;
+    return {worldDeferred:true,compiled,buffer:null,gpuBytes:compiled.byteLength,lastFrame:-Infinity};
+   }
+   // Retain full Float32 normals and colours for curved or tinted meshes.
+   // Pack just the unique vertices. Eviction never requires re-indexing.
+   data=compiled.vertices;indices=compiled.indices;bytes=compiled.byteLength;
+   worldStaticAudit.cpuBytes+=indices.byteLength;
   }
  }
  const packed=packHouseVertices(data),owned=packed instanceof Float32Array?packed.slice():packed;
- const handle={worldDeferred:true,data:owned,buffer:null,indices:null,prepared:false,gpuBytes:owned.length*4,lastFrame:-Infinity};
+ const handle={worldDeferred:true,data:owned,buffer:null,indices,prepared,gpuBytes:bytes,lastFrame:-Infinity};
  worldStaticAudit.deferred++;worldStaticAudit.cpuBytes+=owned.byteLength;return handle;
 }
 function resolveWorldStatic(handle){
@@ -225,11 +234,26 @@ for(const [x,z,dx,dz] of [
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 const streetChunks=[];
+function streetChunk(ar){
+ const chunk={buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
+ if(!mobile)return chunk;
+ const depth=[];
+ // A handful of large road and pavement triangles can cover most of a
+ // screen. Reuse their exact coordinates for the existing early depth pass.
+ for(let i=0;i<ar.length;i+=30){
+  if(ar[i+1]!==ar[i+11]||ar[i+1]!==ar[i+21]||ar[i+1]>.25)continue;
+  const twiceArea=(ar[i+10]-ar[i])*(ar[i+22]-ar[i+2])-(ar[i+20]-ar[i])*(ar[i+12]-ar[i+2]);
+  if(Math.abs(twiceArea)<12)continue;
+  for(let j=i;j<i+30;j+=10)depth.push(ar[j],ar[j+1],ar[j+2]);
+ }
+ if(depth.length)chunk.groundDepth=new Float32Array(depth);
+ return chunk;
+}
 if(!fallback){
  packedSuburbStreet.push(S);
  window.modertonBoot?.stage(11.4,'Улицы и дороги','Подготовка участков мира');
  const report=await ModertonEngine.compileStreetPages(packedSuburbStreet,lowMemoryBoot?12:22.5,
-  lowMemoryBoot?180000:90000,ar=>streetChunks.push({buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)}),
+  lowMemoryBoot?180000:90000,ar=>streetChunks.push(streetChunk(ar)),
   lowMemoryBoot?bootYield:null);
  bootMemoryAudit.streetTriangles=report.triangles;bootMemoryAudit.streetUploadChunks=report.emitted;bootMemoryAudit.streetStagingPeakBytes=report.peak;
 }
@@ -446,10 +470,10 @@ function fillCameraDepthMask(walls,m){
   cameraDepthMask.stamp([corner(a,lo),corner(b,lo),corner(b,hi),corner(a,hi)]);
  }
 }
-const occluderDepthVertices=new Float32Array(12*6*3);
+const occluderDepthVertices=new Float32Array(4096*9);
 let occluderDepthPipeline=null,occluderDepthUnavailable=false;
-function drawOccluderDepth(walls,m){
- if(!mobile||!walls.length||occluderDepthUnavailable)return 0;
+function drawOccluderDepth(walls,m,streets){
+ if(!mobile||occluderDepthUnavailable)return 0;
  let offset=0;
  for(const wall of walls){
   if(wall.skipDepth||wall.score<.06)continue;
@@ -465,7 +489,14 @@ function drawOccluderDepth(walls,m){
   };
   corner(a,low);corner(b,low);corner(b,high);
   corner(a,low);corner(b,high);corner(a,high);
-  if(offset===occluderDepthVertices.length)break;
+  if(offset===12*18)break;
+ }
+ const wallCount=offset/18;
+ if(qualityMode==='balance')for(const chunk of streets){
+  const vertices=chunk.groundDepth;
+  if(!vertices||offset+vertices.length>occluderDepthVertices.length)continue;
+  occluderDepthVertices.set(vertices,offset);
+  offset+=vertices.length;
  }
  if(!offset)return 0;
  if(!occluderDepthPipeline){
@@ -495,19 +526,50 @@ function drawOccluderDepth(walls,m){
   gl.bufferData(gl.ARRAY_BUFFER,occluderDepthVertices.subarray(0,offset),gl.DYNAMIC_DRAW);
   gl.enableVertexAttribArray(position);
   gl.vertexAttribPointer(position,3,gl.FLOAT,false,0,0);
+  // Bias away from the camera. The real surface at the same location must
+  // still pass LESS, including at a grazing angle or on 16-bit depth.
+  gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,2);
   gl.drawArrays(gl.TRIANGLES,0,offset/3);
  }finally{
+  gl.disable(gl.POLYGON_OFFSET_FILL);
   gl.disableVertexAttribArray(position);
   gl.colorMask(true,true,true,true);
   gl.useProgram(prog);
  }
- return offset/18;
+ return wallCount;
+}
+// The full-distance residential shell already writes opaque depth in
+// every window. The near model has transparent glass, so only use this
+// continuous occluder beyond the detailed model switch. Leave the entire
+// entrance clear even if the door leaf is currently closed.
+function opaqueFacadeWalls(b,eye){
+ if(!b.regularFacade&&!b.privateHouse)return null;
+ const dx=Math.abs(b.x-eye[0]),dz=Math.abs(b.z-eye[2]);
+ const distance=Math.hypot(dx,dz);
+ if(distance>cityViewDistance()||distance<=44&&!b.privateHouse)return null;
+ if(b.privateHouse&&Math.hypot(Math.max(0,dx-b.w/2),Math.max(0,dz-b.d/2))<=privateHouseDetailDistance())return null;
+ const walls=[];
+ const top=base+(b.privateHouse?2.70:b.floors.length*floorH);
+ for(const axis of [0,2]){
+  const center=axis===0?b.x:b.z,half=(axis===0?b.w:b.d)/2,side=Math.sign(eye[axis]-center);
+  if(Math.abs(eye[axis]-center)<=half+.18)continue;
+  const along=axis===0?b.z:b.x,span=(axis===0?b.d:b.w)/2-.16;
+  const add=(left,right,lo)=>walls.push({axis,center:center+side*half,depth:0,
+   minU:along+left,maxU:along+right,minY:base+lo,maxY:top,skipDepth:true});
+  if(axis===2&&side===b.front){
+   add(-span,-1.05,0);add(1.05,span,0);
+   if(top>base+2.55)add(-span,span,2.32);
+  }else add(-span,span,0);
+ }
+ return walls;
 }
 function cameraOccluders(eye,m,planes,inside=null){
  const result=[];
  for(const building of buildings){
-  if(building!==inside&&dist(building,player)>28)continue;
-  const walls=building.occludingWalls||[];
+  const facade=mobile&&!tabletGeometry&&qualityMode==='balance'&&!adaptiveGraphics&&building!==inside
+   ?opaqueFacadeWalls(building,eye):null;
+  if(!facade&&building!==inside&&dist(building,player)>28)continue;
+  const walls=facade||building.occludingWalls||[];
   // Use actual opaque interior wall boxes, not a room's bounding box.
   // Door/window openings were emitted as separate wall segments and stay open.
   let candidates=walls;
@@ -559,7 +621,7 @@ function cameraOccluders(eye,m,planes,inside=null){
   }
  }
  result.sort((a,b)=>b.score-a.score);
- return result.slice(0,inside?48:24);
+ return result.slice(0,inside||mobile&&qualityMode==='balance'&&!adaptiveGraphics?48:24);
 }
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){

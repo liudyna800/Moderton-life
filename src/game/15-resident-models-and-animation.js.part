@@ -384,8 +384,16 @@ function humanPose(n,dt,ground=actorGround(n)){
  if(stairs)ground=base+.044+floorH*clamp((n.z-stairs.z0)/(stairs.z1-stairs.z0),0,1);
  const jumped=Math.hypot(n.x-p.x,n.z-p.z)>.66;
  const oldX=p.motionX??n.x,oldZ=p.motionZ??n.z;
- const blend=jumped||n.lying?1:1-Math.exp(-dt*17);
- p.motionX=oldX+(n.x-oldX)*blend;p.motionZ=oldZ+(n.z-oldZ)*blend;
+ if(mobile&&!n.car&&p.stepTime!==undefined){
+  const reset=jumped||n.lying||n.seated||p.frameSeen!==residentFrame-1||n.liftRide;
+  const lag=locked30?.12:.10;
+  ModertonEngine.sampleWalk(p,n.x,n.z,n.floor||0,p.stepTime,residentScheduler.clock-lag,reset);
+  p.frameSeen=residentFrame;
+  if(stairs)ground=base+.044+floorH*clamp((p.motionZ-stairs.z0)/(stairs.z1-stairs.z0),0,1);
+ }else{
+  const blend=jumped||n.lying?1:1-Math.exp(-dt*17);
+  p.motionX=oldX+(n.x-oldX)*blend;p.motionZ=oldZ+(n.z-oldZ)*blend;
+ }
  const dx=p.motionX-oldX,dz=p.motionZ-oldZ;
  const travel=jumped?0:Math.hypot(dx,dz);
  p.x=n.x;p.z=n.z;
@@ -429,7 +437,7 @@ let graphics=graphicsPresets[qualityMode],fastMode=qualityMode==='fast',megaMaxM
 let residentCycleMs=0, simulationMs=0, simulationTicks=0;
 // Adapt only simulation cadence when CPU time is high, independent of rendering preset.
 const residentScheduler=ModertonEngine.createResidentScheduler();
-const simulationRate=()=>Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
+const simulationRate=()=>mobile&&locked30?15:Math.min(fastMode?15:24,simulationMs>20?12:simulationMs>12?15:simulationMs>8?20:24);
 const qualityLabel=()=>graphics.label;
 function setQualityMode(mode){
  if(!Object.hasOwn(graphicsPresets,mode))return;
@@ -624,7 +632,7 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
 const distantCitizenBones=new WeakMap();
 function renderCitizenBones(n,lod,distance){
  const p=n.pose;
- if(lod!==2||distance<28||p.sit>.02||p.lying||n.stairActive||n.streetGesture)return actorBones(n,p,distance<26);
+ if(lod!==2||distance<28||mobile&&p.walk>.05||p.sit>.02||p.lying||n.stairActive||n.streetGesture)return actorBones(n,p,distance<26);
  const cached=distantCitizenBones.get(n);
  const stamp=Math.floor(citizenRenderTime/68);
  const x=p.rx??n.x,z=p.rz??n.z,y=p.ground;
@@ -693,7 +701,7 @@ if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max
 }
 // Cull residents fully hidden inside opaque walls before animation/mesh work.
  // Include seated/lying offsets and shadow extent in the conservative bounds.
- if((fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
+ if((mobile||fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
   const bounds={a:[Math.min(n.x,px)-1.65,gy-.4,Math.min(n.z,pz)-1.65],b:[Math.max(n.x,px)+1.65,gy+2.8,Math.max(n.z,pz)+1.65]};
   if(hidden(bounds)){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}
  }

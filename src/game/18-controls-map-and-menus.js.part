@@ -1,9 +1,11 @@
 const keys={},joy={x:0,y:0};let dragging=null;const adaptiveGraphicsKey='moderton-adaptive-fps-v1';
 const adaptiveQuery=new URLSearchParams(location.search).get('fps');
-let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30;
+let adaptiveGraphics=mobile,adaptiveTarget=mobile?45:30,locked30=false;
+const framePacer=ModertonEngine.createFramePacer(30);
 try{
  const saved=localStorage.getItem(adaptiveGraphicsKey);
- if(saved==='fixed')adaptiveGraphics=false;
+ if(saved==='fixed'||saved==='lock30')adaptiveGraphics=false;
+ locked30=saved==='lock30';
  if(saved==='30'||saved==='45'){adaptiveGraphics=true;adaptiveTarget=Number(saved);}
 }catch{}
 if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
@@ -19,12 +21,15 @@ function renderRange(limit,min){
  if(!adaptiveGraphics||!realGL||!mobile)return limit;
  return Math.min(limit,Math.max(min,limit*adaptiveResolution.range));
 }
-if(adaptiveQuery==='fixed')adaptiveGraphics=false;
+if(['fixed','30','45','lock30'].includes(adaptiveQuery))locked30=adaptiveQuery==='lock30';
+if(adaptiveQuery==='fixed'||locked30)adaptiveGraphics=false;
 function setAdaptiveGraphics(value){
- adaptiveGraphics=value!=='fixed';
+ locked30=value==='lock30';
+ framePacer.reset();
+ adaptiveGraphics=!locked30&&value!=='fixed';
  if(adaptiveGraphics)adaptiveTarget=Number(value);
  adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
- try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):'fixed');}catch{}
+ try{localStorage.setItem(adaptiveGraphicsKey,adaptiveGraphics?String(adaptiveTarget):locked30?'lock30':'fixed');}catch{}
  if(new URLSearchParams(location.search).has('fps')){
   const url=new URL(location.href);
   url.searchParams.delete('fps');
