@@ -627,7 +627,10 @@ const ModertonEngine = (() => {
 
  function createWebGLMeshStore(gl,hasContext,locations){
   const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
-  const multi=hasContext?gl.getExtension('WEBGL_multi_draw'):null;
+  // Multi-draw varied across drivers in testing. Keep the measured
+  // ordinary draw path as default and allow explicit comparison.
+  const multi=hasContext&&typeof location!=='undefined'&&new URLSearchParams(location.search).get('multi')==='1'
+   ?gl.getExtension('WEBGL_multi_draw'):null;
   const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
   const indices=new WeakMap(),vaos=new WeakMap();
   const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];

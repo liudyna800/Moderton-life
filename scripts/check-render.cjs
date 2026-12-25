@@ -22,7 +22,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    if(!window.initial){window.initial=true;return raf(()=>fn(50000));}
   };
  },!!process.env.NO_MULTI);
- await page.goto((process.env.URL||'http://127.0.0.1:8000/')+'?quality=balance&fps=fixed&diagnostics');
+ await page.goto((process.env.URL||'http://127.0.0.1:8000/')+'?quality=balance&fps=fixed&diagnostics'+(process.env.MULTI?'&multi=1':''));
  await page.click('#mlIntroPlay');
  await page.waitForSelector('#modertonBoot',{state:'hidden',timeout:120000});
  for(const scene of ['shops','houses','inside']){
