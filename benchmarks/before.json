@@ -1,0 +1,24 @@
+{
+  "title": "Moderton Life 251 — Джонсон, штат Модертон",
+  "bootMs": 50899,
+  "shops": {
+    "frames": 28,
+    "avgMs": 4961.8,
+    "p95Ms": 6478.6,
+    "fps": 0.2,
+    "avgCodeMs": 47.3,
+    "averageWorldTriangles": 358385,
+    "averageWidth": 1200,
+    "compiles": 0
+  },
+  "houses": {
+    "frames": 28,
+    "avgMs": 2044.1,
+    "p95Ms": 2770.4,
+    "fps": 0.5,
+    "avgCodeMs": 32.3,
+    "averageWorldTriangles": 224939,
+    "averageWidth": 1200,
+    "compiles": 0
+  }
+}

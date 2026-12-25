@@ -10,6 +10,8 @@ function useDesktopCanvasAntialiasing(mobile,navigator){
  return !chrome;
 }
 const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
+// Optional Balance variant. Keep native resolution, actor budgets and full city assets.
+const turboBalance=new URLSearchParams(location.search).get('turbo')==='1';
 const safeBoot=new URLSearchParams(location.search).get('safe')==='1';
 const lowMemoryBoot=mobile||safeBoot||(Number(navigator.deviceMemory)>0&&Number(navigator.deviceMemory)<=4);
 const bootYield=ModertonEngine.createBootScheduler();
@@ -123,7 +125,7 @@ function worldProgram(shadows,water,mode,reflectionPass=false,rigid=false){
   .replace('bool drawingWaterMirror(){return uRainMirror.x<-.5;}','bool drawingWaterMirror(){return false;}');
  // Preserve the existing glass, pane, particle and shadow tags. For mobile
  // fast mode replace procedural materials and water with a single light pass.
- if(mode==='fast'&&!reflectionPass){
+ if((mode==='fast'||(mode==='balance'&&turboBalance))&&!reflectionPass){
   const boundary=fragmentSource.indexOf('float grain=.5,broad=.5;');
   if(boundary>=0)fragmentSource=fragmentSource.slice(0,boundary)+`
    vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);

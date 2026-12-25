@@ -233,6 +233,7 @@ for(const [x,z,dx,dz] of [
  }
 }
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
+let rustStreets=null;
 const streetChunks=[];
 function streetChunk(ar){
  const chunk={buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
@@ -259,6 +260,13 @@ if(!fallback){
 }
 packedSuburbStreet.length=0;S.length=0;
 const queryStreetChunks=ModertonEngine.createVisibilityTree(streetChunks);
+if(!fallback&&typeof WebAssembly!=='undefined'&&new URLSearchParams(location.search).get('wasm')!=='0'){
+ fetch('./dist/visibility.wasm?v=252')
+  .then(response=>response.arrayBuffer())
+  .then(bytes=>WebAssembly.instantiate(bytes))
+  .then(({instance})=>{rustStreets=ModertonEngine.streetBatch(instance.exports,streetChunks);})
+  .catch(()=>{ /* Offline, CSP or unsupported wasm: retain the JS tree. */ });
+}
 function appendShellGlass(out,glass){
  const seen=new Set();
  for(let i=0;i+29<glass.length;i+=30){
@@ -649,9 +657,9 @@ function sceneVisibility(eye,m,planes,inside){
   return blocked;
  }
  const radius=cityViewDistance();
- queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),chunk=>{
-  if(!hidden(chunk.bounds))streets.push(chunk);
- });
+ const accept=chunk=>{if(!hidden(chunk.bounds))streets.push(chunk);};
+ if(rustStreets)rustStreets(planes,player.x,player.z,radius*radius,accept);
+ else queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),accept);
  cameraViewCache={inside,floor,radius,eye,matrix:m,doors,occluders,hidden,streets};
  return cameraViewCache;
 }

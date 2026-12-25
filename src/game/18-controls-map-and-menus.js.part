@@ -11,10 +11,10 @@ try{
 if(adaptiveQuery==='30'||adaptiveQuery==='45'){adaptiveTarget=Number(adaptiveQuery);adaptiveGraphics=true;}
 let adaptiveResolution=ModertonEngine.createResolutionGovernor(adaptiveTarget);
 function mobileCityLOD(){
- return mobile&&realGL&&adaptiveGraphics&&!highMode;
+ return (mobile&&realGL&&adaptiveGraphics&&!highMode)||(turboBalance&&qualityMode==='balance');
 }
 function cityViewDistance(){
- const cap=mobileCityLOD()?(fastMode?68:94):graphics.view;
+ const cap=turboBalance&&qualityMode==='balance'?72:mobileCityLOD()?(fastMode?68:94):graphics.view;
  return renderRange(Math.min(cap,graphics.view),mobileCityLOD()?48:65);
 }
 function renderRange(limit,min){

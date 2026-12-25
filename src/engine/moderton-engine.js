@@ -430,6 +430,21 @@ const ModertonEngine = (() => {
   return {reset,stamp,hides,fullyCovered:()=>covered===coverage.length};
  }
 
+ function streetBatch({memory,visible},items){
+  const n=items.length, size=24+6*n;
+  const offset=65536*memory.grow(Math.ceil((size*8+n*4)/65536));
+  const data=new Float64Array(memory.buffer,offset,size);
+  const ids=new Uint32Array(memory.buffer,offset+size*8,n);
+  items.forEach(({bounds:{a,b}},i)=>{
+   data.set(a,24+i*6);
+   data.set(b,27+i*6);
+  });
+  return (planes,x,z,radius2,visit)=>{
+   for(let i=0;i<6;i++)data.set(planes[i],4*i);
+   const count=visible(offset,n,x,z,radius2);
+   for(let i=0;i<count;i++)visit(items[ids[i]]);
+  };
+ }
  function createVisibilityTree(items){
   const leaves=items.map((item,order)=>({item,order,bounds:item.bounds}));
   function build(list){
@@ -646,5 +661,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, streetBatch, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();

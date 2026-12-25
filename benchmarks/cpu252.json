@@ -1,0 +1,39 @@
+{
+  "probe": "noDraw",
+  "wasm": true,
+  "turbo": false,
+  "title": "Moderton Life 252 — Джонсон, штат Модертон",
+  "bootMs": 15376,
+  "shops": {
+    "frames": 28,
+    "avgMs": 35.8,
+    "p95Ms": 57.3,
+    "fps": 27.9,
+    "avgCodeMs": 21.2,
+    "smoothedCpuMs": {
+      "worldCpuMs": 6.92,
+      "actorCpuMs": 7.75,
+      "shadowCpuMs": 0.31,
+      "trafficCpuMs": 1.42
+    },
+    "averageWorldTriangles": 358385,
+    "averageWidth": 1200,
+    "compiles": 0
+  },
+  "houses": {
+    "frames": 28,
+    "avgMs": 33.3,
+    "p95Ms": 37.9,
+    "fps": 30.1,
+    "avgCodeMs": 11.3,
+    "smoothedCpuMs": {
+      "worldCpuMs": 5.05,
+      "actorCpuMs": 2.04,
+      "shadowCpuMs": 0.23,
+      "trafficCpuMs": 0.84
+    },
+    "averageWorldTriangles": 224939,
+    "averageWidth": 1200,
+    "compiles": 0
+  }
+}
