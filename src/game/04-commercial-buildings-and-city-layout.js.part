@@ -605,6 +605,10 @@ function packSuburbStreet(start=0){
 // Exact float32 vertex packing; release temporary house geometry immediately.
 const bootMemoryAudit={houseRawBytes:0,housePackedBytes:0,streetUploadChunks:0,streetStagingPeakBytes:0,interiorRawBytes:0,interiorPackedBytes:0};
 function packHouseVertices(data){
+ if(typeof ModertonEngine!=='undefined'){
+  const result=ModertonEngine.packHouse(data);
+  if(result)return result;
+ }
  const n=data.length/10,xyz=new Float32Array(n*3),ids=new Uint16Array(n),dict=[],lookup=new Map(),links=[];
  const attr=new Float32Array(7),bits=new Uint32Array(attr.buffer);
  let previousId=0;

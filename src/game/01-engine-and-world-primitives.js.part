@@ -1,4 +1,6 @@
 (async()=>{'use strict';
+const bootWasm=window.modertonBoot?.wasm;
+if(bootWasm)try{ModertonEngine.useMeshKernel(bootWasm,window.modertonBoot.stats);}catch{}
 var cityAudio=null,cityLife=null;
 const npcDialogueAI=modertonDialogueAI();
 // Chrome on Windows can pay an extra resolve cost when compositing the game canvas.

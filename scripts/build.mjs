@@ -40,3 +40,15 @@ if (process.argv.includes('--check')) {
   writeFileSync(output, source);
   console.log('Built dist/game.js from ' + (files.length - 1) + ' game sections and Moderton Engine.');
 }
+
+// Content-addressed startup assets. Unchanged files survive release upgrades.
+import {createHash} from 'node:crypto';
+const loader=new URL('src/loading.js',root);
+const script=readFileSync(loader,'utf8');
+const paths=JSON.parse(script.match(/^const modules=(.*);$/m)[1]).map(m=>m.src.split('?')[0]);
+paths.push('./dist/visibility.wasm');
+const hashes=Object.fromEntries(paths.map(path=>[path,createHash('sha256').update(readFileSync(new URL(path,root))).digest('hex')]));
+const updated=script.replace(/^const digests=.*;$/m,'const digests='+JSON.stringify(hashes)+';');
+if(process.argv.includes('--check')){
+ if(updated!==script)throw Error('Stale loading manifest');
+}else writeFileSync(loader,updated);

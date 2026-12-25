@@ -1,6 +1,6 @@
 (()=>{'use strict';
 const screen=document.getElementById('modertonBoot'),status=document.getElementById('mlBootStatus'),percent=document.getElementById('mlBootPercent'),fill=document.getElementById('mlBootFill'),track=document.getElementById('mlBootTrack'),step=document.getElementById('mlBootStep'),detail=document.getElementById('mlBootDetail'),errorBox=document.getElementById('mlBootError');
-const modules=[{"src":"./config/graphics.js","label":"Настройки графики"},{"src":"./src/rendering/world-shaders.js?v=231","label":"Шейдеры и освещение"},{"src":"./src/data/storefront-art.js","label":"Материалы города"},{"src":"./src/data/dialogue.js","label":"База диалогов"},{"src":"./assets/audio/voice/index.js","label":"Библиотека голосов"},{"src":"./src/audio/voice.js","label":"Звуковой движок"},{"src":"./src/rendering/furniture.js?v=231","label":"Модели мебели"},{"src":"./src/rendering/interior-trim.js?v=231","label":"Интерьеры зданий"},{"src":"./src/rendering/church.js?v=141","label":"Архитектура церкви"},{"src":"./src/ai/dialogue.js?v=232","label":"Память и нейросеть"},{"src":"./dist/game.js?v=252","label":"Moderton Engine"}];
+const modules=[{"src":"./config/graphics.js","label":"Настройки графики"},{"src":"./src/rendering/world-shaders.js?v=231","label":"Шейдеры и освещение"},{"src":"./src/data/storefront-art.js","label":"Материалы города"},{"src":"./src/data/dialogue.js","label":"База диалогов"},{"src":"./assets/audio/voice/index.js","label":"Библиотека голосов"},{"src":"./src/audio/voice.js","label":"Звуковой движок"},{"src":"./src/rendering/furniture.js?v=231","label":"Модели мебели"},{"src":"./src/rendering/interior-trim.js?v=231","label":"Интерьеры зданий"},{"src":"./src/rendering/church.js?v=141","label":"Архитектура церкви"},{"src":"./src/ai/dialogue.js?v=232","label":"Память и нейросеть"},{"src":"./dist/game.js?v=253","label":"Moderton Engine"}];
 let phase=0,finished=false,failed=false;
 
 // Loading soundtrack is independent of the engine and never delays boot.
@@ -54,20 +54,77 @@ document.getElementById('mlBootRetry').addEventListener('click',()=>location.rel
 window.modertonBoot={stage,fail,ready(){if(finished||failed)return;stage(14,'Город готов','Первый кадр отрисован');finished=true;bootSound.fade();screen.setAttribute('aria-busy','false');screen.classList.add('ml-boot-out');setTimeout(()=>{screen.hidden=true;},450);}};
 window.addEventListener('error',e=>{if(finished||failed)return;if(e.target instanceof HTMLScriptElement||e instanceof ErrorEvent)fail('Не удалось загрузить или выполнить компонент игры. Попробуйте перезапуск.');},true);
 window.addEventListener('unhandledrejection',()=>{if(!finished&&!failed)fail('Ошибка при подготовке игрового мира. Попробуйте перезапуск.');});
-function preloadModules(){
- for(const {src} of modules){
-  const link=document.createElement('link');
-  link.rel='preload';link.as='script';link.href=src;
-  document.head.appendChild(link);
+const digests={"./config/graphics.js":"973bdecff6fa70087670895e1a5ab6c121c19c66d3b92787cb00facb4c9307ea","./src/rendering/world-shaders.js":"71a6c79f2a0d1bf9f14b304a2cb9460f7022b4ddfb773530326746fafb7a558e","./src/data/storefront-art.js":"158fec4985cb16667222db24cf0654edd561e6f438f44bdb9941c6b6b3194740","./src/data/dialogue.js":"72e49c6752c9a5ce4eddebb474d025e3561ad8a7b8579de5659f6d38f22e4576","./assets/audio/voice/index.js":"85f0854f32af3f9c6320ec50f040b81f8888116edac729fd1dad75d768a60dd6","./src/audio/voice.js":"6107094aeb3dc3b9165427597a0fd4784560ed14af0c8497b4990c33cd05cfd3","./src/rendering/furniture.js":"9193244a2ea45775491d3304a949b5887f60340e52638ad5be40191cb71ee5ad","./src/rendering/interior-trim.js":"8e427201681c59b5c8a953480b6b5f4a4983dc43c0aa2f150d6f771da63ac782","./src/rendering/church.js":"4d6253b3798b074bfccf00d7c82ce1f83a529538e698f9479b87c209d9e1bb34","./src/ai/dialogue.js":"7be7f48016d7834adb159db298ce495b9faf69577d5d6ffebe382291c27adabd","./dist/game.js":"8258481e65c05759941cd95ac258729001fa53f252acc2e928788747b0c69e90","./dist/visibility.wasm":"df06ad92e01d34ab122568d37a960f809cec1d60fa8326f7f7f286d7f8ddcd9d"};
+const options=new URLSearchParams(location.search);
+const stats=window.modertonBoot.stats={hits:0,meshes:0};
+const wasmPath='./dist/visibility.wasm';
+const cacheName='moderton-boot-'+location.pathname.replace(/[^/]*$/,'');
+const cacheReady=options.get('cache')!=='0'&&window.isSecureContext&&'caches' in window
+ ? caches.open(cacheName).catch(()=>null):Promise.resolve(null);
+async function asset(src){
+ const path=src.split('?')[0],digest=digests[path];
+ if(!digest||!window.crypto?.subtle)return null;
+ const url=new URL(path+'?v='+digest,location.href).href;
+ const cache=await cacheReady;
+ async function verified(response){
+  if(!response?.ok)return null;
+  const bytes=await response.arrayBuffer();
+  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  return Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')===digest?bytes:null;
  }
+ if(cache){
+  try{
+   const bytes=await verified(await cache.match(url));
+   if(bytes){stats.hits++;return bytes;}
+  }catch{}
+ }
+ const bytes=await verified(await fetch(url));
+ if(bytes&&cache)cache.put(url,new Response(bytes)).catch(()=>{});
+ return bytes;
 }
-function load(module){return new Promise((resolve,reject)=>{const el=document.createElement('script');el.src=module.src;el.async=false;el.onload=resolve;el.onerror=()=>reject(Error(module.label));document.body.appendChild(el);});}
-async function boot(){try{for(let i=0;i<modules.length;i++){if(failed)return;stage(i+1,modules[i].label,'Загрузка компонента');await load(modules[i]);}}catch(e){fail('Не удалось загрузить компонент: '+e.message);}}
+async function prepare(module){
+ const bytes=await asset(module.src).catch(()=>null);
+ if(bytes)module.blob=URL.createObjectURL(new Blob([bytes],{type:'text/javascript'}));
+}
+async function prepareRust(){
+ if(typeof WebAssembly==='undefined'||options.get('wasm')==='0')return;
+ const bytes=window.crypto?.subtle?await asset(wasmPath):await (await fetch(wasmPath+'?v=253')).arrayBuffer();
+ if(bytes)window.modertonBoot.wasm=await WebAssembly.compile(bytes);
+}
+function load(module){
+ return new Promise((resolve,reject)=>{
+  const el=document.createElement('script');
+  el.src=module.blob||module.src;el.async=false;
+  el.onload=()=>{if(module.blob)URL.revokeObjectURL(module.blob);resolve();};
+  el.onerror=()=>reject(Error(module.label));
+  document.body.appendChild(el);
+ });
+}
+// Keep unchanged files across releases, dropping superseded content only.
+cacheReady.then(async cache=>{
+ if(!cache)return;
+ const active=new Set(Object.entries(digests).map(([path,v])=>new URL(path+'?v='+v,location.href).href));
+ for(const request of await cache.keys())if(!active.has(request.url))await cache.delete(request);
+}).catch(()=>{});
+const rustReady=prepareRust().catch(()=>{});
+const pending=modules.map(module=>prepare(module).catch(()=>{}));
+async function boot(){
+ try{
+  for(let i=0;i<modules.length;i++){
+   if(failed)return;
+   stage(i+1,modules[i].label,'Загрузка компонента');
+   await pending[i];
+   // Never hold up startup for an unavailable optional accelerator.
+   if(i===modules.length-1)await Promise.race([rustReady,new Promise(r=>setTimeout(r,150))]);
+   await load(modules[i]);
+  }
+ }catch(e){fail('Не удалось загрузить компонент: '+e.message);}
+}
 stage(0,'Запуск симуляции','');
 const playButton=document.getElementById('mlIntroPlay');
 let started=false;
 intro.classList.add('ml-intro-active');
-preloadModules();
+
 playButton.addEventListener('click',()=>{
  if(started||failed)return;
  started=true;playButton.disabled=true;screen.setAttribute('aria-busy','true');screen.classList.remove('ml-await-play');scheduleFit();
@@ -75,10 +132,7 @@ playButton.addEventListener('click',()=>{
  void bootSound.play();
 
  intro.classList.add('ml-intro-finish');
- setTimeout(()=>{
-  intro.hidden=true;
-  if(failed)return;
-  if(document.hidden)boot();else requestAnimationFrame(()=>requestAnimationFrame(boot));
- },350);
+ setTimeout(()=>{intro.hidden=true;},350);
+ requestAnimationFrame(boot);
 });
 })();

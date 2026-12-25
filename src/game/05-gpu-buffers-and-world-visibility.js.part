@@ -260,12 +260,9 @@ if(!fallback){
 }
 packedSuburbStreet.length=0;S.length=0;
 const queryStreetChunks=ModertonEngine.createVisibilityTree(streetChunks);
-if(!fallback&&typeof WebAssembly!=='undefined'&&new URLSearchParams(location.search).get('wasm')!=='0'){
- fetch('./dist/visibility.wasm?v=252')
-  .then(response=>response.arrayBuffer())
-  .then(bytes=>WebAssembly.instantiate(bytes))
-  .then(({instance})=>{rustStreets=ModertonEngine.streetBatch(instance.exports,streetChunks);})
-  .catch(()=>{ /* Offline, CSP or unsupported wasm: retain the JS tree. */ });
+if(!fallback&&bootWasm){
+ try{rustStreets=ModertonEngine.streetBatch(new WebAssembly.Instance(bootWasm).exports,streetChunks);}
+ catch{ /* Keep using the JS tree. */ }
 }
 function appendShellGlass(out,glass){
  const seen=new Set();

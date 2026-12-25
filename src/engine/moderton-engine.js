@@ -318,9 +318,55 @@ const ModertonEngine = (() => {
   return {peak:peak+page.byteLength,emitted:finished.length,triangles:nextTriangle};
  }
 
+ let meshKernel=null,houseKernel=null;
+ function useMeshKernel(module,stats){
+  const {memory,index_mesh,pack_house}=new WebAssembly.Instance(module).exports;
+  const start=memory.buffer.byteLength;
+  function prepare(src,count,extra=0){
+   let slots=1;
+   while(slots<count*1.5)slots*=2;
+   const required=start+(11*count+slots+extra)*4;
+   if(required>memory.buffer.byteLength)memory.grow(Math.ceil((required-memory.buffer.byteLength)/65536));
+   const words=new Uint32Array(memory.buffer,start);
+   if(src instanceof Float32Array)words.set(new Uint32Array(src.buffer,src.byteOffset,src.length));
+   else new Float32Array(memory.buffer,start,src.length).set(src);
+   return {words,slots};
+  }
+  houseKernel=(src,count)=>{
+   const {words,slots}=prepare(src,count,7*Math.min(count,65536));
+   const used=pack_house(start,count,slots);
+   stats.packed=(stats.packed||0)+1;
+   const byteLength=count*14+used*28;
+   if(!used||byteLength>=src.length*4)return src instanceof Float32Array?src:new Float32Array(src);
+   const xyz=new Float32Array(words.slice(0,count*3).buffer);
+   const ids=new Uint16Array(memory.buffer,start+count*40,count).slice();
+   const attributes=new Float32Array(memory.buffer,start+(count*11+slots)*4,used*7).slice();
+   return {xyz,ids,attributes,length:src.length,byteLength};
+  };
+  meshKernel=(src,count)=>{
+   const {words,slots}=prepare(src,count);
+   const used=index_mesh(start,count,slots);
+   stats.meshes++;
+   const byteLength=used*40+count*(used<=65536?2:4);
+   if(byteLength>=src.byteLength)return null;
+   const ids=words.subarray(src.length,src.length+count);
+   return {vertices:new Float32Array(words.slice(0,used*10).buffer),
+    indices:used<=65536?new Uint16Array(ids):ids.slice(),byteLength};
+  };
+ }
+ function packHouse(src){
+  const n=src.length/10;
+  if(houseKernel&&n>=90&&n<=262144&&Number.isInteger(n)){
+   try{return houseKernel(src,n);}catch{houseKernel=null;}
+  }
+  return null;
+ }
  function indexMesh(src, allowWideIndices) {
   const stride = 10, count = src.length / stride;
   if (count < 90 || (!allowWideIndices && count > 65535)) return null;
+  if(meshKernel&&Number.isInteger(count)&&count<=262144){
+   try{return meshKernel(src,count);}catch{meshKernel=null;}
+  }
   const bits = new Uint32Array(src.buffer, src.byteOffset, src.length);
   const unique = new Float32Array(src.length);
   const uniqueBits = new Uint32Array(unique.buffer);
@@ -661,5 +707,5 @@ const ModertonEngine = (() => {
   return {indexExtension,vaoExtension,indices,audit,uploadDynamic,uploadStatic,deleteStaticBuffer,draw};
  }
 
- return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, indexMesh, compileScenery, createOcclusionMask, streetBatch, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
+ return Object.freeze({ version: '1.0', indexRectangles, createCollisionIndex, createBootScheduler, createFramePacer, sampleWalk, orderResidents, createResidentScheduler, createGridRouter, compileStreetPages, useMeshKernel, packHouse, indexMesh, compileScenery, createOcclusionMask, streetBatch, createVisibilityTree, screenCopyRect, createResolutionGovernor, createWebGLMeshStore });
 })();
