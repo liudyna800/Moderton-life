@@ -577,8 +577,31 @@ function citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe){
   [side*(.029+.010*movement),1.553+.008*movement,.128];
  reachCitizenHand(shoulder,elbow,wrist,target,side,weight);
 }
-function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p),idle=citizenIdleStance(n,p,speechClock);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
- function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
+// Write directly to the uniform buffer. Keep rotation in double precision
+// until the final Float32 assignment, including the translated origin.
+const boneX=[1,0,0],boneY=[0,1,0],boneZ=[0,0,1];
+function writeBone(out,i,n,p,W,H,cs,sn,origin,X=boneX,Y=boneY,Z=boneZ,sy=1){
+ for(let axis=0;axis<4;axis++){
+  const v=axis===0?X:axis===1?Y:axis===2?Z:origin;
+  const scale=axis===1?sy:1;
+  const x=v[0]*scale*W,y=v[1]*scale*H,z=v[2]*scale*W;
+  const rx=p.lying?x*cs-y*sn:x*cs+z*sn;
+  const ry=p.lying?z:y;
+  const rz=p.lying?-x*sn-y*cs:-x*sn+z*cs;
+  if(axis===3){
+   out[i+3]=(p.rx??n.x)+rx;
+   out[i+7]=p.ground+ry;
+   out[i+11]=(p.rz??n.z)+rz;
+  }else{
+   const base=i+axis*4;
+   out[base]=rx;out[base+1]=ry;out[base+2]=rz;
+  }
+ }
+}
+function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p),idle=citizenIdleStance(n,p,speechClock);let index=0;
+ function bone(origin,X,Y,Z,sy){
+  writeBone(boneData,index++*12,n,p,W,H,cs,sn,origin,X,Y,Z,sy);
+ }
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
  const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?.kind??(n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null),t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.75,1.42,2.05):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath-idle.drop+idle.breathe,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit)+idle.twist;
  const crouch=action==='laces'?gesture(.98,3.62,4.42):0,frontShoe=n.id%2?1:-1;

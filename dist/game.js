@@ -627,6 +627,7 @@ const ModertonEngine = (() => {
 
  function createWebGLMeshStore(gl,hasContext,locations){
   const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
+  const multi=hasContext?gl.getExtension('WEBGL_multi_draw'):null;
   const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
   const indices=new WeakMap(),vaos=new WeakMap();
   const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
@@ -674,7 +675,7 @@ const ModertonEngine = (() => {
    indices.delete(buffer);
   }
 
-  function draw(buffer,count){
+  function draw(buffer,count,ranges=null){
    if(!count||!buffer||!hasContext)return;
    const index=indices.get(buffer);
    const vao=vaos.get(buffer);
@@ -696,7 +697,24 @@ const ModertonEngine = (() => {
     }
     if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);
    }
-   if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
+   if(ranges){
+    const {starts,counts,length}=ranges;
+    // Scratch starts are overwritten on each call. Element offsets are bytes.
+    if(index){
+     const bytes=index.type===gl.UNSIGNED_SHORT?2:4;
+     for(let i=0;i<length;i++)starts[i]*=bytes;
+    }
+    if(multi&&length>1){
+     if(index)multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,index.type,starts,0,length);
+     else multi.multiDrawArraysWEBGL(gl.TRIANGLES,starts,0,counts,0,length);
+    }else{
+     for(let i=0;i<length;i++){
+      if(index)gl.drawElements(gl.TRIANGLES,counts[i],index.type,starts[i]);
+      else gl.drawArrays(gl.TRIANGLES,starts[i],counts[i]);
+     }
+     audit.drawCalls+=length-1;
+    }
+   }else if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
    else gl.drawArrays(gl.TRIANGLES,0,count/10);
    if(vaoExtension)vaoExtension.bindVertexArrayOES(null);
    if(index&&!vaos.has(buffer))gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);
@@ -4510,8 +4528,52 @@ for(const [x,z,dx,dz] of [
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 let rustStreets=null;
 const streetChunks=[];
+// Preserve primitive order and triangle boundaries. Indexing in indexMesh
+// changes vertex storage, never the sequence of the source triangles.
+const blockVertices=96*3;
+function meshBlocks(data){
+ const stride=blockVertices*10;
+ if(data.length<stride*2)return null;
+ const boxes=new Float32Array(Math.ceil(data.length/stride)*6);
+ for(let i=0,k=0;i<data.length;i+=stride,k+=6){
+  let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
+  const end=Math.min(i+stride,data.length);
+  for(let j=i;j<end;j+=10){
+   x=Math.min(x,data[j]);y=Math.min(y,data[j+1]);z=Math.min(z,data[j+2]);
+   X=Math.max(X,data[j]);Y=Math.max(Y,data[j+1]);Z=Math.max(Z,data[j+2]);
+  }
+  boxes[k]=x;boxes[k+1]=y;boxes[k+2]=z;
+  boxes[k+3]=X;boxes[k+4]=Y;boxes[k+5]=Z;
+ }
+ return boxes;
+}
+const ranges={starts:new Int32Array(64),counts:new Int32Array(64),length:0};
+function drawVisible(buf,count,boxes,planes){
+ if(!boxes||!count)return draw(buf,count);
+ const total=count/10;
+ if(ranges.starts.length<boxes.length/6){
+  ranges.starts=new Int32Array(boxes.length/6);
+  ranges.counts=new Int32Array(boxes.length/6);
+ }
+ const {starts,counts}=ranges;
+ let end=-1,n=0,submitted=0;
+ for(let k=0,start=0;k<boxes.length;k+=6,start+=blockVertices){
+  // Expand slightly to cover rounding during the GPU transform.
+  if(!boxInFrustum(planes,boxes[k]-.02,boxes[k+1]-.02,boxes[k+2]-.02,
+      boxes[k+3]+.02,boxes[k+4]+.02,boxes[k+5]+.02))continue;
+  const size=Math.min(blockVertices,total-start);
+  if(end===start)counts[n-1]+=size;
+  else{starts[n]=start;counts[n++]=size;}
+  submitted+=size;end=start+size;
+ }
+ if(submitted===total)return draw(buf,count);
+ renderStats.skippedTriangles+=(total-submitted)/3;
+ if(!n)return;
+ ranges.length=n;
+ worldMeshStore.draw(resolveWorldStatic(buf),submitted*10,ranges);
+}
 function streetChunk(ar){
- const chunk={buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
+ const chunk={blocks:meshBlocks(ar),buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
  if(!mobile)return chunk;
  const depth=[];
  // A handful of large road and pavement triangles can cover most of a
@@ -4679,6 +4741,7 @@ for(const b of buildings)for(const f of b.floors){
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh,packed):f.mesh;
+f.commonBlocks=meshBlocks(common);
 if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
  const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
  const shellHead=f.exteriorFaces?apartmentExterior(f):slice(0,f.shellEnd);
@@ -4691,6 +4754,7 @@ if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);
  if(shellTail)shell.set(shellTail,shellHead.length);
  shell.set(extras,shellHead.length+(shellTail?.length||0));
  f.exteriorFaces=null;
+ f.shellBlocks=meshBlocks(shell);
  f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell,true);
 }f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){
@@ -8542,8 +8606,31 @@ function citizenHandGesture(n,side,shoulder,elbow,wrist,crouch,frontShoe){
   [side*(.029+.010*movement),1.553+.008*movement,.128];
  reachCitizenHand(shoulder,elbow,wrist,target,side,weight);
 }
-function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p),idle=citizenIdleStance(n,p,speechClock);let index=0;const trans=(v)=>p.lying?[v[0]*W*cs-v[1]*H*sn,v[2]*W,-v[0]*W*sn-v[1]*H*cs]:[v[0]*W*cs+v[2]*W*sn,v[1]*H,-v[0]*W*sn+v[2]*W*cs];
- function bone(origin,X=[1,0,0],Y=[0,1,0],Z=[0,0,1],sy=1){const x=trans(X),y=trans(Y.map(v=>v*sy)),z=trans(Z),o=trans(origin);boneData.set([x[0],x[1],x[2],(p.rx??n.x)+o[0],y[0],y[1],y[2],p.ground+o[1],z[0],z[1],z[2],(p.rz??n.z)+o[2]],index*12);index++;}
+// Write directly to the uniform buffer. Keep rotation in double precision
+// until the final Float32 assignment, including the translated origin.
+const boneX=[1,0,0],boneY=[0,1,0],boneZ=[0,0,1];
+function writeBone(out,i,n,p,W,H,cs,sn,origin,X=boneX,Y=boneY,Z=boneZ,sy=1){
+ for(let axis=0;axis<4;axis++){
+  const v=axis===0?X:axis===1?Y:axis===2?Z:origin;
+  const scale=axis===1?sy:1;
+  const x=v[0]*scale*W,y=v[1]*scale*H,z=v[2]*scale*W;
+  const rx=p.lying?x*cs-y*sn:x*cs+z*sn;
+  const ry=p.lying?z:y;
+  const rz=p.lying?-x*sn-y*cs:-x*sn+z*cs;
+  if(axis===3){
+   out[i+3]=(p.rx??n.x)+rx;
+   out[i+7]=p.ground+ry;
+   out[i+11]=(p.rz??n.z)+rz;
+  }else{
+   const base=i+axis*4;
+   out[base]=rx;out[base+1]=ry;out[base+2]=rz;
+  }
+ }
+}
+function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.build,cs=Math.cos(p.heading),sn=Math.sin(p.heading),walk=p.walk,phase=p.phase,bob=-(p.hipDrop||0);const kind=cityPoseKind(n,p),idle=citizenIdleStance(n,p,speechClock);let index=0;
+ function bone(origin,X,Y,Z,sy){
+  writeBone(boneData,index++*12,n,p,W,H,cs,sn,origin,X,Y,Z,sy);
+ }
  function segment(low,high){const delta=high.map((v,i)=>v-low[i]),len=Math.hypot(...delta)||.001,Y=delta.map(v=>v/len),X=norm(cross(Y,[0,0,1])),Z=cross(X,Y);bone(low,X,Y,Z,len);}
  const sit=p.sit||0,seatHip=p.seat?.hipY||.51,drop=(.88-seatHip/H)*sit;const mix=(a,b)=>a+(b-a)*sit,action=n.streetGesture?.kind??(n.arrived&&!n.path.length&&!p.lying?n.task?.mode:null),t=n.streetGesture?.t??n.activity??0;const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};const gesture=(rise,hold,end)=>smooth(t/rise)*(1-smooth((t-hold)/(end-hold)));const nod=action==='spit'?.27*gesture(.75,1.42,2.05):action==='trash'?.09*gesture(.7,1.8,2.65):0;const breath=.005*Math.sin(citizenRenderTime*.002+n.id*.73)*(1-walk)*(1-sit)*(!p.lying);const by=bob*(1-sit)-drop+breath-idle.drop+idle.breathe,turn=(.074*Math.sin(phase)+(p.turn||0)*.075)*walk*(1-sit)+idle.twist;
  const crouch=action==='laces'?gesture(.98,3.62,4.42):0,frontShoe=n.id%2?1:-1;
@@ -10439,7 +10526,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 253</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 254</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -10939,7 +11026,7 @@ const planes=frustum(m);
 renderPassStats.skippedMirrors=0;renderPassStats.waterCopyPixels=0;renderPassStats.skySkipped=false;
 const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,planes);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
+const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={skippedTriangles:0,chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
 const visibleFloors=[],{occluders,hidden,streets}=sceneVisibility(eye,m,planes,inside);
 const rigidProgram=fastMode?fixedWorldProgram:qualityMode==='balance'?balanceRigidProgram:null;
 const animatedProgram=rigidProgram?prog:null;
@@ -10951,7 +11038,7 @@ if(animatedProgram){
 try{
 renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
 for(const chunk of streets){
- draw(chunk.buffer,chunk.count);
+ drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
  renderStats.chunks++;renderStats.triangles+=chunk.count/30;
 }
 const viewDistance=cityViewDistance(),compactCity=mobileCityLOD();
@@ -10984,7 +11071,7 @@ for(const b of buildings){
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
   if((b.centralRetail||b.station)){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
   const commonCount=shell?count:(f.commonCount??count);
-  draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
+  drawVisible(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount,shell?f.shellBlocks:f.commonBlocks,planes);
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
    if(!inFrustum(part.bounds,planes)||hidden(part.bounds)){
@@ -10995,6 +11082,7 @@ for(const b of buildings){
   }
  }
 }
+renderStats.triangles-=renderStats.skippedTriangles;
 }finally{
  if(animatedProgram){
   bindWorldProgram(animatedProgram);

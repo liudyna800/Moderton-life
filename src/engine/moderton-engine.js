@@ -627,6 +627,7 @@ const ModertonEngine = (() => {
 
  function createWebGLMeshStore(gl,hasContext,locations){
   const indexExtension=hasContext?gl.getExtension('OES_element_index_uint'):null;
+  const multi=hasContext?gl.getExtension('WEBGL_multi_draw'):null;
   const vaoExtension=hasContext?gl.getExtension('OES_vertex_array_object'):null;
   const indices=new WeakMap(),vaos=new WeakMap();
   const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
@@ -674,7 +675,7 @@ const ModertonEngine = (() => {
    indices.delete(buffer);
   }
 
-  function draw(buffer,count){
+  function draw(buffer,count,ranges=null){
    if(!count||!buffer||!hasContext)return;
    const index=indices.get(buffer);
    const vao=vaos.get(buffer);
@@ -696,7 +697,24 @@ const ModertonEngine = (() => {
     }
     if(index)gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index.ib);
    }
-   if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
+   if(ranges){
+    const {starts,counts,length}=ranges;
+    // Scratch starts are overwritten on each call. Element offsets are bytes.
+    if(index){
+     const bytes=index.type===gl.UNSIGNED_SHORT?2:4;
+     for(let i=0;i<length;i++)starts[i]*=bytes;
+    }
+    if(multi&&length>1){
+     if(index)multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,index.type,starts,0,length);
+     else multi.multiDrawArraysWEBGL(gl.TRIANGLES,starts,0,counts,0,length);
+    }else{
+     for(let i=0;i<length;i++){
+      if(index)gl.drawElements(gl.TRIANGLES,counts[i],index.type,starts[i]);
+      else gl.drawArrays(gl.TRIANGLES,starts[i],counts[i]);
+     }
+     audit.drawCalls+=length-1;
+    }
+   }else if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
    else gl.drawArrays(gl.TRIANGLES,0,count/10);
    if(vaoExtension)vaoExtension.bindVertexArrayOES(null);
    if(index&&!vaos.has(buffer))gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);

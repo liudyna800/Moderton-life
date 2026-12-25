@@ -233,7 +233,7 @@ const planes=frustum(m);
 renderPassStats.skippedMirrors=0;renderPassStats.waterCopyPixels=0;renderPassStats.skySkipped=false;
 const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,planes);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
+const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={skippedTriangles:0,chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
 const visibleFloors=[],{occluders,hidden,streets}=sceneVisibility(eye,m,planes,inside);
 const rigidProgram=fastMode?fixedWorldProgram:qualityMode==='balance'?balanceRigidProgram:null;
 const animatedProgram=rigidProgram?prog:null;
@@ -245,7 +245,7 @@ if(animatedProgram){
 try{
 renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
 for(const chunk of streets){
- draw(chunk.buffer,chunk.count);
+ drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
  renderStats.chunks++;renderStats.triangles+=chunk.count/30;
 }
 const viewDistance=cityViewDistance(),compactCity=mobileCityLOD();
@@ -278,7 +278,7 @@ for(const b of buildings){
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
   if((b.centralRetail||b.station)){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
   const commonCount=shell?count:(f.commonCount??count);
-  draw(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount);
+  drawVisible(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount,shell?f.shellBlocks:f.commonBlocks,planes);
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
    if(!inFrustum(part.bounds,planes)||hidden(part.bounds)){
@@ -289,6 +289,7 @@ for(const b of buildings){
   }
  }
 }
+renderStats.triangles-=renderStats.skippedTriangles;
 }finally{
  if(animatedProgram){
   bindWorldProgram(animatedProgram);

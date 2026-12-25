@@ -235,8 +235,52 @@ for(const [x,z,dx,dz] of [
 // Count and allocate exact-sized typed chunks; avoid another huge array of JS numbers.
 let rustStreets=null;
 const streetChunks=[];
+// Preserve primitive order and triangle boundaries. Indexing in indexMesh
+// changes vertex storage, never the sequence of the source triangles.
+const blockVertices=96*3;
+function meshBlocks(data){
+ const stride=blockVertices*10;
+ if(data.length<stride*2)return null;
+ const boxes=new Float32Array(Math.ceil(data.length/stride)*6);
+ for(let i=0,k=0;i<data.length;i+=stride,k+=6){
+  let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
+  const end=Math.min(i+stride,data.length);
+  for(let j=i;j<end;j+=10){
+   x=Math.min(x,data[j]);y=Math.min(y,data[j+1]);z=Math.min(z,data[j+2]);
+   X=Math.max(X,data[j]);Y=Math.max(Y,data[j+1]);Z=Math.max(Z,data[j+2]);
+  }
+  boxes[k]=x;boxes[k+1]=y;boxes[k+2]=z;
+  boxes[k+3]=X;boxes[k+4]=Y;boxes[k+5]=Z;
+ }
+ return boxes;
+}
+const ranges={starts:new Int32Array(64),counts:new Int32Array(64),length:0};
+function drawVisible(buf,count,boxes,planes){
+ if(!boxes||!count)return draw(buf,count);
+ const total=count/10;
+ if(ranges.starts.length<boxes.length/6){
+  ranges.starts=new Int32Array(boxes.length/6);
+  ranges.counts=new Int32Array(boxes.length/6);
+ }
+ const {starts,counts}=ranges;
+ let end=-1,n=0,submitted=0;
+ for(let k=0,start=0;k<boxes.length;k+=6,start+=blockVertices){
+  // Expand slightly to cover rounding during the GPU transform.
+  if(!boxInFrustum(planes,boxes[k]-.02,boxes[k+1]-.02,boxes[k+2]-.02,
+      boxes[k+3]+.02,boxes[k+4]+.02,boxes[k+5]+.02))continue;
+  const size=Math.min(blockVertices,total-start);
+  if(end===start)counts[n-1]+=size;
+  else{starts[n]=start;counts[n++]=size;}
+  submitted+=size;end=start+size;
+ }
+ if(submitted===total)return draw(buf,count);
+ renderStats.skippedTriangles+=(total-submitted)/3;
+ if(!n)return;
+ ranges.length=n;
+ worldMeshStore.draw(resolveWorldStatic(buf),submitted*10,ranges);
+}
 function streetChunk(ar){
- const chunk={buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
+ const chunk={blocks:meshBlocks(ar),buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
  if(!mobile)return chunk;
  const depth=[];
  // A handful of large road and pavement triangles can cover most of a
@@ -404,6 +448,7 @@ for(const b of buildings)for(const f of b.floors){
  if((b.centralRetail||b.station)&&f.mesh.length>trimStart)f.retailRenderSpans.push({name:'interior trim',renderStart:trimStart,renderEnd:f.mesh.length});
  f.bounds=meshBounds(f.mesh);f.count=f.mesh.length;if((b.centralRetail||b.station))retailRenderAudit.sourceTriangles+=f.count/30;
 const common=!fallback?createRoomRenderBuffers(b,f,f.mesh,packed):f.mesh;
+f.commonBlocks=meshBlocks(common);
 if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);bootMemoryAudit.interiorRawBytes+=common.length*4;bootMemoryAudit.interiorPackedBytes+=f.privateInteriorData.byteLength;f.buffer=null;}else f.buffer=worldStaticBuffer(common);if(!fallback){
  const slice=f.mesh instanceof Float32Array?f.mesh.subarray.bind(f.mesh):f.mesh.slice.bind(f.mesh);
  const shellHead=f.exteriorFaces?apartmentExterior(f):slice(0,f.shellEnd);
@@ -416,6 +461,7 @@ if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);
  if(shellTail)shell.set(shellTail,shellHead.length);
  shell.set(extras,shellHead.length+(shellTail?.length||0));
  f.exteriorFaces=null;
+ f.shellBlocks=meshBlocks(shell);
  f.shellCount=shell.length;f.shellBounds=meshBounds(shell);f.shellBuffer=worldStaticBuffer(shell,true);
 }f.mesh=null;
  if((b.centralRetail||b.station)&&!fallback){

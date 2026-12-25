@@ -106,6 +106,13 @@ float hash(vec3 p){
  p+=dot(p,p.yzx+19.19);
  return fract((p.x+p.y)*p.z);
 }
+// At integral z, the upper four corners have zero weight.
+float planeNoise(vec3 p){
+ vec3 i=floor(p);
+ vec2 f=fract(p.xy);f=f*f*(3.-2.*f);
+ return mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),
+            mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y);
+}
 float noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 // World-space material relief. Fade small features before they can shimmer.
 float materialEdge(vec2 cell){
@@ -247,14 +254,14 @@ if(vGlow>.225&&vGlow<.255){
   float u=abs(n.x)>.85?vPos.z:vPos.x;
   float v=abs(n.y)>.7?vPos.z:vPos.y;
   float grainline=sin(v*83.+sin(u*4.7)*1.4+sin(u*13.1+v*5.3)*.8);
-  float natural=noise3(vec3(u*2.3,v*37.,7.));
+  float natural=planeNoise(vec3(u*2.3,v*37.,7.));
   material*=1.+fade*(.085*grainline+.14*(natural-.5));
  }else if(vGlow<.245){
   if(abs(n.y)<.3){
    float u=abs(n.x)>.7?vPos.z:vPos.x;
    vec2 uv=vec2(u/.74+mod(floor(vPos.y/.32),2.)*.5,vPos.y/.32);
    vec2 j=fract(uv);float edge=min(min(j.x,1.-j.x),min(j.y,1.-j.y));
-   float tone=noise3(vec3(floor(uv),3.));
+   float tone=hash(vec3(floor(uv),3.));
    material*=1.+fade*(.12*(tone-.5)-.17*(1.-smoothstep(.006,.022,edge)));
   }
  }else material*=1.+fade*(.085*(noise3(vPos*6.)-.5)+.045*(grain-.5));
@@ -281,7 +288,7 @@ if(uHigh>3.5&&vGlow>=0.&&vGlow<.14){
   float coverage=1.-smoothstep(7.,23.,range);
   float joint=1.-smoothstep(.013,.032+range*.0014,cellEdge);
   float bevel=smoothstep(.032,.048,cellEdge)*(1.-smoothstep(.05,.075,cellEdge));
-  float tone=noise3(vec3(floor(tile)*.69,8.));
+  float tone=planeNoise(vec3(floor(tile)*.69,8.));
   if(uHigh>4.5){
    float detailFade=1.-smoothstep(5.,24.,textureFootprint);
    float height=reliefHeight(tile,.035);
@@ -290,16 +297,16 @@ if(uHigh>3.5&&vGlow>=0.&&vGlow<.14){
    material*=1.-.30*(1.-height)*detailFade;
    baseColor*=mix(vec3(.90,.94,.99),vec3(1.05,1.025,.965),tone);
   }
-  float dust=noise3(vec3(vPos.xz*2.8,12.));
-  float aggregate=range<10.?noise3(vec3(vPos.xz*35.,21.)):.50;
+  float dust=planeNoise(vec3(vPos.xz*2.8,12.));
+  float aggregate=range<10.?planeNoise(vec3(vPos.xz*35.,21.)):.50;
   material*=1.+coverage*(-.31*joint+.13*bevel+.20*(tone-.5)+.19*(dust-.5)+.18*(aggregate-.5));
   baseColor*=mix(vec3(.95,.97,1.01),vec3(1.07,1.02,.94),tone);
  }else if(road&&range<37.){
   vec2 p=vPos.xz;
   float fade=1.-smoothstep(9.,37.,range);
-  float tar=noise3(vec3(p*.73,11.));
-  float oldRepairs=smoothstep(.47,.64,noise3(vec3(p*vec2(1.8,.31),4.)));
-  float grit=range<13.?noise3(vec3(p*31.,8.)):.50;
+  float tar=planeNoise(vec3(p*.73,11.));
+  float oldRepairs=smoothstep(.47,.64,planeNoise(vec3(p*vec2(1.8,.31),4.)));
+  float grit=range<13.?planeNoise(vec3(p*31.,8.)):.50;
   material*=1.+fade*(.29*(tar-.5)+.25*(grit-.5)-.16*oldRepairs);
  }else if(facade&&range<42.){
   float fade=1.-smoothstep(12.,42.,textureFootprint);
@@ -313,7 +320,7 @@ if(uHigh>3.5&&vGlow>=0.&&vGlow<.14){
   brick.x+=mod(floor(brick.y),2.)*.5;
   float mortar=(1.-smoothstep(.025,.069+range*.0013,materialEdge(brick)))*
    (1.-smoothstep(6.,19.,textureFootprint));
-  float block=noise3(vec3(floor(brick)*.65,6.));
+  float block=planeNoise(vec3(floor(brick)*.65,6.));
   if(uHigh>4.5){
    float chip=noise3(vPos*11.);
    float reliefFade=(1.-smoothstep(7.,22.,textureFootprint))*(.33+.67*clay);
@@ -466,7 +473,7 @@ bool wetWalk=uHigh>2.5&&vGlow>=0.&&vGlow<.1&&uInteriorBox.z<.1
  &&max(baseColor.r,max(baseColor.g,baseColor.b))-min(baseColor.r,min(baseColor.g,baseColor.b))<.17;
 if(uLite<.5&&uWet>.01&&n.y>.98&&(wetRoad||wetWalk)){
  vec2 pos=vPos.xz;float patches=sin(pos.x*1.29+sin(pos.y*.57))+sin(pos.y*.97+sin(pos.x*.73));
- if(uHigh>.5)patches+=.55*noise3(vec3(pos*.95,3.))+.20*noise3(vec3(pos*3.,7.));
+ if(uHigh>.5)patches+=.55*planeNoise(vec3(pos*.95,3.))+.20*planeNoise(vec3(pos*3.,7.));
  float water=smoothstep(.70,1.60,patches)*uWet;
  float sheen=.28+.62*pow(1.-abs(normalize(uEye-vPos).y),2.);
  vec3 reflectedSky=uFog*(.60+.30*uDay);
@@ -481,7 +488,7 @@ if(uLite<.5&&uWet>.01&&n.y>.98&&(wetRoad||wetWalk)){
   if(uHigh>2.5){
    float fine=sin(pos.x*17.+pos.y*11.-uWaterTime*7.)*sin(pos.y*13.-uWaterTime*5.)*(1.-smoothstep(5.,23.,textureFootprint));
    reflectedSky+=uSunTint*pow(glintI,54.)*solar*uDirect*(.08+.23*max(fine,0.));
-   float darkPatches=noise3(vec3(pos*2.4,11.));
+   float darkPatches=planeNoise(vec3(pos*2.4,11.));
    water=max(water,uWet*smoothstep(.52,.76,darkPatches)*.28);
   }
   vec4 light=texture2D(uCityLights,clamp((vPos.xz+reflected.xz*3.+110.)/280.,0.,1.));
@@ -493,7 +500,7 @@ if(uLite<.5&&uWet>.01&&n.y>.98&&(wetRoad||wetWalk)){
   float puddle=smoothstep(.46,.64,hollow+uWet*.12)*smoothstep(.16,.55,uWet);
   if(wetWalk){
    // Compact shallow pools form independently of the road's depressions.
-   float walkHollow=noise3(vec3(pos*vec2(.64,.52),17.))*.76+noise3(vec3(pos*1.75,31.))*.24;
+   float walkHollow=planeNoise(vec3(pos*vec2(.64,.52),17.))*.76+planeNoise(vec3(pos*1.75,31.))*.24;
    puddle=smoothstep(.51,.625,walkHollow+uWet*.095)*smoothstep(.24,.64,uWet);
    water*=.21;
    sheen=max(sheen,.70);
@@ -522,7 +529,7 @@ if(uLite<.5&&uWet>.01&&n.y>.98&&(wetRoad||wetWalk)){
  }
  c=mix(c*(1.-.22*uWet),reflectedSky,clamp(water*sheen,0.,.92));
 }
-float distanceToEye=length(vPos-uEye);
+float distanceToEye=textureRange;
 float fogColorMix=0.;
 vec3 scatteringColor=uFog;
 float fog=1.-exp(-distanceToEye*(.0021+.0024*(1.-uDay)));
