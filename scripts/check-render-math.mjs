@@ -19,8 +19,8 @@ for(let i=0;i<10000;i++){
  assert.deepEqual(actual,ref);
 }
 const mesh=part('05');
-const {drawVisible,meshBlocks}=Function('boxInFrustum','renderStats','draw','worldMeshStore','resolveWorldStatic',
- mesh.slice(mesh.indexOf('const blockVertices='),mesh.indexOf('function streetChunk('))+';return {drawVisible,meshBlocks}')(
+const {drawVisible,meshBlocks,blockVertices}=Function('boxInFrustum','renderStats','draw','worldMeshStore','resolveWorldStatic',
+ mesh.slice(mesh.indexOf('const blockVertices='),mesh.indexOf('function streetChunk('))+';return {drawVisible,meshBlocks,blockVertices}')(
  (_,x,y,z,X)=>X>=0, {skippedTriangles:0},(buf,count)=>buf.push([0,count/10]),
  {draw(buf,count,{starts,counts,length}){
   for(let i=0;i<length;i++)buf.push([starts[i],counts[i]]);
@@ -36,7 +36,12 @@ for(const size of [1,2,7,80,200]){
    }
   }
   drawVisible(actual,data.length,meshBlocks(data),[]);
-  assert.deepEqual(actual.flatMap(([i,n])=>Array.from({length:n},(_,k)=>i+k)),expected);
+  // Visible vertices keep their order. Extra ones only fill gaps of up to two blocks.
+  const sent=actual.flatMap(([i,n])=>Array.from({length:n},(_,k)=>i+k)),wanted=new Set(expected);
+  assert.ok(sent.every((v,i)=>!i||v>sent[i-1]));
+  assert.deepEqual(sent.filter(v=>wanted.has(v)),expected);
+  let extra=0;
+  for(const v of sent)assert.ok((extra=wanted.has(v)?0:extra+1)<=blockVertices*2);
  }
 }
 console.log('10000 bone transforms and ordered visible ranges OK');

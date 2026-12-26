@@ -60,7 +60,9 @@ function resolveWorldStatic(handle){
  const mesh=handle.indices?{vertices,indices:handle.indices,byteLength:handle.gpuBytes}:null;
  return retainWorldBuffer(handle,vertices,mesh,previousFrame);
 }
-const worldGpuLimit=(safeBoot?32:64)*1048576;
+// A turn of the camera on a busy street needs more than 64 MB. A smaller cache
+// uploads the same buildings again on every turn.
+const worldGpuLimit=(safeBoot?32:navigator.deviceMemory>=8?160:navigator.deviceMemory>=4?96:64)*1048576;
 function touchWorldBuffer(handle,previousFrame){
  if(worldStaticHot.delete(handle)){worldStaticHot.set(handle,true);return;}
  worldStaticCold.delete(handle);
@@ -269,7 +271,8 @@ function drawVisible(buf,count,boxes,planes){
   if(!boxInFrustum(planes,boxes[k]-.02,boxes[k+1]-.02,boxes[k+2]-.02,
       boxes[k+3]+.02,boxes[k+4]+.02,boxes[k+5]+.02))continue;
   const size=Math.min(blockVertices,total-start);
-  if(end===start)counts[n-1]+=size;
+  // Submitting a short off-screen gap costs less than another draw call.
+  if(n&&start-end<=blockVertices*2){counts[n-1]+=start-end+size;submitted+=start-end;}
   else{starts[n]=start;counts[n++]=size;}
   submitted+=size;end=start+size;
  }
@@ -588,6 +591,17 @@ function drawOccluderDepth(walls,m,streets){
   gl.useProgram(prog);
  }
  return wallCount;
+}
+// Bounded caches may release a buffer. Resolve it on every use.
+function worldMeshBuffer({b,part,shell}){
+ if(shell)return part.shellBuffer;
+ if(b.privateHouse)return privateInteriorBuffer(part);
+ return retailInteriorBuffer(part);
+}
+function drawWorldMesh(mesh,planes){
+ // Furniture is generated on first use and has no vertex count before that.
+ const buffer=worldMeshBuffer(mesh);
+ drawVisible(buffer,mesh.count??mesh.part.count,mesh.blocks,planes);
 }
 // The full-distance residential shell already writes opaque depth in
 // every window. The near model has transparent glass, so only use this
