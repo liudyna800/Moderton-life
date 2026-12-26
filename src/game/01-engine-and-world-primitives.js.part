@@ -420,7 +420,9 @@ const oldEastWalks=subtractSurfaces([{x:135,z:-83,w:80,d:4},{x:172.5,z:0,w:5,d:1
 // and no new building or household is created.
 const eastOccupied=[...civicRoadRects,...civicPaveRects,...oldEastWalks,
  {x:112.5,z:-66,w:35,d:26},{x:112.5,z:22.4,w:35,d:29.2},{x:147.5,z:22.4,w:35,d:29.2},
- {x:130,z:45,w:70,d:10},{x:130,z:38.5,w:70,d:3},{x:130,z:67.5,w:70,d:35}];
+ {x:130,z:45,w:70,d:10},{x:130,z:38.5,w:70,d:3},{x:130,z:67.5,w:70,d:35},
+ // Short links between the old street grid and the civic roads.
+ ...eastConnections.map(z=>({x:(roadEdge+100)/2,z,w:100-roadEdge,d:10}))];
 const eastVacantPlots=subtractSurfaces([{x:135,z:0,w:80,d:170}],[...eastOccupied,...eastInfillRoads]);
 const suburbAreas=[...suburbBlocks,...outerWalks,...oldEastWalks,...eastVacantPlots];
 // Static geometry index: exact rectangle tests, with no coordinate rounding of the result.
