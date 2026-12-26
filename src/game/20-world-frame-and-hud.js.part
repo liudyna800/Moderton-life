@@ -42,12 +42,14 @@ function streetParticles(visit,flat=false){
 function renderCityDetails(planes){
  const mesh=streetProps,t=speechClock,up=[0,1,0];
  const face=(a,b,c,color)=>tri(a,b,c,up,color,0,mesh);
- if(dist(player,{x:flagX,z:flagZ})<125&&inFrustum({a:[flagX-1,paveY+3,flagZ-1],b:[flagX+3,paveY+6,flagZ+1]},planes)){
-  for(let j=0;j<2;j++)for(let i=0;i<10;i++){
-   const point=(k,row)=>{const u=k/10;return [flagX+1.36*u,paveY+4.94-.38*row-.09*u*(1-weather.wind),flagZ+u*(.10+.18*weather.wind)*Math.sin(u*7-t*(2+weather.wind*3))];};
-   quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),[0,0,1],j?rgb('f3d047'):rgb('2875c9'),0,mesh);
+ if(dist(player,{x:flagX,z:flagZ})<125&&inFrustum({a:[flagX-1,paveY+3,flagZ-1],b:[flagX+6,paveY+6,flagZ+1]},planes)){
+  for(const flag of cityFlags)for(let j=0;j<2;j++)for(let i=0;i<10;i++){
+   const point=(k,row)=>{const u=k/10;return [flag.x+1.36*u,paveY+4.94-.38*row-.09*u*(1-weather.wind),flagZ+u*(.10+.18*weather.wind)*Math.sin(u*7-t*(2+weather.wind*3))];};
+   quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),[0,0,1],rgb(flag.bands[j]),0,mesh);
+   if(flag.stars&&j===0&&i<8&&i>1){const a=(i-2)*Math.PI/3,k=5+Math.cos(a)*1.9,h=1+Math.sin(a)*.62,q=point(k,h);for(const e of [-.012,.012])quad([q[0]-.035,q[1]-.035,q[2]+e],[q[0]+.035,q[1]-.035,q[2]+e],[q[0]+.035,q[1]+.035,q[2]+e],[q[0]-.035,q[1]+.035,q[2]+e],[0,0,Math.sign(e)],rgb('f3d047'),0,mesh);}
   }
  }
+ if(dist(player,cityHallClock)<130)for(const face of cityHallClock.faces)for(const [angle,len,w] of [[minutes*Math.PI/360,.50,.085],[minutes*Math.PI/30,.76,.055]])faceStroke(mesh,face,-Math.sin(angle)*.12,-Math.cos(angle)*.12,Math.sin(angle)*len,Math.cos(angle)*len,w,streetPalette.ink);
  for(const q of stopClocks){
   if(dist(player,q)>38||!inFrustum({a:[q.x-3,paveY,q.z-3],b:[q.x+3,paveY+4,q.z+3]},planes))continue;
   for(const [angle,len,v] of [[minutes*Math.PI/360,.10,.733],[minutes*Math.PI/30,.16,.742]]){

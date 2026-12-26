@@ -25,6 +25,121 @@ function renderDoors(visibleFloors){for(const {b,f} of visibleFloors){if(!f.door
 }if(cache.count)draw(cache.buffer,cache.count);}}
 
 
+// Vector lettering and emblems on a vertical face. face.at(u,v) maps the local
+// plane to the world; u runs left to right for a person reading it.
+const faceTextCanvas=document.createElement('canvas');faceTextCanvas.width=512;faceTextCanvas.height=64;
+const faceTextInk=faceTextCanvas.getContext('2d',{willReadFrequently:true});
+function worldFace(axis,s,x,y,z){return {n:axis==='z'?[0,0,s]:[s,0,0],at:(u,v)=>axis==='z'?[x+s*u,y+v,z]:[x,y+v,z-s*u]};}
+function faceText(out,str,face,u,h,W,H,col,glow=.3){
+ const ink=faceTextInk;
+ ink.clearRect(0,0,512,64);ink.font='bold 46px Arial,sans-serif';ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='white';ink.fillText(str,256,32,500);
+ const data=ink.getImageData(0,0,512,64).data,alpha=(i,j)=>j<64?data[(j*512+i)*4+3]:0;let L=512,R=-1,T=64,B=-1;
+ for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
+ if(R<=L||B<=T)return;
+ // Fit into W x H without stretching the letters.
+ const k=Math.min(W/(R-L+1),H/(B-T+2)),P=(i,j)=>face.at(u+(i-(L+R+1)/2)*k,h-(j-(T+B+2)/2)*k);
+ signRectangles(L,R,T,B,alpha,(i,m,j,end)=>quad(P(i,j),P(m,j),P(m,end),P(i,end),face.n,col,glow,out));
+}
+function faceStroke(out,face,a,b,c,d,width,col,glow=0){
+ const L=Math.hypot(c-a,d-b)||1,p=-(d-b)/L*width/2,q=(c-a)/L*width/2;
+ quad(face.at(a-p,b-q),face.at(c-p,d-q),face.at(c+p,d+q),face.at(a+p,b+q),face.n,col,glow,out);
+}
+function faceRect(out,face,u,h,W,H,col,glow=0){quad(face.at(u-W/2,h-H/2),face.at(u+W/2,h-H/2),face.at(u+W/2,h+H/2),face.at(u-W/2,h+H/2),face.n,col,glow,out);}
+// Trident on a blue shield; size is the overall height.
+function stateEmblem(out,face,u,h,size,glow=.2){
+ const blue=rgb('2467ae'),gold=rgb('f2cb45'),k=size,point=(a,b)=>face.at(u+a*k,h+b*k);
+ const shield=[[-.40,.50],[.40,.50],[.40,-.12],[.27,-.36],[0,-.50],[-.27,-.36],[-.40,-.12]];
+ for(let i=1;i<shield.length-1;i++)tri(point(...shield[0]),point(...shield[i]),point(...shield[i+1]),face.n,blue,glow,out);
+ const front={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.004)};
+ const line=(a,b,c,d,w=.052)=>faceStroke(out,front,u+a*k,h+b*k,u+c*k,h+d*k,w*k,gold,glow);
+ line(0,.40,0,-.40,.066);line(-.26,-.17,.26,-.17);
+ for(const m of [-1,1]){line(m*.26,.34,m*.26,-.19);line(m*.26,.32,m*.14,.12);line(m*.14,.14,m*.10,-.02);line(m*.10,.0,m*.17,-.05);line(m*.17,-.03,m*.12,-.19);line(m*.12,-.17,0,-.32);}
+}
+const civicSigns={'Ресепшен':'РЕЄСТРАТУРА','Зал приёма громадян':'ПРИЙОМ ГРОМАДЯН','Отдел справок':'ВІДДІЛ ДОВІДОК','Открытый офис':'ЦНАП','Кабинет':'КАБІНЕТ ДЕПУТАТІВ','Секретариат':'СЕКРЕТАРІАТ','Кабинет мера':'МІСЬКИЙ ГОЛОВА','Приёмная':'ПРИЙМАЛЬНЯ','Зал заседаний':'СЕСІЙНА ЗАЛА','Юридический отдел':'ЮРИДИЧНИЙ ВІДДІЛ','Архив':'АРХІВ','Финансовый отдел':'ФІНАНСОВИЙ ВІДДІЛ','Кадровый отдел':'ВІДДІЛ КАДРІВ','Переговорная':'ПЕРЕГОВОРНА'};
+// City hall finishes. Everything here is decoration within the wall clearance:
+// rooms, furniture footprints, doors and resident routes are untouched.
+function civicRoomFinish(mesh,room,x,y,z,g){
+ const {side,edge,U,V,row,rows,rz,half,items}=g,wx=u=>x+side*(edge+u),wz=v=>z+rz+v;
+ const trim=(X,h,Z,W,H,D,c,glow=0)=>box(X,y+h,Z,W,H,D,c,glow,mesh);
+ const oak=rgb('94683f'),oakLight=rgb('b0824f'),gold=rgb('cda85a'),cream=rgb('efe7d6'),white=rgb('f5f1e7');
+ const kind=room.name,important=kind==='Кабинет мера'||kind==='Зал заседаний';
+ const accent=rgb(important?'7a2f35':['Отдел справок','Открытый офис','Ресепшен','Зал приёма громадян'].includes(kind)?'2f5f8d':'4d6b58');
+ const wall=important?oak:cream,rail=important?gold:oakLight;
+ const outerX=x+side*(half-.08),clear=(v,u,w)=>!items.some(o=>o.h>1.12&&Math.abs(o.u-u)<(o.w+w)/2&&(v<0?o.v-o.d/2<-V/2+.55:o.v+o.d/2>V/2-.55));
+ // Panelled dado on three walls, then a chair rail and a ceiling cornice.
+ for(const s of [-1,1]){const Z=wz(s*(V/2-.08))-s*.010;trim(wx(U/2),.56,Z,U-.18,.84,.020,wall,.39);trim(wx(U/2),1.00,Z-s*.008,U-.18,.045,.036,rail,.2);
+  for(let k=0;k<7;k++)trim(wx(U*(k+.5)/7),.56,Z-s*.013,U/7-.16,.60,.008,important?oakLight:white,.39);
+  trim(wx(U/2),2.72,Z-s*.012,U-.18,.09,.045,white,.39);}
+ {const X=outerX-side*.010;trim(X,.56,wz(0),.020,.84,V-.18,wall,.39);trim(X-side*.008,1.00,wz(0),.036,.045,V-.18,rail,.2);trim(X-side*.012,2.72,wz(0),.045,.09,V-.18,white,.39);}
+ // Bordered carpet and flush ceiling light panels.
+ trim(wx(U*.56),.047,wz(0),U*.74,.005,V-1.5,accent.map(v=>v*.72));trim(wx(U*.56),.051,wz(0),U*.74-.24,.005,V-1.74,accent);trim(wx(U*.56),.055,wz(0),U*.74-.62,.003,V-2.12,gold);trim(wx(U*.56),.058,wz(0),U*.74-.70,.003,V-2.20,accent);
+ for(const u of [.24,.76])for(const v of [-.27,.27])trim(wx(U*u),2.772,wz(V*v),.98,.012,.44,white,1.9);
+ // Short curtains with a pelmet around the real windows.
+ function curtain(axis,X,Z,width,s){const W=.30;for(const e of [-1,1])for(let k=0;k<3;k++){const o=e*(width/2+.16)+(k-1)*W/3;axis==='z'?trim(X-s*(.022+(k%2)*.014),1.66,Z+o,.035,1.62,W/3,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2):trim(X+o,1.66,Z-s*(.022+(k%2)*.014),W/3,1.62,.035,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2);}
+  axis==='z'?trim(X-s*.045,2.50,Z,.09,.13,width+.72,rail,.2):trim(X,2.50,Z-s*.045,width+.72,.13,.09,rail,.2);}
+ curtain('z',outerX,wz(0),1.9,side);
+ if(row===0)curtain('x',wx(U*.52),wz(-V/2+.08),2,-1);if(row===rows-1)curtain('x',wx(U*.52),wz(V/2-.08),2,1);
+ // One solid partition carries the main wall piece for the room.
+ const s=row===0?1:-1,face=worldFace('z',-s,wx(U*.56),y,wz(s*(V/2-.08))-s*.036);
+ if(important){
+  const Z=wz(s*(V/2-.08));trim(wx(U*.56),1.88,Z-s*.016,2.5,1.62,.032,oak,.39);for(let k=0;k<13;k++)trim(wx(U*.56)-1.14+k*.19,1.88,Z-s*.036,.11,1.58,.012,oakLight,.39);
+  const top=worldFace('z',-s,wx(U*.56),y,Z-s*.048);stateEmblem(mesh,top,0,2.02,.86,.5);faceText(mesh,kind==='Зал заседаний'?'МІСЬКА РАДА':'МІСЬКИЙ ГОЛОВА',top,0,1.42,1.5,.13,gold,.7);
+  for(const e of [-1,1])for(const [k,c] of [['2875c9',2.13],['f3d047',1.71]].entries())trim(wx(U*.56)+e*1.02,c[1],Z-s*(.052+k*.002),.30,.42,.010,rgb(c[0]),.3);
+ }else{
+  const art=[['7fa7c4','d9c27a','6f9a58'],['c98f63','e6cf9d','53755f'],['94aebc','cbb98f','8a6e55']][(room.f+row)%3];
+  [-1.05,1.05].forEach((u,k)=>{if(!clear(s,U*.56+side*-s*u,1.2)&&!clear(s,U*.56+u,1.2))return;
+   faceRect(mesh,face,u,2.02,1.10,.74,oak,.2);const inner={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.004)};
+   faceRect(mesh,inner,u,2.16,.98,.34,rgb(art[0]),.35);faceRect(mesh,inner,u,1.90,.98,.18,rgb(art[1]),.35);faceRect(mesh,inner,u,1.75,.98,.12,rgb(art[2]),.35);
+   const near={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.008)};for(let j=0;j<4;j++)faceRect(mesh,near,u-.36+j*.23,1.96+(j+k)%2*.04,.13,.20+(j%3)*.07,rgb(k?'6f7d86':'8f7f6d'),.3);});
+ }
+ // Four-sided hanging signs work for every desk orientation.
+ function hanging(o,str,W,H,c){const X=wx(o.u),Z=wz(o.v);trim(X,2.40,Z,W,H,W,c,.3);trim(X,2.40+H/2+.01,Z,W+.03,.02,W+.03,gold,.3);trim(X,2.68,Z,.018,.22,.018,rgb('6d7274'));
+  for(const [axis,n] of [['x',-1],['x',1],['z',-1],['z',1]])faceText(mesh,str,worldFace(axis,n,X+(axis==='x'?n*(W/2+.004):0),y,Z+(axis==='z'?n*(W/2+.004):0)),0,2.40,W-.08,H*.56,white,.9);}
+ const counter=items.find(o=>o.name==='Стойка приёма');if(counter)hanging(counter,kind==='Ресепшен'?'РЕЄСТРАТУРА':'ПРИЙОМ',.86,.24,accent);
+ if(!important&&kind!=='Архив')items.filter(o=>o.name==='Рабочий стол').forEach((o,k)=>hanging(o,String(k+1),.30,.26,accent));
+ // Desk details on the existing desk tops: lamp for managers, trays and folders elsewhere.
+ for(const o of items)if(o.name==='Рабочий стол'){const X=wx(o.u)+(o.rot%2?0:side*.50),Z=wz(o.v)+(o.rot%2?.50:0);for(let k=0;k<3;k++)trim(X,.86+k*.032,Z,.20,.022,.26,rgb(['d8c9a8','6f8fa8','b46d57'][k]));}
+}
+function civicCorridorFinish(mesh,x,y,z,g){
+ const {f,front,d,rows,roomD,half,plans}=g,trim=(a,h,c,W,H,D,col,glow=0)=>box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
+ const oak=rgb('94683f'),oakLight=rgb('b0824f'),gold=rgb('cda85a'),white=rgb('f5f1e7'),navy=rgb('2b4d74'),inner=half-.08;
+ // Stone border, inlaid diamonds and a runner fixed with brass rods.
+ for(const s of [-1,1])trim(s*(inner-.11),.0465,0,.16,.005,d-.3,rgb(f?'7d5b3d':'6f7f86'));
+ trim(0,.048,-front*.35,1.34,.006,d-3.7,rgb('5f262c'));trim(0,.0525,-front*.35,1.20,.004,d-3.82,gold);trim(0,.056,-front*.35,1.12,.004,d-3.9,rgb('8c3037'));
+ for(let c=-d/2+2.6;c<d/2-1.8;c+=1.05)box(x,y+.0595,z+c,.30,.003,.30,gold,0,mesh,Math.PI/4);
+ // The lining closes the corridor ceiling; beams mark the room bays.
+ trim(0,2.788,0,2*inner,.014,d-.17,white,.39);
+ for(let r=1;r<rows;r++){const c=-d/2+r*roomD;trim(0,2.70,c,2*inner,.17,.26,white,.39);trim(0,2.60,c,2*inner,.025,.30,gold,.3);for(const s of [-1,1]){trim(s*(inner-.045),1.34,c,.09,2.50,.26,white,.39);trim(s*(inner-.05),.18,c,.11,.22,.30,oakLight);trim(s*(inner-.05),2.50,c,.12,.10,.30,gold,.3);}}
+ for(const s of [-1,1])for(let r=0;r<rows;r++){
+  const c0=-d/2+r*roomD,cz=c0+roomD/2,X=s*(inner-.010);
+  for(const [a,b] of [[c0+.14,cz-.66],[cz+.66,c0+roomD-.14]]){const m=(a+b)/2,L=b-a;trim(X,.56,m,.020,.84,L,oak,.39);trim(X-s*.008,1.00,m,.036,.05,L,oakLight,.39);
+   for(let k=0;k<3;k++)trim(X-s*.013,.56,a+L*(k+.5)/3,.008,.60,L/3-.12,oakLight,.39);trim(X-s*.008,2.72,m,.045,.09,L,white,.39);}
+  // Room plate beside the door, with number and Ukrainian name.
+  const idx=(s<0?0:rows)+r,name=civicSigns[plans[idx]]||plans[idx],plate=worldFace('x',-s,x+s*(inner-.030),y,z+cz+1.04);
+  trim(s*(inner-.012),1.62,cz+1.04,.024,.34,.66,navy,.3);trim(s*(inner-.012),1.435,cz+1.04,.026,.018,.66,gold,.3);
+  faceText(mesh,String((f+1)*100+idx+1),plate,0,1.70,.30,.11,white,.7);faceText(mesh,name,plate,0,1.54,.58,.060,white,.7);
+  // Brass wall lamp on the other side of the door.
+  trim(s*(inner-.03),1.86,cz-1.05,.06,.18,.09,gold);trim(s*(inner-.085),1.95,cz-1.05,.11,.17,.15,rgb('fff0cd'),1.7);
+  // Framed city views between the bays.
+  const view=worldFace('x',-s,x+s*(inner-.022),y,z+cz-1.86),tone=[['88b0cd','e1c98a','6c9560'],['d29a6a','f0dba9','5c7f68'],['9cb6c6','c9bb96','8b7258']][(r+f+(s>0))%3];
+  trim(s*(inner-.009),1.72,cz-1.86,.018,.76,.96,oak,.2);faceRect(mesh,view,0,1.86,.84,.36,rgb(tone[0]),.35);faceRect(mesh,view,0,1.60,.84,.18,rgb(tone[1]),.35);faceRect(mesh,view,0,1.44,.84,.14,rgb(tone[2]),.35);
+  const close={n:view.n,at:(a,b)=>view.at(a,b).map((v,i)=>v+view.n[i]*.004)};for(let j=0;j<5;j++)faceRect(mesh,close,-.32+j*.16,1.66+((j*7+r)%3)*.03,.11,.18+((j*5+r)%4)*.05,rgb('77706a'),.3);
+ }
+ const end=front*(d/2-.08);
+ if(f===0){
+  // Greeting and clock above the entrance, directory boards on both sides of it.
+  const back=worldFace('z',-front,x,y,z+end-front*.036);trim(0,2.48,end-front*.017,2.30,.40,.034,navy,.3);faceText(mesh,'ЛАСКАВО ПРОСИМО',back,0,2.55,1.9,.12,white,.8);faceText(mesh,'ПН–ПТ  09:00–17:00',back,0,2.37,1.3,.085,gold,.8);
+  const lines=[['1','ЦНАП · ДОВІДКИ · ПРИЙОМ'],['2','ГОЛОВА · СЕСІЙНА ЗАЛА'],['3','КАДРИ · АРХІВ · ЦНАП']];
+  for(const s of [-1,1]){const c=end-front*.95,board=worldFace('x',-s,x+s*(inner-.040),y,z+c);trim(s*(inner-.018),1.80,c,.036,.92,1.16,navy,.3);trim(s*(inner-.018),2.275,c,.040,.03,1.20,gold,.3);
+   faceText(mesh,s<0?'ПОВЕРХИ':'ПОСЛУГИ',board,0,2.13,.80,.10,gold,.8);(s<0?lines:[['A','ДОВІДКИ ТА ВИТЯГИ'],['B','ЗЕМЛЯ І МАЙНО'],['C','СОЦІАЛЬНІ ПИТАННЯ']]).forEach(([n,t],k)=>{faceRect(mesh,board,-.46,1.92-k*.19,.13,.13,gold,.4);faceText(mesh,n,{n:board.n,at:(a,b)=>board.at(a,b).map((v,i)=>v+board.n[i]*.004)},-.46,1.92-k*.19,.08,.09,navy,.2);faceText(mesh,t,board,.09,1.92-k*.19,.86,.066,white,.8);});}
+ }else{
+  // The closed end of the upper corridors carries the state emblem and flags.
+  const Z=end-front*.02;trim(0,1.45,Z,2.30,2.56,.040,oak,.39);for(let k=0;k<15;k++)trim(-1.05+k*.15,1.45,Z-front*.024,.09,2.52,.012,oakLight,.39);
+  const back=worldFace('z',-front,x,y,z+Z-front*.036);stateEmblem(mesh,back,0,1.92,.86,.5);faceText(mesh,f===1?'МІСЬКИЙ ГОЛОВА І РАДА':'СЛУЖБИ МІСТА',back,0,1.27,1.7,.12,gold,.8);
+  for(const s of [-1,1]){trim(s*.86,1.99,Z-front*.040,.34,.44,.012,rgb('2875c9'),.3);trim(s*.86,1.55,Z-front*.040,.34,.44,.012,rgb('f3d047'),.3);}
+ }
+}
+
 function building(x,z,w,d,h,typ,name,front=1){
  w=d>10?18.4:16.2; typ=typ||'residence'; name=typ==='residence'?`Дом №${buildings.length+1}`:name;
  const residential=typ==='residence'||typ==='home',civic=name==='Міська рада',panoramic=name==='Skyline · Бизнес-центр';
@@ -83,7 +198,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     cursor=o.b;
    }piece(cursor,length/2,0,wallTop);
   }
-  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
+  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,civic?.39:0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
   for(const side of [-1,1]){facade('x',side,f===0&&side===front);facade('z',side);}
   const corniceStart=mesh.length;
   // Continuous narrow cornices above all window and door openings.
@@ -310,10 +425,16 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
+    if(civic)civicRoomFinish(mesh,room,x,y,z,{side,edge:roomEdge,U,V,row:r,rows,rz,half:w/2,items:furnishing});
     room.renderEnd=mesh.length;
+    if(civic)(level.civicPlans??=[])[idx]=kind;
     if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
 
    }
+  }
+  if(civic){
+   for(const s of [-1,1])q(s*(half+.08+(w/2-half-.16)/2),2.788,0,w/2-half-.17,.014,d-.17,white,false,.39,'finish');
+   civicCorridorFinish(mesh,x,y,z,{f,front,d,rows,roomD,half,plans:level.civicPlans});
   }
   const liftZ=-front*(d/2-1.03),portal=-front*(d/2-.15),face=portal+front*.072;
   q(0,1.11,portal,1.62,2.22,.09,dark);for(const a of [-1,1]){q(a*.365,1.105,face,.716,2.105,.044,rgb('adb6b9'));q(a*.725,1.13,face,.13,2.25,.10,metal);q(a*.68,1.11,face+front*.026,.025,2.06,.013,rgb('dbe1e1'));}q(0,2.20,face,1.58,.15,.10,metal);q(0,.050,face+front*.028,1.45,.012,.17,metal);for(const a of [-1,1])q(a*.18,.057,face+front*.04,.016,.004,.135,dark);
