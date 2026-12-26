@@ -47,23 +47,20 @@ const outfitCuts=[
 const outfitColors=['48677c','6a7461','ac805b','7b5252','b67c77','596286','8a7959','556462','446d68','5f4c73','9b9e86','685d50','b28956','384b62','88604c','596344','91727d','5e7789','866267','486065'];
 // Distinct silhouettes share the scalp geometry and use a small number of
 // coarse shapes, so hairstyles stay recognizable at all model detail levels.
-const feminineFirstNames=new Set([
- 'Марина','София','Ирина','Анна','Лиза','Вера','Мила','Юлия','Нина','Кира','Ева','Оля','Таисия','Лена','Алиса',
- ...firstNames.slice(firstNames.indexOf('Агата'))
-]);
-const shortHairShapes=['buzz','fade','part','quiff','crop','curls','slick','undercut','waves','tail','shag','bun'];
-const longHairShapes=['bob','lob','layers','pixie','curls','pony','highPony','braid','twinBraids','bun','doubleBun','swept','waves','long'];
+const shortHairShapes=['buzz','fade','part','quiff','crop','curls','slick','undercut'];
+const longHairShapes=['bob','lob','layers','pony','highPony','braid','twinBraids','bun','waves','long'];
 function citizenProfile(n,i){
  const p=classicCitizenProfile(n,i);
  const hairId=(i*137+23)%300,outfitId=(i*149+11)%320;
- const shapes=feminineFirstNames.has(n.name.split(' ')[0])?longHairShapes:shortHairShapes;
+ const feminine=feminineFirstNames.has(n.name.split(' ')[0]);
+ const shapes=feminine?longHairShapes:shortHairShapes;
  const hairShape=shapes[(i*29+Math.floor(i/7))%shapes.length];
  const h=hairCuts[hairId%12],variation=Math.floor(hairId/12);
  const taper=variation%5,length=Math.floor(variation/5);
  const [style,thickness,rise,part,wave]=h;
  const cut=outfitCuts[outfitId%16],tone=Math.floor(outfitId/16);
  const [garment,shoulders,legFit,kind]=cut;
- return {...p,hairId,outfitId,style,hairShape,garment,shoulders,legFit,kind,
+ return {...p,hairId,outfitId,style,hairShape,feminine,beard:!feminine&&p.beard,garment,shoulders,legFit,kind,
   face:p.face??(i%5),hairFit:{thickness:thickness+taper*.0019,rise:rise+length*.0045,
    part:part+((taper-2)*.0045),wave:wave+length*.066,drop:length*.008+taper*.0024},
   shirt:rgb(outfitColors[(tone+(outfitId%16)*7)%20]),
@@ -181,6 +178,8 @@ function humanHair(out,p,N,M){
  verts.push([clamp(sweep*.25,-.004,.004),1.736+peak,-.007]);colors.push(p.hair.map(v=>clamp(v*1.03+.014,0,1)));normals.push([0,1,0]);
  for(let j=0;j<N;j++)emit(last+j,last+(j+1)%N,top);
  if(!capped)appendHairSilhouette(out,p,N,sweep);
+ // Under the restaurant cap women keep a low ponytail.
+ else if(p.feminine)appendHairSilhouette(out,{...p,hairShape:'pony'},N,0);
 }
 function appendHairSilhouette(out,p,N,sweep){
  const shape=p.hairShape;
@@ -398,12 +397,11 @@ function humanPose(n,dt,ground=actorGround(n)){
  const p=n.pose,H=n.appearance.height,W=n.appearance.build;
  const stairs=n.stairActive?buildingAt(n)?.stair:null;
  if(stairs)ground=base+.044+floorH*clamp((n.z-stairs.z0)/(stairs.z1-stairs.z0),0,1);
- const jumped=Math.hypot(n.x-p.x,n.z-p.z)>.66;
+ const jumped=Math.hypot(n.x-p.x,n.z-p.z)>.9;
  const oldX=p.motionX??n.x,oldZ=p.motionZ??n.z;
  if(mobile&&!n.car&&p.stepTime!==undefined){
   const reset=jumped||n.lying||n.seated||p.frameSeen!==residentFrame-1||n.liftRide;
-  const lag=locked30?.12:.10;
-  ModertonEngine.sampleWalk(p,n.x,n.z,n.floor||0,p.stepTime,residentScheduler.clock-lag,reset);
+  ModertonEngine.sampleWalk(p,n.x,n.z,n.floor||0,p.stepTime,residentScheduler.viewClock,reset);
   p.frameSeen=residentFrame;
   if(stairs)ground=base+.044+floorH*clamp((p.motionZ-stairs.z0)/(stairs.z1-stairs.z0),0,1);
  }else{

@@ -2,6 +2,7 @@
 const gateAudit={entered:0,exited:0,waiting:0,diverted:0,timeouts:0,peakIncoming:0,peakOutgoing:0};
 const gateOwners=new Map();
 function gateTrips(b,dir,n){
+ if(planning)return (plannerView()[dir].get(b)||[]).filter(a=>a!==n);
  const found=[];
  const scan=actors=>{
   for(const a of actors){

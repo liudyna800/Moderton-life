@@ -24,12 +24,14 @@ function modertonDialogueAI(request=fetch){
   backoff=ambientBackoff=0;status=lastError='';lastAmbient=-Infinity;
  }
  const storageKey='moderton-dialogue-credential-v1';
- function readCredential(){try{const v=JSON.parse(localStorage.getItem(storageKey)||'null');return v&&Object.hasOwn(providers,v.provider)&&typeof v.key==='string'?v:null;}catch{return null;}}
- function forgetKey(){try{localStorage.removeItem(storageKey);}catch{}configure(choice,'',ambient);}
+ // Status is read on every spoken line, so do not touch storage each time.
+ let credential;
+ function readCredential(){if(credential!==undefined)return credential;try{const v=JSON.parse(localStorage.getItem(storageKey)||'null');credential=v&&Object.hasOwn(providers,v.provider)&&typeof v.key==='string'?v:null;}catch{credential=null;}return credential;}
+ function forgetKey(){credential=undefined;try{localStorage.removeItem(storageKey);}catch{}configure(choice,'',ambient);}
  function applySettings(provider,secret,background,remember){
   const old=readCredential(),next=secret.trim()||(provider===choice?key:old?.provider===provider?old.key:'');
   configure(provider,next,background);
-  try{if(remember&&key&&choice!=='off')localStorage.setItem(storageKey,JSON.stringify({provider:choice,key}));else localStorage.removeItem(storageKey);}catch{status='Браузер не разрешает сохранить ключ.';}
+  try{if(remember&&key&&choice!=='off')localStorage.setItem(storageKey,JSON.stringify({provider:choice,key}));else localStorage.removeItem(storageKey);}catch{status='Браузер не разрешает сохранить ключ.';}credential=undefined;
  }
  function keyForSettings(provider){
   if(!Object.hasOwn(providers,provider))return '';
@@ -42,11 +44,13 @@ function modertonDialogueAI(request=fetch){
   const text=neat(message).slice(0,260);if(!text)return;
   const thread=threadKey(id,other),history=other==null?playerHistory:ambientHistory;
   history.push({thread,speaker:speaker==='player'?'player':Number(speaker),text,at:Number.isFinite(at)?at:0});
-  const cap=other==null?playerMemoryLimit:ambientMemoryLimit;if(history.length>cap)history.splice(0,history.length-cap);memoryRevision++;if(other==null)persistMemory();
+  const cap=other==null?playerMemoryLimit:ambientMemoryLimit;if(history.length>cap)history.splice(0,history.length-cap);memoryRevision++;if(other==null)persistTimer??=setTimeout(persistMemory,1500);
  }
  function threadMessages(id,other=null){const thread=threadKey(id,other);return (other==null?playerHistory:ambientHistory).filter(m=>m.thread===thread);}
- function persistMemory(){try{localStorage.setItem(memoryKey,JSON.stringify({player:playerHistory}));memorySaved=true;return true;}catch{memorySaved=false;return false;}}
- function clearMemory(){playerHistory=[];ambientHistory=[];memoryRevision++;try{localStorage.removeItem(memoryKey);}catch{}}
+ // Consecutive lines share one write. The game save holds the same history.
+ let persistTimer=null;
+ function persistMemory(){clearTimeout(persistTimer);persistTimer=null;try{localStorage.setItem(memoryKey,JSON.stringify({player:playerHistory}));memorySaved=true;return true;}catch{memorySaved=false;return false;}}
+ function clearMemory(){clearTimeout(persistTimer);persistTimer=null;playerHistory=[];ambientHistory=[];memoryRevision++;try{localStorage.removeItem(memoryKey);}catch{}}
  function historyFor(id,other,question=''){
   const all=threadMessages(id,other),limit=other==null?80:24,recent=all.slice(-limit);
   const words=[...new Set(neat(question).toLowerCase().split(/[^a-zа-яёіїєґ0-9]+/i).filter(w=>w.length>3))].slice(0,16);
@@ -76,6 +80,11 @@ function modertonDialogueAI(request=fetch){
   return [choice,'johnson',context.id,context.day,context.mode,context.place,context.stamp,context.question].map(neatPart).join('|').slice(0,340);
  }
  function neatPart(v){return neat(String(v??'')).replace(/\|/g,'¦');}
+ // Lets callers skip collecting context for a request that would be refused.
+ function ready(background=false){
+  const now=Date.now();
+  return choice!=='off'&&!!key&&count<600&&now>=backoff&&(!background||ambient&&!controller&&now>=ambientBackoff&&ambientCount<120&&now-lastAmbient>=2200);
+ }
  function reply(context,background=false){
   if(choice==='off'||background&&!ambient)return {cached:null,pending:null};
   const id=context.conversationMemory?null:cacheKey(context),answer=id?cache.get(id):null;
@@ -111,6 +120,8 @@ function modertonDialogueAI(request=fetch){
   }
   return (async()=>{
    try{
+    // Serialize the context outside the simulation step that asked for it.
+    await new Promise(resolve=>setTimeout(resolve,0));
     const response=await request(p.url,{method:'POST',headers,credentials:'omit',cache:'no-store',signal:active.signal,body:JSON.stringify(requestBody())});
     if(!response.ok){
      let detail='',message='';try{const error=await response.json();detail=neat(error?.error?.status||'').slice(0,70);message=neat(error?.error?.message||'').split(secret).join('[ключ скрыт]').replace(/AIza[\w-]{20,}/g,'[ключ скрыт]').replace(/https?:\/\/\S+/g,'[ссылка]').slice(0,240);}catch{}
@@ -135,5 +146,5 @@ function modertonDialogueAI(request=fetch){
   })();
  }
  function test(){return send({id:0,question:'Ответь одним словом: Привет.',person:{name:'Тестовый житель'},place:'Джонсон',city:{name:'Джонсон',state:'Модертон'}},null,false,true);}
- return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,reply,test,remember,historyFor,threadMessages,clearMemory,persistMemory,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,memorySaved,memoryCount:playerHistory.length+ambientHistory.length,playerMemoryCount:playerHistory.length,ambientMemoryCount:ambientHistory.length,requests:count,ambientRequests:ambientCount,status,lastError,busy:!!controller})};
+ return {configure,applySettings,forgetKey,keyForSettings,snapshot,restore,ready,reply,test,remember,historyFor,threadMessages,clearMemory,persistMemory,setAmbient:value=>{ambient=value===true;},info:()=>({provider:choice,hasKey:!!key,remember:readCredential()?.provider===choice,ambient,inCache:cache.size,memorySaved,memoryCount:playerHistory.length+ambientHistory.length,playerMemoryCount:playerHistory.length,ambientMemoryCount:ambientHistory.length,requests:count,ambientRequests:ambientCount,status,lastError,busy:!!controller})};
 }

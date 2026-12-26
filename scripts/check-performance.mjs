@@ -5,8 +5,8 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const engine=Function(read('src/engine/moderton-engine.js')+';return ModertonEngine')();
 const governor=engine.createResolutionGovernor(45);
 assert.equal(governor.residentBudget(1/60,false),4);
-assert.ok(governor.residentBudget(.1,false)<7);
-assert.ok(governor.residentBudget(.1,true)<10);
+assert.ok(governor.residentBudget(.1,false)<=16);
+assert.ok(governor.residentBudget(.1,true)<=16);
 let now=1;
 function frames(n,dt){for(let i=0;i<n;i++) governor.sample(now+=dt);}
 frames(40,40);

@@ -86,8 +86,8 @@ const ModertonEngine = (() => {
   if(!trail)trail=p.trail={times:new Float64Array(8),xs:new Float64Array(8),zs:new Float64Array(8),head:0,count:0};
   const {times,xs,zs}=trail;
   let h=trail.head;
-  if(reset||trail.floor!==floor||stamp-times[h]>.32||stamp<times[h]||
-     (xs[h]-x)**2+(zs[h]-z)**2>.66**2)trail.count=0;
+  if(reset||trail.floor!==floor||stamp-times[h]>.42||stamp<times[h]||
+     (xs[h]-x)**2+(zs[h]-z)**2>.9**2)trail.count=0;
   if(!trail.count||stamp!==times[h]){
    h=trail.head=(h+1)&7;
    trail.count=Math.min(8,trail.count+1);
@@ -122,13 +122,38 @@ const ModertonEngine = (() => {
  function createResidentScheduler() {
   let elapsed = 0, tickTime = 0;
   let active = null;
+  // Playback clock for drawing. It follows completed ticks at their measured
+  // average rate, so late or uneven ticks change speed slightly, never jump.
+  let view = 0, done = 0, rate = 1, stepMean = 1/24, sinceDone = 0, stepLimit = .10;
+  function finishStep(step){
+   if(sinceDone>0)rate+=(Math.min(1.5,step/sinceDone)-rate)*.12;
+   stepMean+=(step-stepMean)*.12;
+   // A processor that cannot keep up takes longer steps, so people do not walk in slow motion.
+   stepLimit=rate<.9?Math.min(.15,stepLimit+.01):rate>.98?Math.max(.10,stepLimit-.002):stepLimit;
+   done=tickTime;sinceDone=0;
+  }
+  function moveView(dt){
+   if(!(dt>0))return;
+   const lag=stepMean*1.6+.012;
+   const target=done+Math.min(stepMean,sinceDone*rate)-lag;
+   const error=target-view;
+   if(error>.6||error<-.6)view=target;
+   else view+=dt*rate*Math.max(.55,Math.min(1.6,1+error*4));
+   view=Math.min(view,done);
+  }
   return {
-   advance(dt, interval, budget, begin, update) {
+   advance(dt,interval,budget,begin,update){
+    sinceDone+=dt;
+    const completed=this.run(dt,interval,budget,begin,update);
+    moveView(dt);
+    return completed;
+   },
+   run(dt, interval, budget, begin, update) {
     const deadline = budget === Infinity ? Infinity : performance.now() + budget;
     elapsed = Math.min(.35, elapsed + dt);
     if (!active) {
      if (elapsed + .0005 < interval) return false;
-     const step = Math.min(.10, elapsed);
+     const step = Math.min(stepLimit, elapsed);
      elapsed -= step;
      tickTime += step;
      active = { ...begin(step), step, next: 0 };
@@ -141,6 +166,7 @@ const ModertonEngine = (() => {
      update(active.start, active.next, end, active.step);
      active.next = end;
      if (end === active.count) {
+      finishStep(active.step);
       active = null;
       return true;
      }
@@ -149,6 +175,7 @@ const ModertonEngine = (() => {
    },
    get tickTime(){return tickTime;},
    get clock(){return tickTime+elapsed;},
+   get viewClock(){return view;},
    pending() { return active !== null; }
   };
  }
@@ -562,7 +589,8 @@ const ModertonEngine = (() => {
    // Allow extra time for a pending tick so the queue can drain.
    residentBudget(dt,pending){
     const cap=frameBudget*(pending ? .42 : .30);
-    return Math.max(4,Math.min(dt*240,cap));
+    // A long frame leaves time while the GPU draws; use a share of it to keep people moving.
+    return Math.max(4,Math.min(dt*240,Math.max(cap,Math.min(16,dt*(pending?210:150)))));
    },
    reset,
    sample(now){
