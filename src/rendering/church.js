@@ -325,6 +325,24 @@ function buildModertonChurch(){
   for(const dx of [-.13,.13])for(const dz of [-.13,.13])q(u+dx,Y+.04,k+.12+dz,.025,.31,.025,C.dark);
   lathe(u,Y+.20,k+.12,[[0,.20],[.12,.03]],C.dark,12);
  }
+ // Aisle runner, dressed altar and a gilded glory behind the cross.
+ const gilt=rgb('d9b35c'),crimson=rgb('7d2f35');
+ q(0,.0510,.95,1.36,.002,19.6,gilt);q(0,.0530,.95,1.24,.002,19.48,crimson);
+ q(0,1.0785,-8.6,1.62,.006,1.03,ivory);q(0,.86,-8.082,1.62,.42,.010,ivory);q(0,.67,-8.082,1.62,.035,.012,gilt);
+ for(const s of [-1,1])for(let k=0;k<3;k++)candle(s*(.76+k*.17),-8.92,1.076);
+ for(const s of [-1,1]){const a=s*1.95,c=-10.15;q(a,.42,c,.40,.74,.40,C.stone,true,'furniture');q(a,.81,c,.48,.06,.48,C.trim);lathe(a,.84,c,[[0,.09],[.12,.15],[.26,.09],[.32,.12]],brass,12);
+  for(let k=0;k<14;k++){const t=k*2.4,r=.06+.017*k;q(a+Math.cos(t)*r,1.42-k*.018,c+Math.sin(t)*r,.10,.10,.10,rgb(['f4ecdc','d98f99','6f8f5c','f1d58a'][k%4]));}}
+ {const Y=3.62,Z=-hd+.185;for(let i=0;i<24;i++){const t=i*Math.PI/12,w=.055,R=i%2?1.28:1.62,p=(u,r)=>[Math.cos(u)*r,Y+Math.sin(u)*r,Z];face([p(t-w,.62),p(t+w,.62),p(t+w*.25,R),p(t-w*.25,R)],[0,0,1],gilt,.39);const A=t-Math.PI/24,B=t+Math.PI/24;face([p(A,.50),p(B,.50),p(B,.58),p(A,.58)],[0,0,1],gilt,.39);}}
+ // Night-sky vault between the roof ribs, with small gilt stars.
+ const night=rgb('3d5878'),drop=ridge-H;
+ for(const s of [-1,1]){const nn=norm([-s*drop,-ew,0]),p=(u,c,k)=>[s*u+nn[0]*k,ridge-.14-drop*u/ew+nn[1]*k,c];
+  for(const c of [-6.75,-2.25,2.25,6.75]){
+   face([p(.75,c-1.85,.012),p(9.5,c-1.85,.012),p(9.5,c+1.85,.012),p(.75,c+1.85,.012)],nn,night,.39);
+   for(const e of [-1,1])face([p(.75,c+e*1.85-.035,.018),p(9.5,c+e*1.85-.035,.018),p(9.5,c+e*1.85+.035,.018),p(.75,c+e*1.85+.035,.018)],nn,gilt,.39);
+   for(let i=0;i<14;i++){const u=1.3+i*.58,v=c+((i*5)%7-3)*.46,r=.075;face([p(u-r,v,.020),p(u,v-r*.28,.020),p(u+r,v,.020),p(u,v+r*.28,.020)],nn,gilt,.6);face([p(u,v-r,.024),p(u+r*.28,v,.024),p(u,v+r,.024),p(u-r*.28,v,.024)],nn,gilt,.6);}
+  }}
+ // Hymn books left on some of the pews.
+ for(let i=0;i<8;i++)for(const s of [-1,1])for(const u of [-1.7,1.1])if((i+(s>0?1:0)+(u>0?1:0))%2)q(s*4.65+u,.567,7.85-i*1.62-.02,.15,.028,.21,i%3?C.red:C.blue);
  obj('Трубный орган',ox,oz+2.75,[['Играть на органе',0,0,{}]],'Два мануала, педальная клавиатура, отдельные регистры и акустика церковного зала.',{organ:true});
  obj('Расписание церкви',2.35,10.9,[], 'Ежедневные службы и органный концерт.',{churchInfo:true});
  obj('Церковная скамья',0,5.6,[['Посидеть в тишине',0,15,{mood:12,energy:4}]],'Тихий зал с деревянными скамьями.');
