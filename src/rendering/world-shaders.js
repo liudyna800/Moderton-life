@@ -451,6 +451,7 @@ else if(isStreetLens){
  c=mix(c*.72,vec3(1.50,1.35,1.10),lampOn);
 }else if(vGlow>3.){c=baseColor*(.58+.35*uDay)+vec3(1.,.92,.72)*night*2.05*uBuildingPower;}
 else if(vGlow>2.){vec3 view=normalize(uEye-vPos);float spec=pow(max(dot(n,normalize(sun+view)),0.),24.);c+=uSunTint*spec*uDirect*.24*solar;}
+else if(abs(vGlow-.39)<.004)c+=baseColor*.17*uBuildingPower; // evenly lit interior lining and light boxes
 else c+=baseColor*((abs(vGlow-.125)<.004||(vGlow>.175&&vGlow<.215)||(vGlow>.225&&vGlow<.255))?0.:max(vGlow,0.))*(.18+.92*(1.-uDay))*uBuildingPower;
 // Local pools of warm light beneath the nearest street luminaires.
 if(night>.005 && indoor<.5 && !isStreetLens){
