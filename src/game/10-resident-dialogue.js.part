@@ -26,9 +26,23 @@ function citizenIdentity(n){
   doneToday:brain?.day===day?Object.keys(brain.done||{}).filter(k=>brain.done[k]).slice(0,18):[],
   lastTalk:n.encounter??null};
 }
-function dialogueCityFacts(n){
- const venues=buildings.filter(b=>b.type!=='home'&&b.type!=='residence').map(b=>({name:b.name,type:b.type,open:b.business?publicHours(b):null,hours:b.business?businessHours(b):null,floors:b.levels}));
- const homesNear=buildings.filter(b=>b.type==='home'||b.type==='residence').sort((a,b)=>dist(a,n)-dist(b,n)).slice(0,6).map(b=>b.name);
+// Slowly changing context is shared between requests.
+let publicVenues=null,residentialBuildings=null;
+function nearestBuildings(list,n,limit){return list.map(b=>[b,dist(b,n)]).sort((a,b)=>a[1]-b[1]).slice(0,limit).map(v=>v[0]);}
+const contactMemo=new Map();
+function dialogueContacts(n){
+ let memo=contactMemo.get(n.id);
+ if(memo&&speechClock>=memo.at&&speechClock-memo.at<30)return memo.rows;
+ const rows=npcs.filter(m=>m!==n&&(m.household===n.household||acquaintance.has(pairKey(n,m)))).map(m=>({name:m.name,gender:citizenGender(m),job:m.job,relation:m.household===n.household?'сосед по квартире':'знакомый',meetings:acquaintance.get(pairKey(n,m))||0})).sort((a,b)=>b.meetings-a.meetings).slice(0,20);
+ if(contactMemo.size>=40)contactMemo.delete(contactMemo.keys().next().value);
+ contactMemo.set(n.id,{at:speechClock,rows});
+ return rows;
+}
+function dialogueCityFacts(n,ambient=false){
+ publicVenues??=buildings.filter(b=>b.type!=='home'&&b.type!=='residence');
+ residentialBuildings??=buildings.filter(b=>b.type==='home'||b.type==='residence');
+ const venues=(ambient?nearestBuildings(publicVenues,n,12):publicVenues).map(b=>({name:b.name,type:b.type,open:b.business?publicHours(b):null,hours:b.business?businessHours(b):null,floors:b.levels}));
+ const homesNear=nearestBuildings(residentialBuildings,n,6).map(b=>b.name);
  return {name:worldLocation.city,state:worldLocation.state,day,time:fmtNpcTime(Math.floor(minutes)),weather:weather?.name||null,population:npcs.length,venues,nearbyResidentialBuildings:homesNear,
   parks:parks.map(p=>p.name||'Городской парк'),bank:{name:'ПриватБанк',services:['счёт','наличные','банкоматы','карты Visa и MasterCard','игровые кредиты и ипотека для игрока']},
   restaurant:{name:mcdonalds.name,menu:citizenMenu.map(x=>({name:x.name,price:x.price}))},
@@ -37,9 +51,8 @@ function dialogueCityFacts(n){
 }
 function fullDialogueFacts(n,question,baseline,other=null){
  const here=buildingAt(n)?.name||parkAt(n)?.name||'улица';
- const contacts=npcs.filter(m=>m!==n&&(m.household===n.household||acquaintance.has(pairKey(n,m)))).map(m=>({name:m.name,gender:citizenGender(m),job:m.job,relation:m.household===n.household?'сосед по квартире':'знакомый',meetings:acquaintance.get(pairKey(n,m))||0})).sort((a,b)=>b.meetings-a.meetings).slice(0,20);
  return {id:n.id,day,time:fmtNpcTime(Math.floor(minutes)),mode:n.task?.mode||n.state,place:here,stamp:n.life?.memory?.at(-1)?.at??0,question,baseline,
-  person:citizenIdentity(n),city:dialogueCityFacts(n),contacts,other:other?{id:other.id,name:other.name,gender:citizenGender(other),job:other.job,activity:other.task?.state||other.state,meetings:acquaintance.get(pairKey(n,other))||0}:{name:'Игрок'},
+  person:citizenIdentity(n),city:dialogueCityFacts(n,!!other),contacts:dialogueContacts(n),other:other?{id:other.id,name:other.name,gender:citizenGender(other),job:other.job,activity:other.task?.state||other.state,meetings:acquaintance.get(pairKey(n,other))||0}:{name:'Игрок'},
   conversationMemory:npcDialogueAI.historyFor(n.id,other?.id??null,question)};
 }
 function dialogueFacts(n,question,baseline,other=null){
@@ -56,6 +69,7 @@ function prepareAmbientLine(c){
  const isQuestion=index%2===0;
  const previous=c.lastLine||'';
  const question=isQuestion?'Задай '+other.name+' естественный вопрос по теме разговора: '+c.topic+'.'+(previous?' Отреагируй на его ответ: '+previous:''):previous;
+ if(!npcDialogueAI.ready(true))return;
  const facts=dialogueFacts(n,question,baseline,other);facts.dialogueTurn={kind:'npc',role:isQuestion?'question':'answer',speaker:n.name,recipient:other.name,lastSpeaker:c.lastSpeaker?.name||null,lastUtterance:previous,topic:c.topic};
  const result=npcDialogueAI.reply(facts,true);
  if(ambientAnswerValid(result.cached,previous,isQuestion))c.lines[index]=[n,result.cached];
