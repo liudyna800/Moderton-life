@@ -438,11 +438,33 @@ function buildAurora(){
  level.shellTail=mesh.length;b.auditMesh= new URLSearchParams(location.search).has('diagnostics')?mesh.slice():null;b.auditGlass=new URLSearchParams(location.search).has('diagnostics')?glassMesh.slice():null;return b;
 }
 const auroraMarket=buildAurora();
-// Shopping carts nested by the solid pier right of the entrance.
-{const b=auroraMarket,steel=rgb('a4a9a7'),red=rgb('d92328'),dark=rgb('292b2d'),px=b.x+10.25,pz=b.entryZ-.85;
- for(let i=0;i<3;i++){const c=px-.55+i*.42;for(const s of [-1,1]){box(c,paveY+.72,pz+s*.26,.72,.36,.016,steel);box(c,paveY+.30,pz+s*.22,.74,.03,.03,steel);for(const u of [-.30,.30])box(c+u,paveY+.07,pz+s*.22,.10,.14,.045,dark);}
-  box(c,paveY+.53,pz,.72,.016,.52,steel);box(c+.36,paveY+.70,pz,.016,.32,.52,steel);box(c-.36,paveY+.415,pz,.03,.23,.44,steel);box(c-.40,paveY+.98,pz,.045,.045,.58,red);}
- streetSolids.push({x:px-.13,z:pz,w:.82,d:.31});}
+// Nested wire shopping carts by the solid pier right of the entrance: every rod meets the next one.
+{const b=auroraMarket,steel=rgb('a4a9a7'),red=rgb('d92328'),dark=rgb('292b2d'),pz=b.entryZ-.85,first=b.x+9.75,pitch=.30,count=3;
+ const mix=(p,q,t)=>p.map((v,i)=>v+(q[i]-v)*t);
+ for(let n=0;n<count;n++){const x0=first+n*pitch;
+  const rod=(A,B,r,color=steel,N=5,caps=false)=>{const axis=norm(B.map((v,i)=>v-A[i])),U=norm(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),V=cross(axis,U),dir=t=>U.map((u,i)=>u*Math.cos(t)+V[i]*Math.sin(t)),P=(p,t)=>{const v=dir(t);return [x0+p[0]+r*v[0],paveY+p[1]+r*v[1],pz+p[2]+r*v[2]];};
+   for(let k=0;k<N;k++){const t=k*2*Math.PI/N,u=(k+1)*2*Math.PI/N;quad(P(A,t),P(A,u),P(B,u),P(B,t),dir((t+u)/2),color);
+    if(caps&&k>0&&k<N-1){tri(P(A,0),P(A,u),P(A,t),axis.map(v=>-v),color);tri(P(B,0),P(B,t),P(B,u),axis,color);}}};
+  // Basket corners: r/f = rear/front, 0/1 = floor/rim. The nose is narrower, so carts nest.
+  const corner=(front,top,s)=>front?[.42,top?.94:.60,s*(top?.20:.16)]:[-.42,top?1.00:.52,s*(top?.275:.225)];
+  for(const s of [-1,1]){const r0=corner(0,0,s),r1=corner(0,1,s),f0=corner(1,0,s),f1=corner(1,1,s);
+   rod(r1,f1,.012);rod(r0,f0,.010);rod(r0,r1,.011);rod(f0,f1,.011);
+   for(const t of [.33,.66])rod(mix(r0,r1,t),mix(f0,f1,t),.006,steel,4);
+   for(let k=1;k<12;k++)rod(mix(r0,f0,k/12),mix(r1,f1,k/12),.005,steel,4);
+   // Chassis: bent rear upright, bottom rail and wheel forks.
+   const rear=[-.36,.17,s*.245],nose=[.36,.17,s*.165];
+   rod(rear,mix(r0,f0,.10),.013);rod(rear,nose,.013);rod(nose,mix(r0,f0,.62),.011);
+   for(const p of [rear,nose]){rod(p,[p[0],.10,p[2]],.012,dark);for(const e of [-1,1])rod([p[0],.115,p[2]+e*.021],[p[0],.055,p[2]+e*.021],.007,dark,4);rod([p[0],.112,p[2]-.026],[p[0],.112,p[2]+.026],.009,dark,4);rod([p[0],.055,p[2]-.027],[p[0],.055,p[2]+.027],.008,steel,5,true);rod([p[0],.055,p[2]-.014],[p[0],.055,p[2]+.014],.055,dark,12,true);}
+   rod(r1,[-.50,1.045,s*.275],.012);}
+  for(const front of [0,1]){for(const top of [0,1])rod(corner(front,top,-1),corner(front,top,1),.010);
+   for(const t of [.33,.66])rod(mix(corner(front,0,-1),corner(front,1,-1),t),mix(corner(front,0,1),corner(front,1,1),t),.006,steel,4);
+   for(let k=1;k<6;k++)rod(mix(corner(front,0,-1),corner(front,0,1),k/6),mix(corner(front,1,-1),corner(front,1,1),k/6),.005,steel,4);}
+  for(let k=1;k<6;k++)rod(mix(corner(0,0,-1),corner(0,0,1),k/6),mix(corner(1,0,-1),corner(1,0,1),k/6),.005,steel,4);
+  for(let k=1;k<9;k++)rod(mix(corner(0,0,-1),corner(1,0,-1),k/9),mix(corner(0,0,1),corner(1,0,1),k/9),.005,steel,4);
+  rod([-.36,.17,-.245],[-.36,.17,.245],.011);rod([.36,.17,-.165],[.36,.17,.165],.011);
+  rod([-.50,1.045,-.30],[-.50,1.045,.30],.019,red,9,true);
+ }
+ const end=(count-1)*pitch;streetSolids.push({x:first+(end-.10)/2,z:pz,w:(end+.94)/2,d:.31});}
 const auroraRoad={x:147.5,z:45,w:35,d:10};civicRoadRects.push(auroraRoad);roadRect(auroraRoad.x,auroraRoad.z,auroraRoad.w,auroraRoad.d);
 for(const a of [134,139,155,160])streetDecalQuad(a,45,2.5,.11,col.yellow,roadY+.012);
 // Aurora crossings follow the common junction layout.
@@ -517,7 +539,7 @@ function buildPodorozhnyk(){
  for(const a of [-8.20,8.20]){for(let j=0;j<=steps;j++){const c=hd+landing+j*run,h=-j*stepH;q(a,h+.51,c,.06,1.02,.06,C.green);}for(const h of [.57,1.0]){rail(a,h,hd+.13,h,hd+landing);rail(a,h,hd+landing,h-rise,edge);}streetSolids.push({x:x+a,z:z+hd+(landing+steps*run)/2,w:.065,d:(landing+steps*run)/2});}
  pharmacyGround={x,z:b.entryZ,half:stairW/2,landing,run,steps,rise,edge:z+edge};
  // Downlights beneath the canopy and the opening hours beside the door.
- for(const a of [-7,-4.2,-1.4,1.4,4.2,7]){q(a,2.728,hd+.56,.34,.020,.34,C.steel);q(a,2.713,hd+.56,.27,.012,.27,C.white,false,2.2);}
+ for(const a of [-7,-4.2,-1.4,1.4,4.2,7]){q(a,2.742,hd+.56,.34,.048,.34,C.steel);q(a,2.713,hd+.56,.27,.012,.27,C.white,false,2.2);}
  q(-1.95,1.42,hd+.10,.74,.96,.03,C.green);q(-1.95,1.42,hd+.12,.66,.88,.012,C.white);text('ПРАЦЮЄМО',-1.95,1.72,hd+.130,.52,.085,C.dark);text('08:30–20:30',-1.95,1.48,hd+.130,.56,.12,C.green);text('ЩОДНЯ',-1.95,1.27,hd+.130,.36,.075,C.dark);q(-1.95,1.09,hd+.130,.05,.15,.008,C.green);for(const s of [-1,1])q(-1.95+s*.05,1.09,hd+.130,.05,.05,.008,C.green);
  level.shellEnd=mesh.length;
  // Interior: shelves with individually modelled cartons, two counters and ceiling lamps.
