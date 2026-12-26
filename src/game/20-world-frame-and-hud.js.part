@@ -170,10 +170,6 @@ function setWorldFrameUniforms(atm,m,eye,inside){
  gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,atm.fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,atm.daylight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
 if(realGL)bindStreetContact();
 }
-// Tile-based mobile GPUs already reject hidden pixels and pay twice for the
-// extra vertices. ?depth=0 and ?depth=1 override the choice for comparison.
-const depthQuery=new URLSearchParams(location.search).get('depth');
-const staticDepthPrepass=depthQuery?depthQuery==='1':!mobile;
 const renderPassStats={skippedMirrors:0,waterCopyPixels:0,skySkipped:false};
 function advanceResidents(dt,spare){
  const simulationStart=performance.now();
@@ -292,8 +288,7 @@ for(const b of buildings){
 }
 // Nearest first, so that hidden surfaces fail the depth test before shading.
 meshes.sort((a,b)=>a.distance-b.distance);
-renderStats.depthPrepass=!!rigidProgram&&staticDepthPrepass&&drawStaticDepth(streets,meshes,m,planes);
-renderStats.depthWalls=renderStats.depthPrepass?0:drawOccluderDepth(occluders,m,streets);
+renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
 for(const chunk of streets){
  drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
  renderStats.chunks++;renderStats.triangles+=chunk.count/30;

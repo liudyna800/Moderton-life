@@ -4569,7 +4569,7 @@ function meshBlocks(data){
  return boxes;
 }
 const ranges={starts:new Int32Array(64),counts:new Int32Array(64),length:0};
-function drawVisible(buf,count,boxes,planes,gap=2){
+function drawVisible(buf,count,boxes,planes){
  if(!boxes||!count)return draw(buf,count);
  const total=count/10;
  if(ranges.starts.length<boxes.length/6){
@@ -4584,7 +4584,7 @@ function drawVisible(buf,count,boxes,planes,gap=2){
       boxes[k+3]+.02,boxes[k+4]+.02,boxes[k+5]+.02))continue;
   const size=Math.min(blockVertices,total-start);
   // Submitting a short off-screen gap costs less than another draw call.
-  if(n&&start-end<=blockVertices*gap){counts[n-1]+=start-end+size;submitted+=start-end;}
+  if(n&&start-end<=blockVertices*2){counts[n-1]+=start-end+size;submitted+=start-end;}
   else{starts[n]=start;counts[n++]=size;}
   submitted+=size;end=start+size;
  }
@@ -4904,49 +4904,16 @@ function drawOccluderDepth(walls,m,streets){
  }
  return wallCount;
 }
-// Lay down the depth of the static city first, so that the material shader
-// runs once per pixel instead of once per overlapping surface. The offset keeps
-// the real surface in front, therefore the visible image does not change.
-let staticDepthProgram=null,staticDepthMatrix=null,staticDepthUnavailable=fallback;
-function drawStaticDepth(streets,meshes,m,planes){
- if(staticDepthUnavailable)return false;
- if(!staticDepthProgram){
-  try{
-   staticDepthProgram=linkWorldProgram('attribute vec3 aPos;uniform mat4 uVP;invariant gl_Position;void main(){gl_Position=uVP*vec4(aPos,1.);}',
-    'precision lowp float;void main(){gl_FragColor=vec4(0.);}');
-   staticDepthMatrix=gl.getUniformLocation(staticDepthProgram,'uVP');
-  }catch(error){
-   staticDepthUnavailable=true;
-   return false;
-  }
- }
- const skipped=renderStats.skippedTriangles;
- gl.useProgram(staticDepthProgram);gl.uniformMatrix4fv(staticDepthMatrix,false,m);
- gl.colorMask(false,false,false,false);
- gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,2);
- try{
-  // Room furniture hides little and would only add draw calls. Vertices are
-  // cheap here, so join visible ranges across longer gaps as well.
-  for(const mesh of meshes)if(mesh.count!==null)drawWorldMesh(mesh,planes,12);
-  for(const chunk of streets)drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes,12);
- }finally{
-  gl.disable(gl.POLYGON_OFFSET_FILL);
-  gl.colorMask(true,true,true,true);
-  gl.useProgram(prog);
-  renderStats.skippedTriangles=skipped;
- }
- return true;
-}
-// Bounded caches may release a buffer between passes. Resolve it on every use.
+// Bounded caches may release a buffer. Resolve it on every use.
 function worldMeshBuffer({b,part,shell}){
  if(shell)return part.shellBuffer;
  if(b.privateHouse)return privateInteriorBuffer(part);
  return retailInteriorBuffer(part);
 }
-function drawWorldMesh(mesh,planes,gap){
+function drawWorldMesh(mesh,planes){
  // Furniture is generated on first use and has no vertex count before that.
  const buffer=worldMeshBuffer(mesh);
- drawVisible(buffer,mesh.count??mesh.part.count,mesh.blocks,planes,gap);
+ drawVisible(buffer,mesh.count??mesh.part.count,mesh.blocks,planes);
 }
 // The full-distance residential shell already writes opaque depth in
 // every window. The near model has transparent glass, so only use this
@@ -11047,10 +11014,6 @@ function setWorldFrameUniforms(atm,m,eye,inside){
  gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,atm.fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,atm.daylight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
 if(realGL)bindStreetContact();
 }
-// Tile-based mobile GPUs already reject hidden pixels and pay twice for the
-// extra vertices. ?depth=0 and ?depth=1 override the choice for comparison.
-const depthQuery=new URLSearchParams(location.search).get('depth');
-const staticDepthPrepass=depthQuery?depthQuery==='1':!mobile;
 const renderPassStats={skippedMirrors:0,waterCopyPixels:0,skySkipped:false};
 function advanceResidents(dt,spare){
  const simulationStart=performance.now();
@@ -11169,8 +11132,7 @@ for(const b of buildings){
 }
 // Nearest first, so that hidden surfaces fail the depth test before shading.
 meshes.sort((a,b)=>a.distance-b.distance);
-renderStats.depthPrepass=!!rigidProgram&&staticDepthPrepass&&drawStaticDepth(streets,meshes,m,planes);
-renderStats.depthWalls=renderStats.depthPrepass?0:drawOccluderDepth(occluders,m,streets);
+renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
 for(const chunk of streets){
  drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
  renderStats.chunks++;renderStats.triangles+=chunk.count/30;
