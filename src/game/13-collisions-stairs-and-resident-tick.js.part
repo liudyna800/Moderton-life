@@ -266,7 +266,7 @@ const streetGestures={
  laces:{duration:4.65,state:'Завязывает шнурки'},
  spit:{duration:2.25,state:'Сплёвывает на асфальт'}
 };
-const smallGestures={hair:1.65,nose:1.35,collar:1.65,yawn:2.25,phone:9};
+const smallGestures={cross:5.5,hips:4.5,stretch:2.6,watch:2.2,think:3.6,neck:1.9,hat:1.5,hair:1.65,nose:1.35,collar:1.65,yawn:2.25,phone:9};
 function spitTarget(n,facing=n.angle){
  for(const offset of [0,.65,-.65,1.25,-1.25,1.85,-1.85,2.5,-2.5,Math.PI]){
   const yaw=facing+offset;
@@ -351,6 +351,13 @@ function canWalkWithPhone(n){
  }
  return true;
 }
+// Whole-body poses only for people who really stand still with free hands.
+function restingGesture(n,choice){
+ if(n.seated||n.path.length&&!n.trafficWait||n.life.returnHome||n.mcdPending?.collected||n.trafficWait&&n.id%2)return null;
+ if(!n.trafficWait&&n.task&&!['park','observe','garden','fountain','walklong','rest','quiet'].includes(n.task.mode))return null;
+ const free=!carriesHandbag(n);
+ return ['cross','hips','think','watch','stretch',null][(choice+n.id)%6]&&(free?['cross','hips','think','watch','stretch',null]:['think','watch','neck',null,'watch',null])[(choice+n.id)%6];
+}
 function citizenFidget(n,dt){
  const a=n.idleGesture;
  const interrupted=n.lying||n.liftRide||n.stairWalk||n.stairActive||n.streetGesture||
@@ -374,10 +381,10 @@ function citizenFidget(n,dt){
  if(!n.floor&&onRoad(n.x,n.z))return;
  if(n.trafficWait&&n.id%3===0&&n.idleGesture?.kind==='phone')return;
  const choice=(n.id*7+Math.floor(speechClock/5))%6;
- const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':['hair','nose','collar','hair','collar','nose'][choice];
+ const kind=phoneDue||walking?'phone':n.energy<64&&choice===3?'yawn':restingGesture(n,choice)||(n.appearance.hat&&choice%3===0?'hat':['hair','nose','collar','watch','neck','nose'][choice]);
  if(phoneDue)n.phoneTask=n.task;
  if(walking)n.nextWalkPhone=speechClock+27+n.id%23;
- const leftHand=n.id%3===0||n.life.returnHome||n.mcdPending?.collected;
+ const leftHand=n.id%3===0&&!n.appearance.handbag||n.life.returnHome||n.mcdPending?.collected;
  n.idleGesture={kind,t:0,duration:smallGestures[kind]+(kind==='phone'?n.id%8:0),side:leftHand?-1:1,walking};
 }
 let citizenCursor=0,planCredit=2;let businessTick=0;
