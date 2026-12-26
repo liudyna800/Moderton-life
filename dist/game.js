@@ -1324,6 +1324,121 @@ function renderDoors(visibleFloors){for(const {b,f} of visibleFloors){if(!f.door
 }if(cache.count)draw(cache.buffer,cache.count);}}
 
 
+// Vector lettering and emblems on a vertical face. face.at(u,v) maps the local
+// plane to the world; u runs left to right for a person reading it.
+const faceTextCanvas=document.createElement('canvas');faceTextCanvas.width=512;faceTextCanvas.height=64;
+const faceTextInk=faceTextCanvas.getContext('2d',{willReadFrequently:true});
+function worldFace(axis,s,x,y,z){return {n:axis==='z'?[0,0,s]:[s,0,0],at:(u,v)=>axis==='z'?[x+s*u,y+v,z]:[x,y+v,z-s*u]};}
+function faceText(out,str,face,u,h,W,H,col,glow=.3){
+ const ink=faceTextInk;
+ ink.clearRect(0,0,512,64);ink.font='bold 46px Arial,sans-serif';ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='white';ink.fillText(str,256,32,500);
+ const data=ink.getImageData(0,0,512,64).data,alpha=(i,j)=>j<64?data[(j*512+i)*4+3]:0;let L=512,R=-1,T=64,B=-1;
+ for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
+ if(R<=L||B<=T)return;
+ // Fit into W x H without stretching the letters.
+ const k=Math.min(W/(R-L+1),H/(B-T+2)),P=(i,j)=>face.at(u+(i-(L+R+1)/2)*k,h-(j-(T+B+2)/2)*k);
+ signRectangles(L,R,T,B,alpha,(i,m,j,end)=>quad(P(i,j),P(m,j),P(m,end),P(i,end),face.n,col,glow,out));
+}
+function faceStroke(out,face,a,b,c,d,width,col,glow=0){
+ const L=Math.hypot(c-a,d-b)||1,p=-(d-b)/L*width/2,q=(c-a)/L*width/2;
+ quad(face.at(a-p,b-q),face.at(c-p,d-q),face.at(c+p,d+q),face.at(a+p,b+q),face.n,col,glow,out);
+}
+function faceRect(out,face,u,h,W,H,col,glow=0){quad(face.at(u-W/2,h-H/2),face.at(u+W/2,h-H/2),face.at(u+W/2,h+H/2),face.at(u-W/2,h+H/2),face.n,col,glow,out);}
+// Trident on a blue shield; size is the overall height.
+function stateEmblem(out,face,u,h,size,glow=.2){
+ const blue=rgb('2467ae'),gold=rgb('f2cb45'),k=size,point=(a,b)=>face.at(u+a*k,h+b*k);
+ const shield=[[-.40,.50],[.40,.50],[.40,-.12],[.27,-.36],[0,-.50],[-.27,-.36],[-.40,-.12]];
+ for(let i=1;i<shield.length-1;i++)tri(point(...shield[0]),point(...shield[i]),point(...shield[i+1]),face.n,blue,glow,out);
+ const front={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.004)};
+ const line=(a,b,c,d,w=.052)=>faceStroke(out,front,u+a*k,h+b*k,u+c*k,h+d*k,w*k,gold,glow);
+ line(0,.40,0,-.40,.066);line(-.26,-.17,.26,-.17);
+ for(const m of [-1,1]){line(m*.26,.34,m*.26,-.19);line(m*.26,.32,m*.14,.12);line(m*.14,.14,m*.10,-.02);line(m*.10,.0,m*.17,-.05);line(m*.17,-.03,m*.12,-.19);line(m*.12,-.17,0,-.32);}
+}
+const civicSigns={'Ресепшен':'РЕЄСТРАТУРА','Зал приёма громадян':'ПРИЙОМ ГРОМАДЯН','Отдел справок':'ВІДДІЛ ДОВІДОК','Открытый офис':'ЦНАП','Кабинет':'КАБІНЕТ ДЕПУТАТІВ','Секретариат':'СЕКРЕТАРІАТ','Кабинет мера':'МІСЬКИЙ ГОЛОВА','Приёмная':'ПРИЙМАЛЬНЯ','Зал заседаний':'СЕСІЙНА ЗАЛА','Юридический отдел':'ЮРИДИЧНИЙ ВІДДІЛ','Архив':'АРХІВ','Финансовый отдел':'ФІНАНСОВИЙ ВІДДІЛ','Кадровый отдел':'ВІДДІЛ КАДРІВ','Переговорная':'ПЕРЕГОВОРНА'};
+// City hall finishes. Everything here is decoration within the wall clearance:
+// rooms, furniture footprints, doors and resident routes are untouched.
+function civicRoomFinish(mesh,room,x,y,z,g){
+ const {side,edge,U,V,row,rows,rz,half,items}=g,wx=u=>x+side*(edge+u),wz=v=>z+rz+v;
+ const trim=(X,h,Z,W,H,D,c,glow=0)=>box(X,y+h,Z,W,H,D,c,glow,mesh);
+ const oak=rgb('94683f'),oakLight=rgb('b0824f'),gold=rgb('cda85a'),cream=rgb('efe7d6'),white=rgb('f5f1e7');
+ const kind=room.name,important=kind==='Кабинет мера'||kind==='Зал заседаний';
+ const accent=rgb(important?'7a2f35':['Отдел справок','Открытый офис','Ресепшен','Зал приёма громадян'].includes(kind)?'2f5f8d':'4d6b58');
+ const wall=important?oak:cream,rail=important?gold:oakLight;
+ const outerX=x+side*(half-.08),clear=(v,u,w)=>!items.some(o=>o.h>1.12&&Math.abs(o.u-u)<(o.w+w)/2&&(v<0?o.v-o.d/2<-V/2+.55:o.v+o.d/2>V/2-.55));
+ // Panelled dado on three walls, then a chair rail and a ceiling cornice.
+ for(const s of [-1,1]){const Z=wz(s*(V/2-.08))-s*.010;trim(wx(U/2),.56,Z,U-.18,.84,.020,wall,.39);trim(wx(U/2),1.00,Z-s*.008,U-.18,.045,.036,rail,.2);
+  for(let k=0;k<7;k++)trim(wx(U*(k+.5)/7),.56,Z-s*.013,U/7-.16,.60,.008,important?oakLight:white,.39);
+  trim(wx(U/2),2.72,Z-s*.012,U-.18,.09,.045,white,.39);}
+ {const X=outerX-side*.010;trim(X,.56,wz(0),.020,.84,V-.18,wall,.39);trim(X-side*.008,1.00,wz(0),.036,.045,V-.18,rail,.2);trim(X-side*.012,2.72,wz(0),.045,.09,V-.18,white,.39);}
+ // Bordered carpet and flush ceiling light panels.
+ trim(wx(U*.56),.047,wz(0),U*.74,.005,V-1.5,accent.map(v=>v*.72));trim(wx(U*.56),.051,wz(0),U*.74-.24,.005,V-1.74,accent);trim(wx(U*.56),.055,wz(0),U*.74-.62,.003,V-2.12,gold);trim(wx(U*.56),.058,wz(0),U*.74-.70,.003,V-2.20,accent);
+ for(const u of [.24,.76])for(const v of [-.27,.27])trim(wx(U*u),2.772,wz(V*v),.98,.012,.44,white,1.9);
+ // Short curtains with a pelmet around the real windows.
+ function curtain(axis,X,Z,width,s){const W=.30;for(const e of [-1,1])for(let k=0;k<3;k++){const o=e*(width/2+.16)+(k-1)*W/3;axis==='z'?trim(X-s*(.022+(k%2)*.014),1.66,Z+o,.035,1.62,W/3,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2):trim(X+o,1.66,Z-s*(.022+(k%2)*.014),W/3,1.62,.035,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2);}
+  axis==='z'?trim(X-s*.045,2.50,Z,.09,.13,width+.72,rail,.2):trim(X,2.50,Z-s*.045,width+.72,.13,.09,rail,.2);}
+ curtain('z',outerX,wz(0),1.9,side);
+ if(row===0)curtain('x',wx(U*.52),wz(-V/2+.08),2,-1);if(row===rows-1)curtain('x',wx(U*.52),wz(V/2-.08),2,1);
+ // One solid partition carries the main wall piece for the room.
+ const s=row===0?1:-1,face=worldFace('z',-s,wx(U*.56),y,wz(s*(V/2-.08))-s*.036);
+ if(important){
+  const Z=wz(s*(V/2-.08));trim(wx(U*.56),1.88,Z-s*.016,2.5,1.62,.032,oak,.39);for(let k=0;k<13;k++)trim(wx(U*.56)-1.14+k*.19,1.88,Z-s*.036,.11,1.58,.012,oakLight,.39);
+  const top=worldFace('z',-s,wx(U*.56),y,Z-s*.048);stateEmblem(mesh,top,0,2.02,.86,.5);faceText(mesh,kind==='Зал заседаний'?'МІСЬКА РАДА':'МІСЬКИЙ ГОЛОВА',top,0,1.42,1.5,.13,gold,.7);
+  for(const e of [-1,1])for(const [k,c] of [['2875c9',2.13],['f3d047',1.71]].entries())trim(wx(U*.56)+e*1.02,c[1],Z-s*(.052+k*.002),.30,.42,.010,rgb(c[0]),.3);
+ }else{
+  const art=[['7fa7c4','d9c27a','6f9a58'],['c98f63','e6cf9d','53755f'],['94aebc','cbb98f','8a6e55']][(room.f+row)%3];
+  [-1.05,1.05].forEach((u,k)=>{if(!clear(s,U*.56+side*-s*u,1.2)&&!clear(s,U*.56+u,1.2))return;
+   faceRect(mesh,face,u,2.02,1.10,.74,oak,.2);const inner={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.004)};
+   faceRect(mesh,inner,u,2.16,.98,.34,rgb(art[0]),.35);faceRect(mesh,inner,u,1.90,.98,.18,rgb(art[1]),.35);faceRect(mesh,inner,u,1.75,.98,.12,rgb(art[2]),.35);
+   const near={n:face.n,at:(a,b)=>face.at(a,b).map((v,i)=>v+face.n[i]*.008)};for(let j=0;j<4;j++)faceRect(mesh,near,u-.36+j*.23,1.96+(j+k)%2*.04,.13,.20+(j%3)*.07,rgb(k?'6f7d86':'8f7f6d'),.3);});
+ }
+ // Four-sided hanging signs work for every desk orientation.
+ function hanging(o,str,W,H,c){const X=wx(o.u),Z=wz(o.v);trim(X,2.40,Z,W,H,W,c,.3);trim(X,2.40+H/2+.01,Z,W+.03,.02,W+.03,gold,.3);trim(X,2.68,Z,.018,.22,.018,rgb('6d7274'));
+  for(const [axis,n] of [['x',-1],['x',1],['z',-1],['z',1]])faceText(mesh,str,worldFace(axis,n,X+(axis==='x'?n*(W/2+.004):0),y,Z+(axis==='z'?n*(W/2+.004):0)),0,2.40,W-.08,H*.56,white,.9);}
+ const counter=items.find(o=>o.name==='Стойка приёма');if(counter)hanging(counter,kind==='Ресепшен'?'РЕЄСТРАТУРА':'ПРИЙОМ',.86,.24,accent);
+ if(!important&&kind!=='Архив')items.filter(o=>o.name==='Рабочий стол').forEach((o,k)=>hanging(o,String(k+1),.30,.26,accent));
+ // Desk details on the existing desk tops: lamp for managers, trays and folders elsewhere.
+ for(const o of items)if(o.name==='Рабочий стол'){const X=wx(o.u)+(o.rot%2?0:side*.50),Z=wz(o.v)+(o.rot%2?.50:0);for(let k=0;k<3;k++)trim(X,.86+k*.032,Z,.20,.022,.26,rgb(['d8c9a8','6f8fa8','b46d57'][k]));}
+}
+function civicCorridorFinish(mesh,x,y,z,g){
+ const {f,front,d,rows,roomD,half,plans}=g,trim=(a,h,c,W,H,D,col,glow=0)=>box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
+ const oak=rgb('94683f'),oakLight=rgb('b0824f'),gold=rgb('cda85a'),white=rgb('f5f1e7'),navy=rgb('2b4d74'),inner=half-.08;
+ // Stone border, inlaid diamonds and a runner fixed with brass rods.
+ for(const s of [-1,1])trim(s*(inner-.11),.0465,0,.16,.005,d-.3,rgb(f?'7d5b3d':'6f7f86'));
+ trim(0,.048,-front*.35,1.34,.006,d-3.7,rgb('5f262c'));trim(0,.0525,-front*.35,1.20,.004,d-3.82,gold);trim(0,.056,-front*.35,1.12,.004,d-3.9,rgb('8c3037'));
+ for(let c=-d/2+2.6;c<d/2-1.8;c+=1.05)box(x,y+.0595,z+c,.30,.003,.30,gold,0,mesh,Math.PI/4);
+ // The lining closes the corridor ceiling; beams mark the room bays.
+ trim(0,2.788,0,2*inner,.014,d-.17,white,.39);
+ for(let r=1;r<rows;r++){const c=-d/2+r*roomD;trim(0,2.70,c,2*inner,.17,.26,white,.39);trim(0,2.60,c,2*inner,.025,.30,gold,.3);for(const s of [-1,1]){trim(s*(inner-.045),1.34,c,.09,2.50,.26,white,.39);trim(s*(inner-.05),.18,c,.11,.22,.30,oakLight);trim(s*(inner-.05),2.50,c,.12,.10,.30,gold,.3);}}
+ for(const s of [-1,1])for(let r=0;r<rows;r++){
+  const c0=-d/2+r*roomD,cz=c0+roomD/2,X=s*(inner-.010);
+  for(const [a,b] of [[c0+.14,cz-.66],[cz+.66,c0+roomD-.14]]){const m=(a+b)/2,L=b-a;trim(X,.56,m,.020,.84,L,oak,.39);trim(X-s*.008,1.00,m,.036,.05,L,oakLight,.39);
+   for(let k=0;k<3;k++)trim(X-s*.013,.56,a+L*(k+.5)/3,.008,.60,L/3-.12,oakLight,.39);trim(X-s*.008,2.72,m,.045,.09,L,white,.39);}
+  // Room plate beside the door, with number and Ukrainian name.
+  const idx=(s<0?0:rows)+r,name=civicSigns[plans[idx]]||plans[idx],plate=worldFace('x',-s,x+s*(inner-.030),y,z+cz+1.04);
+  trim(s*(inner-.012),1.62,cz+1.04,.024,.34,.66,navy,.3);trim(s*(inner-.012),1.435,cz+1.04,.026,.018,.66,gold,.3);
+  faceText(mesh,String((f+1)*100+idx+1),plate,0,1.70,.30,.11,white,.7);faceText(mesh,name,plate,0,1.54,.58,.060,white,.7);
+  // Brass wall lamp on the other side of the door.
+  trim(s*(inner-.03),1.86,cz-1.05,.06,.18,.09,gold);trim(s*(inner-.085),1.95,cz-1.05,.11,.17,.15,rgb('fff0cd'),1.7);
+  // Framed city views between the bays.
+  const view=worldFace('x',-s,x+s*(inner-.022),y,z+cz-1.86),tone=[['88b0cd','e1c98a','6c9560'],['d29a6a','f0dba9','5c7f68'],['9cb6c6','c9bb96','8b7258']][(r+f+(s>0))%3];
+  trim(s*(inner-.009),1.72,cz-1.86,.018,.76,.96,oak,.2);faceRect(mesh,view,0,1.86,.84,.36,rgb(tone[0]),.35);faceRect(mesh,view,0,1.60,.84,.18,rgb(tone[1]),.35);faceRect(mesh,view,0,1.44,.84,.14,rgb(tone[2]),.35);
+  const close={n:view.n,at:(a,b)=>view.at(a,b).map((v,i)=>v+view.n[i]*.004)};for(let j=0;j<5;j++)faceRect(mesh,close,-.32+j*.16,1.66+((j*7+r)%3)*.03,.11,.18+((j*5+r)%4)*.05,rgb('77706a'),.3);
+ }
+ const end=front*(d/2-.08);
+ if(f===0){
+  // Greeting and clock above the entrance, directory boards on both sides of it.
+  const back=worldFace('z',-front,x,y,z+end-front*.036);trim(0,2.48,end-front*.017,2.30,.40,.034,navy,.3);faceText(mesh,'ЛАСКАВО ПРОСИМО',back,0,2.55,1.9,.12,white,.8);faceText(mesh,'ПН–ПТ  09:00–17:00',back,0,2.37,1.3,.085,gold,.8);
+  const lines=[['1','ЦНАП · ДОВІДКИ · ПРИЙОМ'],['2','ГОЛОВА · СЕСІЙНА ЗАЛА'],['3','КАДРИ · АРХІВ · ЦНАП']];
+  for(const s of [-1,1]){const c=end-front*.95,board=worldFace('x',-s,x+s*(inner-.040),y,z+c);trim(s*(inner-.018),1.80,c,.036,.92,1.16,navy,.3);trim(s*(inner-.018),2.275,c,.040,.03,1.20,gold,.3);
+   faceText(mesh,s<0?'ПОВЕРХИ':'ПОСЛУГИ',board,0,2.13,.80,.10,gold,.8);(s<0?lines:[['A','ДОВІДКИ ТА ВИТЯГИ'],['B','ЗЕМЛЯ І МАЙНО'],['C','СОЦІАЛЬНІ ПИТАННЯ']]).forEach(([n,t],k)=>{faceRect(mesh,board,-.46,1.92-k*.19,.13,.13,gold,.4);faceText(mesh,n,{n:board.n,at:(a,b)=>board.at(a,b).map((v,i)=>v+board.n[i]*.004)},-.46,1.92-k*.19,.08,.09,navy,.2);faceText(mesh,t,board,.09,1.92-k*.19,.86,.066,white,.8);});}
+ }else{
+  // The closed end of the upper corridors carries the state emblem and flags.
+  const Z=end-front*.02;trim(0,1.45,Z,2.30,2.56,.040,oak,.39);for(let k=0;k<15;k++)trim(-1.05+k*.15,1.45,Z-front*.024,.09,2.52,.012,oakLight,.39);
+  const back=worldFace('z',-front,x,y,z+Z-front*.036);stateEmblem(mesh,back,0,1.92,.86,.5);faceText(mesh,f===1?'МІСЬКИЙ ГОЛОВА І РАДА':'СЛУЖБИ МІСТА',back,0,1.27,1.7,.12,gold,.8);
+  for(const s of [-1,1]){trim(s*.86,1.99,Z-front*.040,.34,.44,.012,rgb('2875c9'),.3);trim(s*.86,1.55,Z-front*.040,.34,.44,.012,rgb('f3d047'),.3);}
+ }
+}
+
 function building(x,z,w,d,h,typ,name,front=1){
  w=d>10?18.4:16.2; typ=typ||'residence'; name=typ==='residence'?`Дом №${buildings.length+1}`:name;
  const residential=typ==='residence'||typ==='home',civic=name==='Міська рада',panoramic=name==='Skyline · Бизнес-центр';
@@ -1382,7 +1497,7 @@ function building(x,z,w,d,h,typ,name,front=1){
     cursor=o.b;
    }piece(cursor,length/2,0,wallTop);
   }
-  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
+  q(0,-.125,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");if(civic||panoramic){q(0,.022,0,w-.10,.044,d-.10,panoramic?rgb(f===0?'d8dedf':'c8d2d5'):rgb(f===0?'d5d7d4':'c7b69d'),false,civic?.39:0,'finish');}else q(0,.022,0,corridor,.044,d,rgb('c7c5bd'),false,.20,'finish');if(f===b.levels-1)q(0,2.925,0,w-(civic?.10:.16),.25,d-(civic?.10:.16),white,false,0,"slab");for(let l=-d/2+.7;l<d/2;l+=2.2)lampIn(0,l);
   for(const side of [-1,1]){facade('x',side,f===0&&side===front);facade('z',side);}
   const corniceStart=mesh.length;
   // Continuous narrow cornices above all window and door openings.
@@ -1609,10 +1724,16 @@ function building(x,z,w,d,h,typ,name,front=1){
     }else if(kind==='Спортзал'){
       for(let n=0;n<2;n++)item('Тренажёр',.78,1.65,1.45,U*(n?.74:.37),n?near-.85:-near+.85,p=>{p(0,.15,0,.78,.24,1.65,black);for(let a of [-.34,.34])p(a,.70,-.65,.055,1.35,.055,steel);p(0,1.35,-.65,.70,.10,.24,black);},n?null:[['Лёгкая тренировка',20,35,{mood:23,energy:-15,hygiene:-10}]]);
     }else{item('Шкаф',1.2,.55,1.6,U*.7,-near+.29,p=>wardrobe(p,1.2,.55,1.6));item('Растение',.32,.32,.75,U*.75,near-.18,flower);}
+    if(civic)civicRoomFinish(mesh,room,x,y,z,{side,edge:roomEdge,U,V,row:r,rows,rz,half:w/2,items:furnishing});
     room.renderEnd=mesh.length;
+    if(civic)(level.civicPlans??=[])[idx]=kind;
     if(!civic&&!panoramic)q(side*roomEdge,.0435,rz,.19,.003,door-.075,rgb('ad987e'),false,0,'threshold');
 
    }
+  }
+  if(civic){
+   for(const s of [-1,1])q(s*(half+.08+(w/2-half-.16)/2),2.788,0,w/2-half-.17,.014,d-.17,white,false,.39,'finish');
+   civicCorridorFinish(mesh,x,y,z,{f,front,d,rows,roomD,half,plans:level.civicPlans});
   }
   const liftZ=-front*(d/2-1.03),portal=-front*(d/2-.15),face=portal+front*.072;
   q(0,1.11,portal,1.62,2.22,.09,dark);for(const a of [-1,1]){q(a*.365,1.105,face,.716,2.105,.044,rgb('adb6b9'));q(a*.725,1.13,face,.13,2.25,.10,metal);q(a*.68,1.11,face+front*.026,.025,2.06,.013,rgb('dbe1e1'));}q(0,2.20,face,1.58,.15,.10,metal);q(0,.050,face+front*.028,1.45,.012,.17,metal);for(const a of [-1,1])q(a*.18,.057,face+front*.04,.016,.004,.135,dark);
@@ -2031,21 +2152,90 @@ for(const z of [-28,-14]){lamp(96.2,z,-1,0,90,'z');lamp(128.8,z,1,0,135,'z');}
 for(const x of [105,120]){lamp(x,-38.8,0,-1,-45,'x');lamp(x,-6.2,0,1,0,'x');}
 // Flagpole and Ukrainian flag beside the entrance, attached at the pole.
 const flagX=118.3,flagZ=-12.7;
-box(flagX,paveY+.12,flagZ,.55,.24,.55,rgb('9b9f9e'));parkCylinder(flagX,flagZ,paveY+.24,paveY+5.1,.052,.035,rgb('8d9da5'),8);streetSolids.push({x:flagX,z:flagZ,w:.28,d:.28});
+// National, European and city flags on three matching poles.
+const cityFlags=[{x:flagX,bands:['2875c9','f3d047']},{x:flagX+1.9,bands:['24479b','24479b'],stars:true},{x:flagX+3.8,bands:['e9e5d6','4f8a62']}];
+for(const flag of cityFlags){box(flag.x,paveY+.12,flagZ,.55,.24,.55,rgb('9b9f9e'));parkCylinder(flag.x,flagZ,paveY+.24,paveY+5.1,.052,.035,rgb('8d9da5'),8);parkCylinder(flag.x,flagZ,paveY+5.1,paveY+5.22,.075,.03,rgb('d5ab4e'),8);streetSolids.push({x:flag.x,z:flagZ,w:.28,d:.28});}
 // The cloth is drawn with the moving street details.
-// Civic facade: single supported canopy, plaque above it, and grounded planters.
-const civicGlyph={М:['10001','11011','10101','10101','10001','10001','10001'],І:['111','010','010','010','010','010','111'],С:['01111','10000','10000','10000','10000','10000','01111'],Ь:['10000','10000','10000','11110','10001','10001','11110'],К:['10001','10010','10100','11000','10100','10010','10001'],А:['01110','10001','10001','11111','10001','10001','10001'],Р:['11110','10001','10001','11110','10000','10000','10000'],Д:['01110','01010','01010','01010','10001','11111','10001']};
-const label='МІСЬКА РАДА',sz=.074,signZ=cityHall.entryZ+.115,signY=base+3.35;
-const totalWidth=[...label].reduce((sum,ch)=>sum+(ch===' '?sz*4:((civicGlyph[ch][0].length+1)*sz)),0)-sz;
-let cursor=-totalWidth/2+sz/2;
-box(cityHall.x,signY,signZ,4.75,.73,.07,rgb('334a5a'));
-for(const ch of label){if(ch===' '){cursor+=sz*4;continue;}const glyph=civicGlyph[ch];glyph.forEach((r,j)=>{let k=0;while(k<r.length){if(r[k]!=='1'){k++;continue;}let end=k+1;while(end<r.length&&r[end]==='1')end++;box(cityHall.x+cursor+(k+end-1)*sz/2,signY+(3-j)*sz,signZ+.043,(end-k)*sz,.074,.016,rgb('f3ebd3'),.12);k=end;}});cursor+=(glyph[0].length+1)*sz;}
-const civicCanopyY=base+2.58,civicCanopyZ=cityHall.entryZ+.961;
-box(cityHall.x,civicCanopyY,civicCanopyZ,4.65,.20,1.76,rgb('354b59'));
-box(cityHall.x,civicCanopyY-.125,civicCanopyZ,4.60,.05,1.70,rgb('dedad0'));
-box(cityHall.x,civicCanopyY-.17,civicCanopyZ,.66,.04,.30,rgb('fff0cb'),1.2);
-box(cityHall.x,paveY+.014,cityHall.entryZ+.83,4.65,.028,1.66,rgb('b6b5ad'));
-for(const side of [-1,1]){const cx=cityHall.x+side*2.12,cz=cityHall.entryZ+1.38,top=civicCanopyY-.15;box(cx,(paveY+top)/2,cz,.27,top-paveY,.27,rgb('ddd2c3'));streetSolids.push({x:cx,z:cz,w:.135,d:.135});const px=cityHall.x+side*3.55,pz=cityHall.entryZ+1.40;box(px,paveY+.20,pz,.88,.40,.88,rgb('968c76'));box(px,paveY+.40,pz,.72,.025,.72,rgb('584d3a'));box(px,paveY+.60,pz,.63,.40,.63,rgb('6f9a68'));streetSolids.push({x:px,z:pz,w:.44,d:.44});}
+// Neoclassical city hall facade around the unchanged walls, windows and entrance.
+let cityHallClock;
+{
+ const X=cityHall.x,Z=cityHall.z,hw=cityHall.w/2+.08,hd=cityHall.d/2+.08,fz=cityHall.entryZ+.08,Y=base,roof=Y+3*floorH+.02;
+ const stone=rgb('f0eadb'),shade=rgb('d9cfba'),plinth=rgb('8f8a80'),copper=rgb('5e9484'),copperDark=rgb('467566'),gold=rgb('d5ab4e'),navy=rgb('24405f'),pane=rgb('5b7c8e');
+ const wash=c=>c===stone||c===shade?.39:0;
+ const b=(a,h,c,W,H,D,col,glow=wash(col))=>box(a,h,c,W,H,D,col,glow);
+ const lathe=(cx,y0,cz,rings,col,N=16)=>modertonLathe((u,v,k)=>[cx+u,y0+v,cz+k],(A,B,C,E,n,c)=>E?quad(A,B,C,E,n,c,wash(c)):tri(A,B,C,n,c,wash(c)),0,0,0,rings,col,tabletGeometry?Math.min(N,10):N);
+ // Horizontal courses follow all four sides; the front plinth stops at the portico.
+ function course(h,H,out,col){b(X,h,Z-hd-out/2,2*(hw+out),H,out,col);b(X,h,Z+hd+out/2,2*(hw+out),H,out,col);for(const s of [-1,1])b(X+s*(hw+out/2),h,Z,out,H,2*hd,col);}
+ b(X,Y+.27,Z-hd-.05,2*hw+.20,.54,.10,plinth);for(const s of [-1,1]){b(X+s*(hw+.05),Y+.27,Z,.10,.54,2*hd,plinth);b(X+s*(hw/2+.70),Y+.27,fz+.05,hw-1.32,.54,.10,plinth);}
+ course(Y+floorH-.06,.20,.13,stone);course(Y+floorH+.07,.06,.19,stone);course(Y+2*floorH-.02,.12,.09,stone);
+ course(roof-.34,.16,.14,stone);course(roof-.16,.18,.28,stone);course(roof+.01,.16,.42,stone);
+ for(const s of [-1,1]){for(let a=-hw+.25;a<hw;a+=.55)b(X+a,roof-.30,Z+s*(hd+.20),.20,.14,.14,shade);for(let c=-hd+.25;c<hd;c+=.55)b(X+s*(hw+.20),roof-.30,Z+c,.14,.14,.20,shade);}
+ // Rusticated corners and window surrounds with sill, hood and keystone.
+ for(const sx of [-1,1])for(const sz of [-1,1])for(let k=0;k<20;k++){const W=k%2?.62:.44;b(X+sx*(hw-W/2+.045),Y+.66+k*.42,Z+sz*(hd+.035),W,.36,.09,k<6?shade:stone);b(X+sx*(hw+.035),Y+.66+k*.42,Z+sz*(hd-W/2+.045),.09,.36,W,k<6?shade:stone);}
+ function surround(axis,s,at,floor,width,blind=false){
+  const h=Y+floor*floorH,put=(u,v,k,W,H,D,c,glow=0)=>axis==='x'?b(X+at+u,h+v,Z+s*(hd+k),W,H,D,c,glow):b(X+s*(hw+k),h+v,Z+at+u,D,H,W,c,glow);
+  for(const e of [-1,1])put(e*(width/2+.10),1.66,.055,.18,1.34,.11,stone);
+  put(0,.93,.09,width+.56,.13,.18,stone);put(0,2.40,.06,width+.40,.18,.12,stone);
+  if(floor===1){put(0,2.56,.12,width+.62,.10,.24,stone);for(const e of [-1,1])put(e*(width/2+.10),2.44,.10,.16,.18,.18,shade);}
+  put(0,2.44,.09,.24,.30,.18,shade);
+  if(blind){put(0,1.66,.012,width,1.24,.024,pane,2.5);put(0,1.66,.03,.06,1.24,.03,stone);put(0,1.98,.03,width,.05,.03,stone);}
+  if(floor===1&&axis==='x'&&s>0&&!blind){put(0,1.07,.23,width,.16,.24,rgb('6b4a36'));for(let k=0;k<6;k++)put((k-2.5)*width/6.4,1.21,.23,.25,.17,.22,rgb(['c9515a','6f9a55','e3b748'][k%3]));}
+ }
+ const roomSpan=cityHall.w/2-1.325,cx=1.325+roomSpan*.52;
+ for(let floor=0;floor<3;floor++){for(const s of [-1,1])for(const e of [-1,1])surround('x',s,e*cx,floor,Math.min(2,roomSpan*.42));for(const s of [-1,1])for(const c of [-1,0,1])surround('z',s,c*cityHall.d/3,floor,1.9);
+  for(const e of [-1,1])if(floor)surround('x',1,e*2.35,floor,1.15,true);
+  for(const e of [-1,0,1])surround('x',-1,e*2.35,floor,1.15,true);}
+ // Portico: the four columns carry a frieze with the name and a pediment with the emblem.
+ const px=[-4.92,-2.35,2.35,4.92],pz=cityHall.entryZ+1.38,top=Y+2*floorH-.10;
+ for(const a of px){b(X+a,Y+.13,pz,.72,.26,.72,shade);lathe(X+a,Y+.26,pz,[[0,.31],[.07,.33],[.14,.27],[.18,.25],[top-Y-.72,.215],[top-Y-.66,.25],[top-Y-.60,.25],[top-Y-.52,.31]],stone,20);b(X+a,top-.17,pz,.70,.14,.70,shade);b(X+a,top-.05,pz,.62,.10,.62,stone);streetSolids.push({x:X+a,z:pz,w:.26,d:.26});
+  b(X+a,Y+top/2-.1,fz+.05,.46,top-Y-.2,.10,stone);if(!tabletGeometry)for(let k=0;k<4;k++)b(X+a,top-.11,pz+(k-1.5)*.16,.74,.03,.07,gold);}
+ const depth=1.80,mz=fz+depth/2;
+ b(X,top+.10,mz,11.0,.20,depth,stone);b(X,top+.42,mz-.05,10.8,.46,depth-.10,stone);b(X,top+.70,mz+.10,11.4,.12,depth+.20,stone);
+ faceText(S,'МІСЬКА РАДА',worldFace('z',1,X,0,fz+depth-.094),0,top+.42,5.4,.36,navy,.1);
+ for(const e of [-1,1])for(let k=0;k<3;k++)b(X+e*(3.35+k*.55),top+.42,fz+depth-.09,.22,.22,.03,gold,.2);
+ const p0=top+.76,peak=p0+1.62,front=fz+depth-.05;
+ tri([X-5.45,p0,front],[X+5.45,p0,front],[X,peak,front],[0,0,1],shade,.39);
+ for(const e of [-1,1]){const A=[X+e*5.72,p0+.02,front+.18],B=[X,peak+.10,front+.18],n=norm([e*1.62,5.5,0]),lift=.17;
+  quad(A,B,[B[0],B[1],fz],[A[0],A[1],fz],n,copper);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],B,A,[0,0,1],stone);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],[B[0],B[1]-lift,front],[A[0],A[1]-lift,front],n.map(v=>-v),shade);}
+ stateEmblem(S,worldFace('z',1,X,0,front+.012),0,p0+.68,1.02,.45);
+ for(const e of [-1,1])for(let k=0;k<4;k++)faceStroke(S,worldFace('z',1,X,0,front+.010),e*(.62+k*.42),p0+.16+k*.02,e*(.98+k*.42),p0+.52-k*.10,.09,gold,.2);
+ // Balcony above the entrance on the original canopy height, with hanging banners behind it.
+ const deck=Y+2.58;b(X,deck,fz+.86,4.40,.18,1.70,stone);b(X,deck-.105,fz+.86,4.20,.03,1.50,rgb('e8dfcd'));for(const a of [-1.3,0,1.3])b(X+a,deck-.13,fz+.86,.46,.03,.30,rgb('fff0cb'),1.4);
+ b(X,deck+.86,fz+1.62,4.44,.09,.18,stone);for(const e of [-1,1])b(X+e*2.13,deck+.86,fz+.82,.18,.09,1.56,stone);
+ for(let k=0;k<15;k++)lathe(X-1.96+k*.28,deck+.09,fz+1.62,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ for(const e of [-1,1])for(let k=0;k<4;k++)lathe(X+e*2.13,deck+.09,fz+.35+k*.30,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ b(X,deck+1.22,fz+.03,1.30,2.26,.06,stone);b(X,deck+1.16,fz+.065,1.10,2.10,.02,pane,2.5);b(X,deck+1.16,fz+.085,.07,2.10,.03,stone);b(X,deck+2.42,fz+.10,1.62,.12,.20,stone);
+ // Entrance surround, granite landing, lanterns and planters at the former positions.
+ for(const e of [-1,1]){b(X+e*1.16,Y+1.20,fz+.06,.24,2.40,.12,stone);b(X+e*1.62,Y+1.86,fz+.14,.05,.05,.28,navy);b(X+e*1.62,Y+1.76,fz+.28,.20,.34,.20,rgb('ffe9b8'),1.5);for(const h of [1.57,1.95])b(X+e*1.62,Y+h,fz+.28,.25,.05,.25,navy);
+  const ax=X+e*3.55,az=cityHall.entryZ+1.40;b(ax,Y+.24,az,.88,.48,.88,shade);b(ax,Y+.47,az,.96,.06,.96,stone);lathe(ax,Y+.48,az,[[0,.30],[.22,.36],[.62,.32],[.92,.20],[1.18,.07]],rgb('527d47'),14);for(let k=0;k<8;k++)b(ax+Math.cos(k*.785)*.35,Y+.55,az+Math.sin(k*.785)*.35,.12,.12,.12,rgb(k%2?'d6655c':'eec24f'));streetSolids.push({x:ax,z:az,w:.44,d:.44});}
+ b(X,Y+.016,fz+.95,11.4,.030,1.90,rgb('b9b4a8'));b(X,Y+.036,fz+.95,1.90,.012,1.70,rgb('4b4f52'));
+ // Wall plaque with the actual opening hours.
+ {const plate=worldFace('z',1,X-1.62,0,fz+.045);b(X-1.62,Y+1.28,fz+.02,.50,.44,.04,navy);faceText(S,'МІСЬКА РАДА',plate,0,Y+1.40,.42,.060,gold,.5);faceText(S,'ПРИЙОМ ГРОМАДЯН',plate,0,Y+1.29,.42,.040,stone,.4);faceText(S,'09:00–17:00',plate,0,Y+1.18,.34,.058,stone,.4);}
+ // Roof balustrade.
+ const rail=roof+.10;for(const s of [-1,1]){b(X,rail+.68,Z+s*(hd+.12),2*hw+.5,.10,.26,stone);b(X,rail+.05,Z+s*(hd+.12),2*hw+.5,.10,.30,stone);b(X+s*(hw+.12),rail+.68,Z,.26,.10,2*hd,stone);b(X+s*(hw+.12),rail+.05,Z,.30,.10,2*hd,stone);
+  const step=tabletGeometry?.84:.42;for(let a=-hw+.3;a<hw;a+=step)b(X+a,rail+.36,Z+s*(hd+.12),.13,.56,.13,shade);for(let c=-hd+.3;c<hd;c+=step)b(X+s*(hw+.12),rail+.36,Z+c,.13,.56,.13,shade);
+  for(const e of [-1,-.5,.5,1]){b(X+e*(hw+.12),rail+.42,Z+s*(hd+.12),.44,.84,.44,stone);lathe(X+e*(hw+.12),rail+.84,Z+s*(hd+.12),[[0,.12],[.08,.21],[.24,.24],[.42,.10],[.50,.03]],stone,10);}}
+ // Clock tower with a copper dome. The tower also encloses the lift housing.
+ const tz=Z+2.6,t0=roof+1.46;b(X,t0-.15,Z+1.0,5.0,2.50,6.6,stone);b(X,t0+1.14,Z+1.0,5.3,.12,6.9,shade);
+ b(X,t0+2.75,tz,3.10,3.20,3.10,rgb('e4dbc7'),.39);for(const sx of [-1,1])for(const sz of [-1,1])b(X+sx*1.46,t0+2.75,tz+sz*1.46,.44,3.20,.44,stone);
+ b(X,t0+4.42,tz,3.60,.18,3.60,stone);b(X,t0+4.60,tz,3.90,.18,3.90,stone);
+ const clockY=t0+2.95;cityHallClock={x:X,y:clockY,z:tz,faces:[]};
+ for(const [axis,s] of [['z',1],['z',-1],['x',1],['x',-1]]){const face=k=>worldFace(axis,s,X+(axis==='x'?s*k:0),clockY,tz+(axis==='z'?s*k:0));
+  const disc=(k,r,c,glow)=>{const p=face(k),N=28;for(let i=0;i<N;i++){const u=i*2*Math.PI/N,v=(i+1)*2*Math.PI/N;tri(p.at(0,0),p.at(Math.cos(u)*r,Math.sin(u)*r),p.at(Math.cos(v)*r,Math.sin(v)*r),p.n,c,glow);}};
+  disc(1.562,1.08,gold,0);disc(1.570,.98,rgb('f8f3e2'),.9);const marks=face(1.578);for(let i=0;i<12;i++){const t=i*Math.PI/6,r=i%3?.86:.80;faceStroke(S,marks,Math.sin(t)*r,Math.cos(t)*r,Math.sin(t)*.93,Math.cos(t)*.93,i%3?.035:.07,navy);}
+  cityHallClock.faces.push(face(1.590));}
+ lathe(X,t0+4.69,tz,[[0,1.55],[.42,1.50],[.46,1.62],[.56,1.62]],stone,20);
+ lathe(X,t0+5.25,tz,[[0,1.52],[.30,1.48],[.62,1.34],[.92,1.12],[1.18,.84],[1.38,.52],[1.48,.30]],copper,24);
+ for(let k=0;k<12;k++){const t=k*Math.PI/6;parkTube([X+Math.cos(t)*1.50,t0+5.27,tz+Math.sin(t)*1.50],[X+Math.cos(t)*1.13,t0+6.18,tz+Math.sin(t)*1.13],.035,copperDark,5);parkTube([X+Math.cos(t)*1.13,t0+6.18,tz+Math.sin(t)*1.13],[X+Math.cos(t)*.32,t0+6.74,tz+Math.sin(t)*.32],.035,copperDark,5);}
+ lathe(X,t0+6.71,tz,[[0,.30],[.34,.28],[.38,.36],[.46,.34],[.76,.10]],stone,14);lathe(X,t0+7.45,tz,[[0,.05],[.10,.14],[.22,.14],[.32,.05],[1.30,.012]],gold,10);
+ // Low copper roof behind the balustrade.
+ for(const s of [-1,1]){const e=X+s*(hw-.55),i=X+s*2.5,n=norm([s*.75,hw-3,0]);quad([e,roof+.10,Z-hd+.55],[e,roof+.10,Z+hd-.55],[i,roof+.82,Z+hd-1.8],[i,roof+.82,Z-hd+1.8],n,copper);for(const q of [-1,1])tri([e,roof+.10,Z+q*(hd-.55)],[i,roof+.10,Z+q*(hd-.55)],[i,roof+.82,Z+q*(hd-1.8)],norm([0,1.25,q*.72]),copperDark);}
+ // Forecourt: round flower bed with an obelisk, edging and an information stand.
+ const mx=105.2,mzz=-10.9;lathe(mx,paveY,mzz,[[0,1.42],[.26,1.42],[.30,1.36]],plinth,28);lathe(mx,paveY+.29,mzz,[[0,1.28],[.04,1.24]],rgb('5b4838'),24);
+ for(let k=0;k<30;k++){const t=k*2.39996,r=.52+.64*Math.sqrt((k+1)/30);b(mx+Math.cos(t)*r,paveY+.42,mzz+Math.sin(t)*r,.17,.20,.17,rgb(['c94f59','f0c64e','6f9a55','5f7fc0','6f9a55'][k%5]));}
+ b(mx,paveY+.62,mzz,.80,.70,.80,plinth);b(mx,paveY+1.02,mzz,.92,.10,.92,stone);lathe(mx,paveY+1.07,mzz,[[0,.40],[2.30,.24],[2.62,.02]],stone,4);faceText(S,'ДЖОНСОН',worldFace('z',1,mx,0,mzz+.405),0,paveY+.66,.62,.10,gold,.4);
+ streetSolids.push({x:mx,z:mzz,w:1.30,d:1.30});
+}
 seed=civicSeed;
 
 // Independent bank, one accessible floor, real masonry openings and shared window module.
@@ -2061,19 +2251,7 @@ function buildBank(){
  function object(name,a,c,bankService=false){const o={name,x:x+a,z:z+c,building:b,f:0,bankService,actions:[['Получить консультацию',0,5,{mood:3}]],description:'Обслуживание клиентов в игровом банке.'};objects.push(o);roomObjects.push(o);return o;}
  // Visual detail only: no collision shape and no entry in the visibility boxes.
  function trim(a,h,c,W,H,D,col,glow=0){box(x+a,y+h,z+c,W,H,D,col,glow,mesh);}
- // Local frame of a vertical face; u runs left to right for a person reading it.
- const plane=(axis,s,a,c)=>({n:axis==='z'?[0,0,s]:[s,0,0],at:(u,v)=>axis==='z'?[x+a+s*u,y+v,z+c]:[x+a,y+v,z+c-s*u]});
- const textCanvas=document.createElement('canvas');textCanvas.width=512;textCanvas.height=64;
- const ink=textCanvas.getContext('2d',{willReadFrequently:true});
- function text(str,face,u,h,W,H,col,glow=.3){
-  ink.clearRect(0,0,512,64);ink.font='bold 46px Arial,sans-serif';ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='white';ink.fillText(str,256,32,500);
-  const data=ink.getImageData(0,0,512,64).data,alpha=(i,j)=>j<64?data[(j*512+i)*4+3]:0;let L=512,R=-1,T=64,B=-1;
-  for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
-  if(R<=L||B<=T)return;
-  // Fit into W x H without stretching the letters.
-  const k=Math.min(W/(R-L+1),H/(B-T+2)),P=(i,j)=>face.at(u+(i-(L+R+1)/2)*k,h-(j-(T+B+2)/2)*k);
-  signRectangles(L,R,T,B,alpha,(i,m,j,end)=>quad(P(i,j),P(m,j),P(m,end),P(i,end),face.n,col,glow,mesh));
- }
+ const plane=(axis,s,a,c)=>worldFace(axis,s,x+a,y,z+c),text=(...a)=>faceText(mesh,...a);
  function glassPane(face,u0,u1,lo,hi){quad(face.at(u0,lo),face.at(u1,lo),face.at(u1,hi),face.at(u0,hi),face.n,rgb('b9dcc0'),.2,glassMesh);}
  const half=w/2,fz=-d/2,th=.16;
  q(0,-.12,0,w,.24,d,floor);q(0,.022,0,w-.15,.044,d-.15,floor,false,.39);q(0,2.925,0,w,.25,d,white);q(0,3.11,0,w+.18,.12,d+.18,dark);
@@ -10673,7 +10851,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 257</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 258</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
@@ -10982,12 +11160,14 @@ function streetParticles(visit,flat=false){
 function renderCityDetails(planes){
  const mesh=streetProps,t=speechClock,up=[0,1,0];
  const face=(a,b,c,color)=>tri(a,b,c,up,color,0,mesh);
- if(dist(player,{x:flagX,z:flagZ})<125&&inFrustum({a:[flagX-1,paveY+3,flagZ-1],b:[flagX+3,paveY+6,flagZ+1]},planes)){
-  for(let j=0;j<2;j++)for(let i=0;i<10;i++){
-   const point=(k,row)=>{const u=k/10;return [flagX+1.36*u,paveY+4.94-.38*row-.09*u*(1-weather.wind),flagZ+u*(.10+.18*weather.wind)*Math.sin(u*7-t*(2+weather.wind*3))];};
-   quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),[0,0,1],j?rgb('f3d047'):rgb('2875c9'),0,mesh);
+ if(dist(player,{x:flagX,z:flagZ})<125&&inFrustum({a:[flagX-1,paveY+3,flagZ-1],b:[flagX+6,paveY+6,flagZ+1]},planes)){
+  for(const flag of cityFlags)for(let j=0;j<2;j++)for(let i=0;i<10;i++){
+   const point=(k,row)=>{const u=k/10;return [flag.x+1.36*u,paveY+4.94-.38*row-.09*u*(1-weather.wind),flagZ+u*(.10+.18*weather.wind)*Math.sin(u*7-t*(2+weather.wind*3))];};
+   quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),[0,0,1],rgb(flag.bands[j]),0,mesh);
+   if(flag.stars&&j===0&&i<8&&i>1){const a=(i-2)*Math.PI/3,k=5+Math.cos(a)*1.9,h=1+Math.sin(a)*.62,q=point(k,h);for(const e of [-.012,.012])quad([q[0]-.035,q[1]-.035,q[2]+e],[q[0]+.035,q[1]-.035,q[2]+e],[q[0]+.035,q[1]+.035,q[2]+e],[q[0]-.035,q[1]+.035,q[2]+e],[0,0,Math.sign(e)],rgb('f3d047'),0,mesh);}
   }
  }
+ if(dist(player,cityHallClock)<130)for(const face of cityHallClock.faces)for(const [angle,len,w] of [[minutes*Math.PI/360,.50,.085],[minutes*Math.PI/30,.76,.055]])faceStroke(mesh,face,-Math.sin(angle)*.12,-Math.cos(angle)*.12,Math.sin(angle)*len,Math.cos(angle)*len,w,streetPalette.ink);
  for(const q of stopClocks){
   if(dist(player,q)>38||!inFrustum({a:[q.x-3,paveY,q.z-3],b:[q.x+3,paveY+4,q.z+3]},planes))continue;
   for(const [angle,len,v] of [[minutes*Math.PI/360,.10,.733],[minutes*Math.PI/30,.16,.742]]){

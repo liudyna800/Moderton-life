@@ -357,21 +357,90 @@ for(const z of [-28,-14]){lamp(96.2,z,-1,0,90,'z');lamp(128.8,z,1,0,135,'z');}
 for(const x of [105,120]){lamp(x,-38.8,0,-1,-45,'x');lamp(x,-6.2,0,1,0,'x');}
 // Flagpole and Ukrainian flag beside the entrance, attached at the pole.
 const flagX=118.3,flagZ=-12.7;
-box(flagX,paveY+.12,flagZ,.55,.24,.55,rgb('9b9f9e'));parkCylinder(flagX,flagZ,paveY+.24,paveY+5.1,.052,.035,rgb('8d9da5'),8);streetSolids.push({x:flagX,z:flagZ,w:.28,d:.28});
+// National, European and city flags on three matching poles.
+const cityFlags=[{x:flagX,bands:['2875c9','f3d047']},{x:flagX+1.9,bands:['24479b','24479b'],stars:true},{x:flagX+3.8,bands:['e9e5d6','4f8a62']}];
+for(const flag of cityFlags){box(flag.x,paveY+.12,flagZ,.55,.24,.55,rgb('9b9f9e'));parkCylinder(flag.x,flagZ,paveY+.24,paveY+5.1,.052,.035,rgb('8d9da5'),8);parkCylinder(flag.x,flagZ,paveY+5.1,paveY+5.22,.075,.03,rgb('d5ab4e'),8);streetSolids.push({x:flag.x,z:flagZ,w:.28,d:.28});}
 // The cloth is drawn with the moving street details.
-// Civic facade: single supported canopy, plaque above it, and grounded planters.
-const civicGlyph={М:['10001','11011','10101','10101','10001','10001','10001'],І:['111','010','010','010','010','010','111'],С:['01111','10000','10000','10000','10000','10000','01111'],Ь:['10000','10000','10000','11110','10001','10001','11110'],К:['10001','10010','10100','11000','10100','10010','10001'],А:['01110','10001','10001','11111','10001','10001','10001'],Р:['11110','10001','10001','11110','10000','10000','10000'],Д:['01110','01010','01010','01010','10001','11111','10001']};
-const label='МІСЬКА РАДА',sz=.074,signZ=cityHall.entryZ+.115,signY=base+3.35;
-const totalWidth=[...label].reduce((sum,ch)=>sum+(ch===' '?sz*4:((civicGlyph[ch][0].length+1)*sz)),0)-sz;
-let cursor=-totalWidth/2+sz/2;
-box(cityHall.x,signY,signZ,4.75,.73,.07,rgb('334a5a'));
-for(const ch of label){if(ch===' '){cursor+=sz*4;continue;}const glyph=civicGlyph[ch];glyph.forEach((r,j)=>{let k=0;while(k<r.length){if(r[k]!=='1'){k++;continue;}let end=k+1;while(end<r.length&&r[end]==='1')end++;box(cityHall.x+cursor+(k+end-1)*sz/2,signY+(3-j)*sz,signZ+.043,(end-k)*sz,.074,.016,rgb('f3ebd3'),.12);k=end;}});cursor+=(glyph[0].length+1)*sz;}
-const civicCanopyY=base+2.58,civicCanopyZ=cityHall.entryZ+.961;
-box(cityHall.x,civicCanopyY,civicCanopyZ,4.65,.20,1.76,rgb('354b59'));
-box(cityHall.x,civicCanopyY-.125,civicCanopyZ,4.60,.05,1.70,rgb('dedad0'));
-box(cityHall.x,civicCanopyY-.17,civicCanopyZ,.66,.04,.30,rgb('fff0cb'),1.2);
-box(cityHall.x,paveY+.014,cityHall.entryZ+.83,4.65,.028,1.66,rgb('b6b5ad'));
-for(const side of [-1,1]){const cx=cityHall.x+side*2.12,cz=cityHall.entryZ+1.38,top=civicCanopyY-.15;box(cx,(paveY+top)/2,cz,.27,top-paveY,.27,rgb('ddd2c3'));streetSolids.push({x:cx,z:cz,w:.135,d:.135});const px=cityHall.x+side*3.55,pz=cityHall.entryZ+1.40;box(px,paveY+.20,pz,.88,.40,.88,rgb('968c76'));box(px,paveY+.40,pz,.72,.025,.72,rgb('584d3a'));box(px,paveY+.60,pz,.63,.40,.63,rgb('6f9a68'));streetSolids.push({x:px,z:pz,w:.44,d:.44});}
+// Neoclassical city hall facade around the unchanged walls, windows and entrance.
+let cityHallClock;
+{
+ const X=cityHall.x,Z=cityHall.z,hw=cityHall.w/2+.08,hd=cityHall.d/2+.08,fz=cityHall.entryZ+.08,Y=base,roof=Y+3*floorH+.02;
+ const stone=rgb('f0eadb'),shade=rgb('d9cfba'),plinth=rgb('8f8a80'),copper=rgb('5e9484'),copperDark=rgb('467566'),gold=rgb('d5ab4e'),navy=rgb('24405f'),pane=rgb('5b7c8e');
+ const wash=c=>c===stone||c===shade?.39:0;
+ const b=(a,h,c,W,H,D,col,glow=wash(col))=>box(a,h,c,W,H,D,col,glow);
+ const lathe=(cx,y0,cz,rings,col,N=16)=>modertonLathe((u,v,k)=>[cx+u,y0+v,cz+k],(A,B,C,E,n,c)=>E?quad(A,B,C,E,n,c,wash(c)):tri(A,B,C,n,c,wash(c)),0,0,0,rings,col,tabletGeometry?Math.min(N,10):N);
+ // Horizontal courses follow all four sides; the front plinth stops at the portico.
+ function course(h,H,out,col){b(X,h,Z-hd-out/2,2*(hw+out),H,out,col);b(X,h,Z+hd+out/2,2*(hw+out),H,out,col);for(const s of [-1,1])b(X+s*(hw+out/2),h,Z,out,H,2*hd,col);}
+ b(X,Y+.27,Z-hd-.05,2*hw+.20,.54,.10,plinth);for(const s of [-1,1]){b(X+s*(hw+.05),Y+.27,Z,.10,.54,2*hd,plinth);b(X+s*(hw/2+.70),Y+.27,fz+.05,hw-1.32,.54,.10,plinth);}
+ course(Y+floorH-.06,.20,.13,stone);course(Y+floorH+.07,.06,.19,stone);course(Y+2*floorH-.02,.12,.09,stone);
+ course(roof-.34,.16,.14,stone);course(roof-.16,.18,.28,stone);course(roof+.01,.16,.42,stone);
+ for(const s of [-1,1]){for(let a=-hw+.25;a<hw;a+=.55)b(X+a,roof-.30,Z+s*(hd+.20),.20,.14,.14,shade);for(let c=-hd+.25;c<hd;c+=.55)b(X+s*(hw+.20),roof-.30,Z+c,.14,.14,.20,shade);}
+ // Rusticated corners and window surrounds with sill, hood and keystone.
+ for(const sx of [-1,1])for(const sz of [-1,1])for(let k=0;k<20;k++){const W=k%2?.62:.44;b(X+sx*(hw-W/2+.045),Y+.66+k*.42,Z+sz*(hd+.035),W,.36,.09,k<6?shade:stone);b(X+sx*(hw+.035),Y+.66+k*.42,Z+sz*(hd-W/2+.045),.09,.36,W,k<6?shade:stone);}
+ function surround(axis,s,at,floor,width,blind=false){
+  const h=Y+floor*floorH,put=(u,v,k,W,H,D,c,glow=0)=>axis==='x'?b(X+at+u,h+v,Z+s*(hd+k),W,H,D,c,glow):b(X+s*(hw+k),h+v,Z+at+u,D,H,W,c,glow);
+  for(const e of [-1,1])put(e*(width/2+.10),1.66,.055,.18,1.34,.11,stone);
+  put(0,.93,.09,width+.56,.13,.18,stone);put(0,2.40,.06,width+.40,.18,.12,stone);
+  if(floor===1){put(0,2.56,.12,width+.62,.10,.24,stone);for(const e of [-1,1])put(e*(width/2+.10),2.44,.10,.16,.18,.18,shade);}
+  put(0,2.44,.09,.24,.30,.18,shade);
+  if(blind){put(0,1.66,.012,width,1.24,.024,pane,2.5);put(0,1.66,.03,.06,1.24,.03,stone);put(0,1.98,.03,width,.05,.03,stone);}
+  if(floor===1&&axis==='x'&&s>0&&!blind){put(0,1.07,.23,width,.16,.24,rgb('6b4a36'));for(let k=0;k<6;k++)put((k-2.5)*width/6.4,1.21,.23,.25,.17,.22,rgb(['c9515a','6f9a55','e3b748'][k%3]));}
+ }
+ const roomSpan=cityHall.w/2-1.325,cx=1.325+roomSpan*.52;
+ for(let floor=0;floor<3;floor++){for(const s of [-1,1])for(const e of [-1,1])surround('x',s,e*cx,floor,Math.min(2,roomSpan*.42));for(const s of [-1,1])for(const c of [-1,0,1])surround('z',s,c*cityHall.d/3,floor,1.9);
+  for(const e of [-1,1])if(floor)surround('x',1,e*2.35,floor,1.15,true);
+  for(const e of [-1,0,1])surround('x',-1,e*2.35,floor,1.15,true);}
+ // Portico: the four columns carry a frieze with the name and a pediment with the emblem.
+ const px=[-4.92,-2.35,2.35,4.92],pz=cityHall.entryZ+1.38,top=Y+2*floorH-.10;
+ for(const a of px){b(X+a,Y+.13,pz,.72,.26,.72,shade);lathe(X+a,Y+.26,pz,[[0,.31],[.07,.33],[.14,.27],[.18,.25],[top-Y-.72,.215],[top-Y-.66,.25],[top-Y-.60,.25],[top-Y-.52,.31]],stone,20);b(X+a,top-.17,pz,.70,.14,.70,shade);b(X+a,top-.05,pz,.62,.10,.62,stone);streetSolids.push({x:X+a,z:pz,w:.26,d:.26});
+  b(X+a,Y+top/2-.1,fz+.05,.46,top-Y-.2,.10,stone);if(!tabletGeometry)for(let k=0;k<4;k++)b(X+a,top-.11,pz+(k-1.5)*.16,.74,.03,.07,gold);}
+ const depth=1.80,mz=fz+depth/2;
+ b(X,top+.10,mz,11.0,.20,depth,stone);b(X,top+.42,mz-.05,10.8,.46,depth-.10,stone);b(X,top+.70,mz+.10,11.4,.12,depth+.20,stone);
+ faceText(S,'МІСЬКА РАДА',worldFace('z',1,X,0,fz+depth-.094),0,top+.42,5.4,.36,navy,.1);
+ for(const e of [-1,1])for(let k=0;k<3;k++)b(X+e*(3.35+k*.55),top+.42,fz+depth-.09,.22,.22,.03,gold,.2);
+ const p0=top+.76,peak=p0+1.62,front=fz+depth-.05;
+ tri([X-5.45,p0,front],[X+5.45,p0,front],[X,peak,front],[0,0,1],shade,.39);
+ for(const e of [-1,1]){const A=[X+e*5.72,p0+.02,front+.18],B=[X,peak+.10,front+.18],n=norm([e*1.62,5.5,0]),lift=.17;
+  quad(A,B,[B[0],B[1],fz],[A[0],A[1],fz],n,copper);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],B,A,[0,0,1],stone);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],[B[0],B[1]-lift,front],[A[0],A[1]-lift,front],n.map(v=>-v),shade);}
+ stateEmblem(S,worldFace('z',1,X,0,front+.012),0,p0+.68,1.02,.45);
+ for(const e of [-1,1])for(let k=0;k<4;k++)faceStroke(S,worldFace('z',1,X,0,front+.010),e*(.62+k*.42),p0+.16+k*.02,e*(.98+k*.42),p0+.52-k*.10,.09,gold,.2);
+ // Balcony above the entrance on the original canopy height, with hanging banners behind it.
+ const deck=Y+2.58;b(X,deck,fz+.86,4.40,.18,1.70,stone);b(X,deck-.105,fz+.86,4.20,.03,1.50,rgb('e8dfcd'));for(const a of [-1.3,0,1.3])b(X+a,deck-.13,fz+.86,.46,.03,.30,rgb('fff0cb'),1.4);
+ b(X,deck+.86,fz+1.62,4.44,.09,.18,stone);for(const e of [-1,1])b(X+e*2.13,deck+.86,fz+.82,.18,.09,1.56,stone);
+ for(let k=0;k<15;k++)lathe(X-1.96+k*.28,deck+.09,fz+1.62,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ for(const e of [-1,1])for(let k=0;k<4;k++)lathe(X+e*2.13,deck+.09,fz+.35+k*.30,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ b(X,deck+1.22,fz+.03,1.30,2.26,.06,stone);b(X,deck+1.16,fz+.065,1.10,2.10,.02,pane,2.5);b(X,deck+1.16,fz+.085,.07,2.10,.03,stone);b(X,deck+2.42,fz+.10,1.62,.12,.20,stone);
+ // Entrance surround, granite landing, lanterns and planters at the former positions.
+ for(const e of [-1,1]){b(X+e*1.16,Y+1.20,fz+.06,.24,2.40,.12,stone);b(X+e*1.62,Y+1.86,fz+.14,.05,.05,.28,navy);b(X+e*1.62,Y+1.76,fz+.28,.20,.34,.20,rgb('ffe9b8'),1.5);for(const h of [1.57,1.95])b(X+e*1.62,Y+h,fz+.28,.25,.05,.25,navy);
+  const ax=X+e*3.55,az=cityHall.entryZ+1.40;b(ax,Y+.24,az,.88,.48,.88,shade);b(ax,Y+.47,az,.96,.06,.96,stone);lathe(ax,Y+.48,az,[[0,.30],[.22,.36],[.62,.32],[.92,.20],[1.18,.07]],rgb('527d47'),14);for(let k=0;k<8;k++)b(ax+Math.cos(k*.785)*.35,Y+.55,az+Math.sin(k*.785)*.35,.12,.12,.12,rgb(k%2?'d6655c':'eec24f'));streetSolids.push({x:ax,z:az,w:.44,d:.44});}
+ b(X,Y+.016,fz+.95,11.4,.030,1.90,rgb('b9b4a8'));b(X,Y+.036,fz+.95,1.90,.012,1.70,rgb('4b4f52'));
+ // Wall plaque with the actual opening hours.
+ {const plate=worldFace('z',1,X-1.62,0,fz+.045);b(X-1.62,Y+1.28,fz+.02,.50,.44,.04,navy);faceText(S,'МІСЬКА РАДА',plate,0,Y+1.40,.42,.060,gold,.5);faceText(S,'ПРИЙОМ ГРОМАДЯН',plate,0,Y+1.29,.42,.040,stone,.4);faceText(S,'09:00–17:00',plate,0,Y+1.18,.34,.058,stone,.4);}
+ // Roof balustrade.
+ const rail=roof+.10;for(const s of [-1,1]){b(X,rail+.68,Z+s*(hd+.12),2*hw+.5,.10,.26,stone);b(X,rail+.05,Z+s*(hd+.12),2*hw+.5,.10,.30,stone);b(X+s*(hw+.12),rail+.68,Z,.26,.10,2*hd,stone);b(X+s*(hw+.12),rail+.05,Z,.30,.10,2*hd,stone);
+  const step=tabletGeometry?.84:.42;for(let a=-hw+.3;a<hw;a+=step)b(X+a,rail+.36,Z+s*(hd+.12),.13,.56,.13,shade);for(let c=-hd+.3;c<hd;c+=step)b(X+s*(hw+.12),rail+.36,Z+c,.13,.56,.13,shade);
+  for(const e of [-1,-.5,.5,1]){b(X+e*(hw+.12),rail+.42,Z+s*(hd+.12),.44,.84,.44,stone);lathe(X+e*(hw+.12),rail+.84,Z+s*(hd+.12),[[0,.12],[.08,.21],[.24,.24],[.42,.10],[.50,.03]],stone,10);}}
+ // Clock tower with a copper dome. The tower also encloses the lift housing.
+ const tz=Z+2.6,t0=roof+1.46;b(X,t0-.15,Z+1.0,5.0,2.50,6.6,stone);b(X,t0+1.14,Z+1.0,5.3,.12,6.9,shade);
+ b(X,t0+2.75,tz,3.10,3.20,3.10,rgb('e4dbc7'),.39);for(const sx of [-1,1])for(const sz of [-1,1])b(X+sx*1.46,t0+2.75,tz+sz*1.46,.44,3.20,.44,stone);
+ b(X,t0+4.42,tz,3.60,.18,3.60,stone);b(X,t0+4.60,tz,3.90,.18,3.90,stone);
+ const clockY=t0+2.95;cityHallClock={x:X,y:clockY,z:tz,faces:[]};
+ for(const [axis,s] of [['z',1],['z',-1],['x',1],['x',-1]]){const face=k=>worldFace(axis,s,X+(axis==='x'?s*k:0),clockY,tz+(axis==='z'?s*k:0));
+  const disc=(k,r,c,glow)=>{const p=face(k),N=28;for(let i=0;i<N;i++){const u=i*2*Math.PI/N,v=(i+1)*2*Math.PI/N;tri(p.at(0,0),p.at(Math.cos(u)*r,Math.sin(u)*r),p.at(Math.cos(v)*r,Math.sin(v)*r),p.n,c,glow);}};
+  disc(1.562,1.08,gold,0);disc(1.570,.98,rgb('f8f3e2'),.9);const marks=face(1.578);for(let i=0;i<12;i++){const t=i*Math.PI/6,r=i%3?.86:.80;faceStroke(S,marks,Math.sin(t)*r,Math.cos(t)*r,Math.sin(t)*.93,Math.cos(t)*.93,i%3?.035:.07,navy);}
+  cityHallClock.faces.push(face(1.590));}
+ lathe(X,t0+4.69,tz,[[0,1.55],[.42,1.50],[.46,1.62],[.56,1.62]],stone,20);
+ lathe(X,t0+5.25,tz,[[0,1.52],[.30,1.48],[.62,1.34],[.92,1.12],[1.18,.84],[1.38,.52],[1.48,.30]],copper,24);
+ for(let k=0;k<12;k++){const t=k*Math.PI/6;parkTube([X+Math.cos(t)*1.50,t0+5.27,tz+Math.sin(t)*1.50],[X+Math.cos(t)*1.13,t0+6.18,tz+Math.sin(t)*1.13],.035,copperDark,5);parkTube([X+Math.cos(t)*1.13,t0+6.18,tz+Math.sin(t)*1.13],[X+Math.cos(t)*.32,t0+6.74,tz+Math.sin(t)*.32],.035,copperDark,5);}
+ lathe(X,t0+6.71,tz,[[0,.30],[.34,.28],[.38,.36],[.46,.34],[.76,.10]],stone,14);lathe(X,t0+7.45,tz,[[0,.05],[.10,.14],[.22,.14],[.32,.05],[1.30,.012]],gold,10);
+ // Low copper roof behind the balustrade.
+ for(const s of [-1,1]){const e=X+s*(hw-.55),i=X+s*2.5,n=norm([s*.75,hw-3,0]);quad([e,roof+.10,Z-hd+.55],[e,roof+.10,Z+hd-.55],[i,roof+.82,Z+hd-1.8],[i,roof+.82,Z-hd+1.8],n,copper);for(const q of [-1,1])tri([e,roof+.10,Z+q*(hd-.55)],[i,roof+.10,Z+q*(hd-.55)],[i,roof+.82,Z+q*(hd-1.8)],norm([0,1.25,q*.72]),copperDark);}
+ // Forecourt: round flower bed with an obelisk, edging and an information stand.
+ const mx=105.2,mzz=-10.9;lathe(mx,paveY,mzz,[[0,1.42],[.26,1.42],[.30,1.36]],plinth,28);lathe(mx,paveY+.29,mzz,[[0,1.28],[.04,1.24]],rgb('5b4838'),24);
+ for(let k=0;k<30;k++){const t=k*2.39996,r=.52+.64*Math.sqrt((k+1)/30);b(mx+Math.cos(t)*r,paveY+.42,mzz+Math.sin(t)*r,.17,.20,.17,rgb(['c94f59','f0c64e','6f9a55','5f7fc0','6f9a55'][k%5]));}
+ b(mx,paveY+.62,mzz,.80,.70,.80,plinth);b(mx,paveY+1.02,mzz,.92,.10,.92,stone);lathe(mx,paveY+1.07,mzz,[[0,.40],[2.30,.24],[2.62,.02]],stone,4);faceText(S,'ДЖОНСОН',worldFace('z',1,mx,0,mzz+.405),0,paveY+.66,.62,.10,gold,.4);
+ streetSolids.push({x:mx,z:mzz,w:1.30,d:1.30});
+}
 seed=civicSeed;
 
 // Independent bank, one accessible floor, real masonry openings and shared window module.
@@ -387,19 +456,7 @@ function buildBank(){
  function object(name,a,c,bankService=false){const o={name,x:x+a,z:z+c,building:b,f:0,bankService,actions:[['Получить консультацию',0,5,{mood:3}]],description:'Обслуживание клиентов в игровом банке.'};objects.push(o);roomObjects.push(o);return o;}
  // Visual detail only: no collision shape and no entry in the visibility boxes.
  function trim(a,h,c,W,H,D,col,glow=0){box(x+a,y+h,z+c,W,H,D,col,glow,mesh);}
- // Local frame of a vertical face; u runs left to right for a person reading it.
- const plane=(axis,s,a,c)=>({n:axis==='z'?[0,0,s]:[s,0,0],at:(u,v)=>axis==='z'?[x+a+s*u,y+v,z+c]:[x+a,y+v,z+c-s*u]});
- const textCanvas=document.createElement('canvas');textCanvas.width=512;textCanvas.height=64;
- const ink=textCanvas.getContext('2d',{willReadFrequently:true});
- function text(str,face,u,h,W,H,col,glow=.3){
-  ink.clearRect(0,0,512,64);ink.font='bold 46px Arial,sans-serif';ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='white';ink.fillText(str,256,32,500);
-  const data=ink.getImageData(0,0,512,64).data,alpha=(i,j)=>j<64?data[(j*512+i)*4+3]:0;let L=512,R=-1,T=64,B=-1;
-  for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
-  if(R<=L||B<=T)return;
-  // Fit into W x H without stretching the letters.
-  const k=Math.min(W/(R-L+1),H/(B-T+2)),P=(i,j)=>face.at(u+(i-(L+R+1)/2)*k,h-(j-(T+B+2)/2)*k);
-  signRectangles(L,R,T,B,alpha,(i,m,j,end)=>quad(P(i,j),P(m,j),P(m,end),P(i,end),face.n,col,glow,mesh));
- }
+ const plane=(axis,s,a,c)=>worldFace(axis,s,x+a,y,z+c),text=(...a)=>faceText(mesh,...a);
  function glassPane(face,u0,u1,lo,hi){quad(face.at(u0,lo),face.at(u1,lo),face.at(u1,hi),face.at(u0,hi),face.n,rgb('b9dcc0'),.2,glassMesh);}
  const half=w/2,fz=-d/2,th=.16;
  q(0,-.12,0,w,.24,d,floor);q(0,.022,0,w-.15,.044,d-.15,floor,false,.39);q(0,2.925,0,w,.25,d,white);q(0,3.11,0,w+.18,.12,d+.18,dark);
