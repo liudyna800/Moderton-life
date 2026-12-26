@@ -1,8 +1,13 @@
 const citizenModels=new Map();
 const uniformAudit={putOn:0,takenOff:0,cpuModels:0,gpuModels:0};
-const uniformStaff=[...mcdStaff,...bankStaff,...auroraStaff,...pharmacyStaff,...shawarmaStaff];
+const uniformStaff=[...mcdStaff,...bankStaff,...auroraStaff,...pharmacyStaff,...shawarmaStaff,...civicStaff];
 function uniformProfile(n){
  const p=n.civilianAppearance,b=n.work.building;
+ if(b.civic){
+  // City hall dress code: dark suit and white shirt; ties for men, neck scarves for women.
+  const woman=feminineFirstNames.has(n.name.split(' ')[0]),suit=n.mayor?'1f2b45':['2b3444','363b42','27303a','3d4350'][n.id%4];
+  return {...p,uniform:'civic',mayor:!!n.mayor,scarf:woman,shirt:rgb(suit),pants:rgb(suit),shoe:rgb('1d1f23'),accent:rgb(n.mayor?'2f6fc0':['8a2f3b','2d5a8c','47586b','6b3a56'][(n.id>>2)%4]),kind:0,bag:false,garment:'plain'};
+ }
  if(b.shawarma)return {...p,uniform:'shawarma',shirt:rgb('333b3d'),accent:rgb('dba65c'),pants:rgb('232a2b'),shoe:rgb('1f2526'),kind:3,bag:false,garment:'plain'};
  if(b.pharmacy)return {...p,uniform:'pharmacy',shirt:rgb('f4f5f1'),accent:rgb('25845a'),pants:rgb('344d45'),shoe:rgb('e4e9e5'),kind:3,bag:false,garment:'plain'};
  if(b.aurora){
@@ -11,7 +16,7 @@ function uniformProfile(n){
    kind:3,bag:false};
  }
  if(b.mcd){const manager=n.job==='администратор зала';return {...p,uniform:manager?'mcdManager':'mcd',shirt:rgb(manager?'7a3136':'353c3b'),pants:rgb('292d31'),shoe:rgb('202528'),accent:rgb('ffbc0d'),kind:manager?0:3,bag:false};}return {...p,uniform:'bank',shirt:rgb(n.job==='менеджер отделения'?'263341':'303e48'),pants:rgb('303841'),shoe:rgb('24282c'),accent:rgb('73b844'),kind:0,bag:false};}
-function syncUniform(n){if(!n.workAppearance)return false;const b=n.work.building,h=b.business,inside=buildingAt(n)===b,shift=minutes>=n.shiftStart&&minutes<n.shiftEnd,opening=n.keyholder&&h.phase==='staff'&&minutes<n.shiftStart;const on=inside&&(shift||opening)&&h.phase!=='closed';if(on===n.inUniform)return false;n.inUniform=on;n.appearance=on?n.workAppearance:n.civilianAppearance;uniformAudit[on?'putOn':'takenOff']++;return true;}
+function syncUniform(n){if(!n.workAppearance)return false;const b=n.work.building,h=b.business,inside=buildingAt(n)===b,shift=minutes>=n.shiftStart&&minutes<n.shiftEnd,opening=n.keyholder&&h.phase==='staff'&&minutes<n.shiftStart;const on=(inside||n.task?.mode==='civicRound')&&(shift||opening)&&h.phase!=='closed';if(on===n.inUniform)return false;n.inUniform=on;n.appearance=on?n.workAppearance:n.civilianAppearance;uniformAudit[on?'putOn':'takenOff']++;return true;}
 function syncUniforms(){for(const n of uniformStaff)syncUniform(n);}
 
 const shadeColor=(c,k)=>c.map(v=>clamp(v*k,0,1));
@@ -258,6 +263,17 @@ function makeHuman(p,lod){const N=lod===0?9:lod===1?6:4,M=lod===0?5:lod===1?4:3,
  patch(-.013,.013,1.19,1.355,green,.0034);patch(-.020,.020,1.355,1.377,green,.0034);
  patch(.077,.141,1.255,1.288,rgb('e5e9e4'));patch(.083,.104,1.261,1.282,green,.0034);patch(.111,.135,1.270,1.275,rgb('384940'),.0034);
  patch(-.007,.007,.99,1.14,shadeColor(cloth,.68));
+ }else if(p.uniform==='civic'){
+ const white=rgb('f3f4f0'),tie=p.accent,lapel=shadeColor(cloth,1.32),gold=rgb('d9b24c');
+ const steps=lod===0?12:6,step=.24/steps;
+ for(let i=0;i<steps;i++){const y=1.16+i*step,half=.012+i*step*.29;patch(-half,half,y,y+step,white);patch(-half-.024,-half-.001,y,y+step,lapel);patch(half+.001,half+.024,y,y+step,lapel);}
+ if(p.scarf){patch(-.052,.052,1.372,1.418,tie,.0034);patch(-.020,.020,1.325,1.372,tie,.0034);}
+ else{patch(-.013,.013,1.175,1.355,tie,.0034);patch(-.019,.019,1.352,1.380,tie,.0034);if(p.mayor)for(const y of [1.215,1.265,1.315])patch(-.013,.013,y,y+.012,gold,.0046);}
+ if(p.mayor){patch(.088,.112,1.300,1.312,rgb('3b82d0'),.0034);patch(.088,.112,1.288,1.300,gold,.0034);}
+ else{patch(.077,.141,1.252,1.288,white);patch(.077,.141,1.278,1.288,rgb('24508a'),.0034);patch(.085,.130,1.262,1.267,rgb('3b4552'),.0034);}
+ patch(-.132,-.082,1.268,1.282,white,.0026);
+ for(const y of [1.05,1.11])patch(-.007,.007,y-.006,y+.006,shadeColor(cloth,.55),.003);
+ patch(-.004,.004,.97,1.16,shadeColor(cloth,.66));
  }else if(['linen','overshirt','tunic','henley','bomber','blazer','jersey','sweater'].includes(garment)){
   const open=garment==='overshirt'||garment==='bomber'||garment==='blazer';
   patch(-.061,.061,1.38,1.43,shadeColor(cloth,.77));

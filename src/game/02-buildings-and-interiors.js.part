@@ -75,8 +75,8 @@ function civicRoomFinish(mesh,room,x,y,z,g){
  trim(wx(U*.56),.047,wz(0),U*.74,.005,V-1.5,accent.map(v=>v*.72));trim(wx(U*.56),.051,wz(0),U*.74-.24,.005,V-1.74,accent);trim(wx(U*.56),.055,wz(0),U*.74-.62,.003,V-2.12,gold);trim(wx(U*.56),.058,wz(0),U*.74-.70,.003,V-2.20,accent);
  for(const u of [.24,.76])for(const v of [-.27,.27])trim(wx(U*u),2.772,wz(V*v),.98,.012,.44,white,1.9);
  // Short curtains with a pelmet around the real windows.
- function curtain(axis,X,Z,width,s){const W=.30;for(const e of [-1,1])for(let k=0;k<3;k++){const o=e*(width/2+.16)+(k-1)*W/3;axis==='z'?trim(X-s*(.022+(k%2)*.014),1.66,Z+o,.035,1.62,W/3,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2):trim(X+o,1.66,Z-s*(.022+(k%2)*.014),W/3,1.62,.035,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2);}
-  axis==='z'?trim(X-s*.045,2.50,Z,.09,.13,width+.72,rail,.2):trim(X,2.50,Z-s*.045,width+.72,.13,.09,rail,.2);}
+ function curtain(axis,X,Z,width,s){const W=.30;for(const e of [-1,1])for(let k=0;k<3;k++){const o=e*(width/2+.16)+(k-1)*W/3;axis==='z'?trim(X-s*(.052+(k%2)*.014),1.66,Z+o,.035,1.62,W/3,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2):trim(X+o,1.66,Z-s*(.052+(k%2)*.014),W/3,1.62,.035,accent.map(v=>Math.min(1,v*(k%2?1.12:1))),.2);}
+  axis==='z'?trim(X-s*.055,2.50,Z,.11,.13,width+.72,rail,.2):trim(X,2.50,Z-s*.055,width+.72,.13,.11,rail,.2);}
  curtain('z',outerX,wz(0),1.9,side);
  if(row===0)curtain('x',wx(U*.52),wz(-V/2+.08),2,-1);if(row===rows-1)curtain('x',wx(U*.52),wz(V/2-.08),2,1);
  // One solid partition carries the main wall piece for the room.
@@ -98,7 +98,7 @@ function civicRoomFinish(mesh,room,x,y,z,g){
  const counter=items.find(o=>o.name==='Стойка приёма');if(counter)hanging(counter,kind==='Ресепшен'?'РЕЄСТРАТУРА':'ПРИЙОМ',.86,.24,accent);
  if(!important&&kind!=='Архив')items.filter(o=>o.name==='Рабочий стол').forEach((o,k)=>hanging(o,String(k+1),.30,.26,accent));
  // Desk details on the existing desk tops: lamp for managers, trays and folders elsewhere.
- for(const o of items)if(o.name==='Рабочий стол'){const X=wx(o.u)+(o.rot%2?0:side*.50),Z=wz(o.v)+(o.rot%2?.50:0);for(let k=0;k<3;k++)trim(X,.86+k*.032,Z,.20,.022,.26,rgb(['d8c9a8','6f8fa8','b46d57'][k]));}
+ for(const o of items)if(o.name==='Рабочий стол'){const X=wx(o.u)+(o.rot%2?0:side*.50),Z=wz(o.v)+(o.rot%2?.50:0);for(let k=0;k<3;k++)trim(X,.801+k*.022,Z,.20,.022,.26,rgb(['d8c9a8','6f8fa8','b46d57'][k]));}
 }
 function civicCorridorFinish(mesh,x,y,z,g){
  const {f,front,d,rows,roomD,half,plans}=g,trim=(a,h,c,W,H,D,col,glow=0)=>box(x+a,y+h,z+c,W,H,D,col,glow,mesh);
@@ -113,7 +113,8 @@ function civicCorridorFinish(mesh,x,y,z,g){
  for(const s of [-1,1])for(let r=0;r<rows;r++){
   const c0=-d/2+r*roomD,cz=c0+roomD/2,X=s*(inner-.010);
   for(const [a,b] of [[c0+.14,cz-.66],[cz+.66,c0+roomD-.14]]){const m=(a+b)/2,L=b-a;trim(X,.56,m,.020,.84,L,oak,.39);trim(X-s*.008,1.00,m,.036,.05,L,oakLight,.39);
-   for(let k=0;k<3;k++)trim(X-s*.013,.56,a+L*(k+.5)/3,.008,.60,L/3-.12,oakLight,.39);trim(X-s*.008,2.72,m,.045,.09,L,white,.39);}
+   for(let k=0;k<3;k++)trim(X-s*.013,.56,a+L*(k+.5)/3,.008,.60,L/3-.12,oakLight,.39);}
+  trim(X-s*.008,2.72,cz,.045,.09,roomD-.28,white,.39);
   // Room plate beside the door, with number and Ukrainian name.
   const idx=(s<0?0:rows)+r,name=civicSigns[plans[idx]]||plans[idx],plate=worldFace('x',-s,x+s*(inner-.030),y,z+cz+1.04);
   trim(s*(inner-.012),1.62,cz+1.04,.024,.34,.66,navy,.3);trim(s*(inner-.012),1.435,cz+1.04,.026,.018,.66,gold,.3);
@@ -130,7 +131,7 @@ function civicCorridorFinish(mesh,x,y,z,g){
   // Greeting and clock above the entrance, directory boards on both sides of it.
   const back=worldFace('z',-front,x,y,z+end-front*.036);trim(0,2.48,end-front*.017,2.30,.40,.034,navy,.3);faceText(mesh,'ЛАСКАВО ПРОСИМО',back,0,2.55,1.9,.12,white,.8);faceText(mesh,'ПН–ПТ  09:00–17:00',back,0,2.37,1.3,.085,gold,.8);
   const lines=[['1','ЦНАП · ДОВІДКИ · ПРИЙОМ'],['2','ГОЛОВА · СЕСІЙНА ЗАЛА'],['3','КАДРИ · АРХІВ · ЦНАП']];
-  for(const s of [-1,1]){const c=end-front*.95,board=worldFace('x',-s,x+s*(inner-.040),y,z+c);trim(s*(inner-.018),1.80,c,.036,.92,1.16,navy,.3);trim(s*(inner-.018),2.275,c,.040,.03,1.20,gold,.3);
+  for(const s of [-1,1]){const c=end-front*.64,board=worldFace('x',-s,x+s*(inner-.040),y,z+c);trim(s*(inner-.018),1.80,c,.036,.92,1.16,navy,.3);trim(s*(inner-.018),2.275,c,.040,.03,1.20,gold,.3);
    faceText(mesh,s<0?'ПОВЕРХИ':'ПОСЛУГИ',board,0,2.13,.80,.10,gold,.8);(s<0?lines:[['A','ДОВІДКИ ТА ВИТЯГИ'],['B','ЗЕМЛЯ І МАЙНО'],['C','СОЦІАЛЬНІ ПИТАННЯ']]).forEach(([n,t],k)=>{faceRect(mesh,board,-.46,1.92-k*.19,.13,.13,gold,.4);faceText(mesh,n,{n:board.n,at:(a,b)=>board.at(a,b).map((v,i)=>v+board.n[i]*.004)},-.46,1.92-k*.19,.08,.09,navy,.2);faceText(mesh,t,board,.09,1.92-k*.19,.86,.066,white,.8);});}
  }else{
   // The closed end of the upper corridors carries the state emblem and flags.
