@@ -131,6 +131,38 @@ for(const b of suburbShops){
 // Existing residents staff the central shops, with ordinary schedules.
 const retailWorkers=new Set();
 for(const b of centralRetailShops){const pool=npcs.filter(n=>n.flexible&&!n.priest&&!n.mayor&&!retailWorkers.has(n)).sort((a,c)=>dist(a.household.b,b)-dist(c.household.b,b)||a.id-c.id);for(const n of pool.slice(0,2)){retailWorkers.add(n);n.flexible=false;n.work=b.place;n.workFloor=0;n.desk=null;n.job=b.retailKind==='bakery'?'Продавец пекарни':'Продавец';n.workAction='Обслуживает покупателей · '+b.name;}}
+// Existing residents fill the remaining city hall offices; the population does not grow.
+const civicVacancies=[
+ ['администратор','Ресепшен','Принимает посетителей'],
+ ['специалист по приёму','Зал приёма громадян','Принимает обращения'],
+ ['специалист по приёму','Зал приёма громадян','Принимает обращения'],
+ ['специалист','Отдел справок','Готовит справки'],
+ ['специалист','Отдел справок','Готовит справки'],
+ ['секретарь','Секретариат','Регистрирует обращения'],
+ ['заместитель мэра','Кабинет','Согласует городские проекты',true],
+ ['депутат','Кабинет','Готовит проекты решений',true],
+ ['депутат','Кабинет','Готовит проекты решений',true],
+ ['помощник мера','Приёмная','Ведёт запись на приём'],
+ ['юрист','Юридический отдел','Проверяет документы'],
+ ['экономист','Финансовый отдел','Планирует бюджет',true],
+ ['кадровик','Кадровый отдел','Обновляет кадровые записи',true],
+ ['сотрудник','Открытый офис','Обрабатывает заявления'],
+ ['сотрудник','Открытый офис','Обрабатывает заявления'],
+ ['архитектор города','Открытый офис','Проверяет планы застройки',true],
+ ['инженер','Открытый офис','Следит за городскими службами'],
+ ['координатор','Переговорная','Готовит совещания',true]
+];
+{
+ const pool=npcs.filter(n=>n.flexible&&!n.priest&&!n.mayor&&!['студент','пенсионер'].includes(n.job)).sort((a,c)=>dist(a.household.b,cityHall)-dist(c.household.b,cityHall)||a.id-c.id);
+ for(const [job,room,action,walks] of civicVacancies){
+  const free=civicSeats.filter(v=>!civicUsed.has(v.seat)&&v.seat.room.name===room);
+  const load=v=>civicStaff.filter(n=>n.desk?.room===v.seat.room).length;
+  const entry=free.sort((a,b)=>load(a)-load(b))[0];
+  if(!entry||!pool.length)continue;
+  const n=pool.shift();civicUsed.add(entry.seat);civicStaff.push(n);
+  Object.assign(n,{flexible:false,work:cityHall.place,workFloor:entry.f,desk:entry.seat,job,workAction:action,civicWalks:!!walks,breakShift:(civicStaff.length%4-1.5)*40});
+ }
+}
 for(const n of npcs)n.originalOfficeShift=n.shiftStart;for(const b of businessBuildings){const h=b.business;h.staff=npcs.filter(n=>n.work.building===b).sort((a,c)=>Number(a.mayor||false)-Number(c.mayor||false)||(b.name==='Офис Northline'?a.originalOfficeShift-c.originalOfficeShift:0)||a.workFloor-c.workFloor||a.id-c.id);h.keeper=h.staff[0]||null;const long=h.close-h.open>650;for(let i=0;i<h.staff.length;i++){const n=h.staff[i],late=long&&i%2===1;n.shiftStart=late?h.open+Math.floor((h.close-h.open)*.40):h.open+(i?Math.min(30,i*4):0);n.shiftEnd=long&&!late&&h.staff.length>1?h.open+Math.floor((h.close-h.open)*.65):h.close;if(b.name==='Офис Northline'){const cohort=clamp(Math.round((n.originalOfficeShift-450)/290),0,2);const slice=Math.floor((h.close-h.open)/3);n.shiftStart=h.open+cohort*slice;n.shiftEnd=cohort===2?h.close:n.shiftStart+slice;}n.offset=0;n.keyholder=i===0||i===h.staff.length-1;}}
 for(const [i,n] of mcdStaff.entries()){const h=mcdonalds.business,late=i>=6,mid=h.open+Math.floor((h.close-h.open)/2);n.shiftStart=late?mid:h.open+(i%6)*2;n.shiftEnd=late?h.close:mid;n.keyholder=i===0||i===mcdStaff.length-1;}mcdonalds.business.keeper=mcdStaff[0];
 const phHours=podorozhnyk.business,phMid=Math.floor((phHours.open+phHours.close)/2);

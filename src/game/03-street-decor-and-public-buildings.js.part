@@ -371,12 +371,12 @@ let cityHallClock;
  const lathe=(cx,y0,cz,rings,col,N=16)=>modertonLathe((u,v,k)=>[cx+u,y0+v,cz+k],(A,B,C,E,n,c)=>E?quad(A,B,C,E,n,c,wash(c)):tri(A,B,C,n,c,wash(c)),0,0,0,rings,col,tabletGeometry?Math.min(N,10):N);
  // Horizontal courses follow all four sides; the front plinth stops at the portico.
  function course(h,H,out,col){b(X,h,Z-hd-out/2,2*(hw+out),H,out,col);b(X,h,Z+hd+out/2,2*(hw+out),H,out,col);for(const s of [-1,1])b(X+s*(hw+out/2),h,Z,out,H,2*hd,col);}
- b(X,Y+.27,Z-hd-.05,2*hw+.20,.54,.10,plinth);for(const s of [-1,1]){b(X+s*(hw+.05),Y+.27,Z,.10,.54,2*hd,plinth);b(X+s*(hw/2+.70),Y+.27,fz+.05,hw-1.32,.54,.10,plinth);}
+ b(X,Y+.27,Z-hd-.05,2*hw+.20,.54,.10,plinth);for(const s of [-1,1]){b(X+s*(hw+.05),Y+.27,Z,.10,.54,2*hd,plinth);b(X+s*(hw+1.38)/2,Y+.27,fz+.05,hw-1.18,.54,.10,plinth);}
  course(Y+floorH-.06,.20,.13,stone);course(Y+floorH+.07,.06,.19,stone);course(Y+2*floorH-.02,.12,.09,stone);
  course(roof-.34,.16,.14,stone);course(roof-.16,.18,.28,stone);course(roof+.01,.16,.42,stone);
  for(const s of [-1,1]){for(let a=-hw+.25;a<hw;a+=.55)b(X+a,roof-.30,Z+s*(hd+.20),.20,.14,.14,shade);for(let c=-hd+.25;c<hd;c+=.55)b(X+s*(hw+.20),roof-.30,Z+c,.14,.14,.20,shade);}
  // Rusticated corners and window surrounds with sill, hood and keystone.
- for(const sx of [-1,1])for(const sz of [-1,1])for(let k=0;k<20;k++){const W=k%2?.62:.44;b(X+sx*(hw-W/2+.045),Y+.66+k*.42,Z+sz*(hd+.035),W,.36,.09,k<6?shade:stone);b(X+sx*(hw+.035),Y+.66+k*.42,Z+sz*(hd-W/2+.045),.09,.36,W,k<6?shade:stone);}
+ for(const sx of [-1,1])for(const sz of [-1,1])for(let k=0;k<20;k++){const W=k%2?.62:.44;b(X+sx*(hw-W/2+.08),Y+.66+k*.42,Z+sz*(hd+.035),W,.36,.09,k<6?shade:stone);b(X+sx*(hw+.035),Y+.66+k*.42,Z+sz*(hd-W/2+.08),.09,.36,W,k<6?shade:stone);}
  function surround(axis,s,at,floor,width,blind=false){
   const h=Y+floor*floorH,put=(u,v,k,W,H,D,c,glow=0)=>axis==='x'?b(X+at+u,h+v,Z+s*(hd+k),W,H,D,c,glow):b(X+s*(hw+k),h+v,Z+at+u,D,H,W,c,glow);
   for(const e of [-1,1])put(e*(width/2+.10),1.66,.055,.18,1.34,.11,stone);
@@ -388,32 +388,33 @@ let cityHallClock;
  }
  const roomSpan=cityHall.w/2-1.325,cx=1.325+roomSpan*.52;
  for(let floor=0;floor<3;floor++){for(const s of [-1,1])for(const e of [-1,1])surround('x',s,e*cx,floor,Math.min(2,roomSpan*.42));for(const s of [-1,1])for(const c of [-1,0,1])surround('z',s,c*cityHall.d/3,floor,1.9);
-  for(const e of [-1,1])if(floor)surround('x',1,e*2.35,floor,1.15,true);
+  for(const e of [-1,1])if(floor<2)surround('x',1,e*3.17,floor,.74,true);
   for(const e of [-1,0,1])surround('x',-1,e*2.35,floor,1.15,true);}
  // Portico: the four columns carry a frieze with the name and a pediment with the emblem.
- const px=[-4.92,-2.35,2.35,4.92],pz=cityHall.entryZ+1.38,top=Y+2*floorH-.10;
+ const px=[-4.05,-2.35,2.35,4.05],pz=cityHall.entryZ+1.38,top=Y+2*floorH-.45;
  for(const a of px){b(X+a,Y+.13,pz,.72,.26,.72,shade);lathe(X+a,Y+.26,pz,[[0,.31],[.07,.33],[.14,.27],[.18,.25],[top-Y-.72,.215],[top-Y-.66,.25],[top-Y-.60,.25],[top-Y-.52,.31]],stone,20);b(X+a,top-.17,pz,.70,.14,.70,shade);b(X+a,top-.05,pz,.62,.10,.62,stone);streetSolids.push({x:X+a,z:pz,w:.26,d:.26});
-  b(X+a,Y+top/2-.1,fz+.05,.46,top-Y-.2,.10,stone);if(!tabletGeometry)for(let k=0;k<4;k++)b(X+a,top-.11,pz+(k-1.5)*.16,.74,.03,.07,gold);}
+  b(X+a,(Y+top)/2,fz+.065,.34,top-Y,.13,stone);if(!tabletGeometry)for(let k=0;k<4;k++)b(X+a,top-.11,pz+(k-1.5)*.16,.74,.03,.07,gold);}
  const depth=1.80,mz=fz+depth/2;
- b(X,top+.10,mz,11.0,.20,depth,stone);b(X,top+.42,mz-.05,10.8,.46,depth-.10,stone);b(X,top+.70,mz+.10,11.4,.12,depth+.20,stone);
+ b(X,top+.10,mz,9.2,.20,depth,stone);b(X,top+.42,mz-.05,9.0,.46,depth-.10,stone);b(X,top+.70,mz+.10,9.6,.12,depth+.20,stone);
  faceText(S,'МІСЬКА РАДА',worldFace('z',1,X,0,fz+depth-.094),0,top+.42,5.4,.36,navy,.1);
- for(const e of [-1,1])for(let k=0;k<3;k++)b(X+e*(3.35+k*.55),top+.42,fz+depth-.09,.22,.22,.03,gold,.2);
- const p0=top+.76,peak=p0+1.62,front=fz+depth-.05;
- tri([X-5.45,p0,front],[X+5.45,p0,front],[X,peak,front],[0,0,1],shade,.39);
- for(const e of [-1,1]){const A=[X+e*5.72,p0+.02,front+.18],B=[X,peak+.10,front+.18],n=norm([e*1.62,5.5,0]),lift=.17;
-  quad(A,B,[B[0],B[1],fz],[A[0],A[1],fz],n,copper);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],B,A,[0,0,1],stone);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],[B[0],B[1]-lift,front],[A[0],A[1]-lift,front],n.map(v=>-v),shade);}
- stateEmblem(S,worldFace('z',1,X,0,front+.012),0,p0+.68,1.02,.45);
- for(const e of [-1,1])for(let k=0;k<4;k++)faceStroke(S,worldFace('z',1,X,0,front+.010),e*(.62+k*.42),p0+.16+k*.02,e*(.98+k*.42),p0+.52-k*.10,.09,gold,.2);
+ for(const e of [-1,1])for(let k=0;k<3;k++)b(X+e*(3.10+k*.48),top+.42,fz+depth-.09,.22,.22,.03,gold,.2);
+ const p0=top+.76,peak=p0+1.42,front=fz+depth-.05;
+ tri([X-4.58,p0,front],[X+4.58,p0,front],[X,peak,front],[0,0,1],shade,.39);
+ for(const e of [-1,1]){const A=[X+e*4.82,p0+.02,front+.18],B=[X,peak+.10,front+.18],n=norm([e*1.50,4.82,0]),lift=.17;
+  quad(A,B,[B[0],B[1],fz],[A[0],A[1],fz],n,copper);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],B,A,[0,0,1],stone);quad([A[0],A[1]-lift,A[2]],[B[0],B[1]-lift,B[2]],[B[0],B[1]-lift,front],[A[0],A[1]-lift,front],n.map(v=>-v),shade);
+  quad([A[0],A[1]-lift,fz],[A[0],A[1]-lift,A[2]],A,[A[0],A[1],fz],[e,0,0],stone);quad([A[0],A[1]-lift,fz],[A[0],A[1]-lift,A[2]],[X+e*4.5,A[1]-lift,A[2]],[X+e*4.5,A[1]-lift,fz],[0,-1,0],shade);}
+ stateEmblem(S,worldFace('z',1,X,0,front+.012),0,p0+.62,.88,.45);
+ for(const e of [-1,1])for(let k=0;k<4;k++)faceStroke(S,worldFace('z',1,X,0,front+.010),e*(.60+k*.40),p0+.16+k*.02,e*(.92+k*.40),p0+.46-k*.08,.09,gold,.2);
  // Balcony above the entrance on the original canopy height, with hanging banners behind it.
- const deck=Y+2.58;b(X,deck,fz+.86,4.40,.18,1.70,stone);b(X,deck-.105,fz+.86,4.20,.03,1.50,rgb('e8dfcd'));for(const a of [-1.3,0,1.3])b(X+a,deck-.13,fz+.86,.46,.03,.30,rgb('fff0cb'),1.4);
- b(X,deck+.86,fz+1.62,4.44,.09,.18,stone);for(const e of [-1,1])b(X+e*2.13,deck+.86,fz+.82,.18,.09,1.56,stone);
- for(let k=0;k<15;k++)lathe(X-1.96+k*.28,deck+.09,fz+1.62,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
- for(const e of [-1,1])for(let k=0;k<4;k++)lathe(X+e*2.13,deck+.09,fz+.35+k*.30,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ const deck=Y+2.58;b(X,deck,fz+.86,3.90,.18,1.70,stone);b(X,deck-.105,fz+.86,3.70,.03,1.50,rgb('e8dfcd'));for(const a of [-1.3,0,1.3])b(X+a,deck-.13,fz+.86,.46,.03,.30,rgb('fff0cb'),1.4);
+ b(X,deck+.86,fz+1.62,3.90,.09,.18,stone);for(const e of [-1,1])b(X+e*1.86,deck+.86,fz+.765,.18,.09,1.53,stone);
+ for(let k=0;k<14;k++)lathe(X-1.86+k*3.72/13,deck+.09,fz+1.62,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
+ for(const e of [-1,1])for(let k=0;k<4;k++)lathe(X+e*1.86,deck+.09,fz+.35+k*.30,[[0,.055],[.12,.075],[.28,.045],[.52,.06],[.72,.05]],stone,8);
  b(X,deck+1.22,fz+.03,1.30,2.26,.06,stone);b(X,deck+1.16,fz+.065,1.10,2.10,.02,pane,2.5);b(X,deck+1.16,fz+.085,.07,2.10,.03,stone);b(X,deck+2.42,fz+.10,1.62,.12,.20,stone);
  // Entrance surround, granite landing, lanterns and planters at the former positions.
  for(const e of [-1,1]){b(X+e*1.16,Y+1.20,fz+.06,.24,2.40,.12,stone);b(X+e*1.62,Y+1.86,fz+.14,.05,.05,.28,navy);b(X+e*1.62,Y+1.76,fz+.28,.20,.34,.20,rgb('ffe9b8'),1.5);for(const h of [1.57,1.95])b(X+e*1.62,Y+h,fz+.28,.25,.05,.25,navy);
-  const ax=X+e*3.55,az=cityHall.entryZ+1.40;b(ax,Y+.24,az,.88,.48,.88,shade);b(ax,Y+.47,az,.96,.06,.96,stone);lathe(ax,Y+.48,az,[[0,.30],[.22,.36],[.62,.32],[.92,.20],[1.18,.07]],rgb('527d47'),14);for(let k=0;k<8;k++)b(ax+Math.cos(k*.785)*.35,Y+.55,az+Math.sin(k*.785)*.35,.12,.12,.12,rgb(k%2?'d6655c':'eec24f'));streetSolids.push({x:ax,z:az,w:.44,d:.44});}
- b(X,Y+.016,fz+.95,11.4,.030,1.90,rgb('b9b4a8'));b(X,Y+.036,fz+.95,1.90,.012,1.70,rgb('4b4f52'));
+  const ax=X+e*3.20,az=cityHall.entryZ+1.40;b(ax,Y+.22,az,.80,.44,.80,shade);b(ax,Y+.47,az,.88,.06,.88,stone);lathe(ax,Y+.48,az,[[0,.30],[.22,.36],[.62,.32],[.92,.20],[1.18,.07]],rgb('527d47'),14);for(let k=0;k<8;k++)b(ax+Math.cos(k*.785)*.35,Y+.55,az+Math.sin(k*.785)*.35,.12,.12,.12,rgb(k%2?'d6655c':'eec24f'));streetSolids.push({x:ax,z:az,w:.44,d:.44});}
+ b(X,Y+.016,fz+.95,9.4,.030,1.90,rgb('b9b4a8'));b(X,Y+.036,fz+.95,1.90,.012,1.70,rgb('4b4f52'));
  // Wall plaque with the actual opening hours.
  {const plate=worldFace('z',1,X-1.62,0,fz+.045);b(X-1.62,Y+1.28,fz+.02,.50,.44,.04,navy);faceText(S,'МІСЬКА РАДА',plate,0,Y+1.40,.42,.060,gold,.5);faceText(S,'ПРИЙОМ ГРОМАДЯН',plate,0,Y+1.29,.42,.040,stone,.4);faceText(S,'09:00–17:00',plate,0,Y+1.18,.34,.058,stone,.4);}
  // Roof balustrade.
@@ -435,10 +436,12 @@ let cityHallClock;
  lathe(X,t0+6.71,tz,[[0,.30],[.34,.28],[.38,.36],[.46,.34],[.76,.10]],stone,14);lathe(X,t0+7.45,tz,[[0,.05],[.10,.14],[.22,.14],[.32,.05],[1.30,.012]],gold,10);
  // Low copper roof behind the balustrade.
  for(const s of [-1,1]){const e=X+s*(hw-.55),i=X+s*2.5,n=norm([s*.75,hw-3,0]);quad([e,roof+.10,Z-hd+.55],[e,roof+.10,Z+hd-.55],[i,roof+.82,Z+hd-1.8],[i,roof+.82,Z-hd+1.8],n,copper);for(const q of [-1,1])tri([e,roof+.10,Z+q*(hd-.55)],[i,roof+.10,Z+q*(hd-.55)],[i,roof+.82,Z+q*(hd-1.8)],norm([0,1.25,q*.72]),copperDark);}
+ for(const q of [-1,1])quad([X-2.5,roof+.10,Z+q*(hd-.55)],[X+2.5,roof+.10,Z+q*(hd-.55)],[X+2.5,roof+.82,Z+q*(hd-1.8)],[X-2.5,roof+.82,Z+q*(hd-1.8)],norm([0,1.25,q*.72]),copperDark);
+ b(X,roof+.77,Z,5.0,.10,2*(hd-1.8),copper);
  // Forecourt: round flower bed with an obelisk, edging and an information stand.
  const mx=105.2,mzz=-10.9;lathe(mx,paveY,mzz,[[0,1.42],[.26,1.42],[.30,1.36]],plinth,28);lathe(mx,paveY+.29,mzz,[[0,1.28],[.04,1.24]],rgb('5b4838'),24);
  for(let k=0;k<30;k++){const t=k*2.39996,r=.52+.64*Math.sqrt((k+1)/30);b(mx+Math.cos(t)*r,paveY+.42,mzz+Math.sin(t)*r,.17,.20,.17,rgb(['c94f59','f0c64e','6f9a55','5f7fc0','6f9a55'][k%5]));}
- b(mx,paveY+.62,mzz,.80,.70,.80,plinth);b(mx,paveY+1.02,mzz,.92,.10,.92,stone);lathe(mx,paveY+1.07,mzz,[[0,.40],[2.30,.24],[2.62,.02]],stone,4);faceText(S,'ДЖОНСОН',worldFace('z',1,mx,0,mzz+.405),0,paveY+.66,.62,.10,gold,.4);
+ b(mx,paveY+.62,mzz,.80,.70,.80,plinth);b(mx,paveY+1.02,mzz,.92,.10,.92,stone);modertonLathe((u,v,k)=>[mx+(u-k)*Math.SQRT1_2,paveY+1.07+v,mzz+(u+k)*Math.SQRT1_2],(A,B,C,E,n,c)=>E?quad(A,B,C,E,n,c,wash(c)):tri(A,B,C,n,c,wash(c)),0,0,0,[[0,.52],[2.30,.32],[2.62,.02]],stone,4);faceText(S,'ДЖОНСОН',worldFace('z',1,mx,0,mzz+.405),0,paveY+.66,.62,.10,gold,.4);
  streetSolids.push({x:mx,z:mzz,w:1.30,d:1.30});
 }
 seed=civicSeed;
