@@ -2554,6 +2554,16 @@ function buildMcDonalds(){
  // Large rooftop emblem on a structurally attached sign, above rather than over the windows.
  q(l,8.1,3.92,-hd+.08,3.20,1.28,.24,C.dark);arches(l,8.1,3.43,-hd-.046,2.65,1.10);arches(l,8.1,3.43,-hd+.206,2.65,1.10,1);
  }
+ if(l.f===0){
+  // Lit menu cases on the entrance piers and a gold line around the side facades.
+  for(const s of [-1,1]){
+   q(l,s*1.71,1.36,-hd-.105,.46,1.12,.05,C.dark);q(l,s*1.71,1.36,-hd-.137,.40,1.04,.014,C.white,false,.39);
+   q(l,s*1.71,1.79,-hd-.149,.40,.13,.010,C.red,false,.39);text(l,s<0?'НОВИНКА':'МЕНЮ ДНЯ',s*1.71,1.79,-hd-.158,.32,.055,C.white,-1,.39);
+   for(const [y,c] of [[1.44,'d79d53'],[1.39,'638b42'],[1.35,'74462c'],[1.30,'d79d53']])q(l,s*1.71,y,-hd-.149,.25,.042,.010,rgb(c),false,.39);
+   text(l,s<0?'185 ₴':'65 ₴',s*1.71,1.02,-hd-.150,.26,.10,C.red,-1,.39);
+   q(l,s*(hw+.101),2.89,0,.038,.045,d-.4,C.gold,false,.13);
+  }
+ }
  l.shellEnd=l.mesh.length;
  // Tile joints lie on the floor only, never across the opening.
  const line=(a,c,W,D)=>{if(W>.002&&D>.002)q(l,a,.047,c,W,.003,D,rgb('b7afa1'));};
@@ -2645,13 +2655,58 @@ function buildMcDonalds(){
  // Upper floor lounge counter and waiting point, away from the stairs.
  for(const a of [-7.5,7.5]){furniture(f1,a,6.6,4.0,.78,'sofa');q(f1,a,.254,6.6,4.0,.42,.78,C.dark,true,0,'furniture');q(f1,a,.82,6.91,4.0,.76,.16,C.wood);for(let i=-1;i<=1;i++){q(f1,a+i*1.30,.52,6.57,1.25,.11,.66,C.sand);q(f1,a+i*1.30,.87,6.78,1.25,.57,.12,C.green);}q(f1,a,.464,6.61,3.96,.045,.76,C.wood);obj(f1,'Диван · відпочинок',a,5.65,[['Отдохнуть',0,8,{mood:8,energy:8}]],'Зона отдыха на втором этаже.');}
  b.staffPoints.push({x:x-3.0,z:z+5.1,f:0,yaw:0},{x:x+2.8,z:z+5.1,f:1,yaw:0});
- for(const l of b.floors){l.shellTail=l.mesh.length;if(new URLSearchParams(location.search).has('diagnostics'))restaurantAudit.meshes.push({f:l.f,mesh:l.mesh,glass:l.glassMesh});}
+ // Finish of the public hall: panelling under the windows, a red header band and planters.
+for(const l of b.floors){
+ const low=l.f?.42:.49,top=l.f?2.70:2.55;
+ for(const s of [-1,1]){
+  q(l,s*(hw-.096),.05+low/2,0,.026,low,d-.24,C.wood);q(l,s*(hw-.114),.05+low-.03,0,.012,.05,d-.26,C.gold);
+  for(let c=-8.4;c<=8.4;c+=.6)q(l,s*(hw-.112),.05+low/2-.04,c,.008,low-.12,.05,C.sand);
+  q(l,s*(hw-.094),top,0,.022,.20,d-.24,C.red);q(l,s*(hw-.108),top-.085,0,.010,.03,d-.26,C.gold);
+  const inner=l.f?0:1.46,m=s*(inner+hw-.12)/2,W=hw-.12-inner;
+  q(l,m,.05+low/2,-hd+.096,W,low,.026,C.wood);q(l,m,.05+low-.03,-hd+.114,W,.05,.012,C.gold);
+  q(l,m,top,-hd+.094,W,.20,.022,C.red);
+ }
+ // Sauce and napkin station next to the tray return level.
+ {const a=-10.72,c=-6.85;furniture(l,a,c,.74,.62,'sauce station');q(l,a,.50,c,.70,.92,.58,C.dark,true,0,'furniture');q(l,a,.985,c,.74,.05,.62,C.wood);q(l,a,.56,c-.296,.56,.56,.012,C.gold);text(l,'СОУСИ',a,.62,c-.306,.40,.10,C.black);
+  for(let k=0;k<3;k++){round(l,a-.22+k*.15,c-.12,1.01,1.17,.045,.045,[C.red,C.gold,C.green][k],8);round(l,a-.22+k*.15,c-.12,1.17,1.23,.016,.010,C.white,6);}
+  q(l,a+.23,1.08,c-.06,.13,.14,.20,C.steel);q(l,a+.23,1.155,c-.06,.10,.012,.16,C.white);for(let k=0;k<4;k++)cup(l,a-.22+k*.13,1.01,c+.16,.75);
+  obj(l,'Соуси та серветки',a+.05,c+.86,[['Взять соус и салфетки',0,1,{mood:1}]],'Кетчуп, горчица, салфетки и крышки для стаканов.');}
+ // Low planters screen the tables from the central aisle.
+ for(const s of [-1,1])for(const c of l.f?[-5.3,-1.6]:[-5.3]){const a=s*2.24;furniture(l,a,c,.28,1.30,'planter');q(l,a,.36,c,.26,.64,1.28,C.dark,true,0,'furniture');q(l,a,.69,c,.28,.035,1.30,C.wood);
+  for(let k=0;k<6;k++)round(l,a+(k%2?.035:-.035),c-.50+k*.20,.70,.93+(k*7%3)*.06,.12,.035,k%2?C.green:rgb('6f9a55'),7);}
+}
+// Pastry cabinets stand on the counter between the tills; the order board hangs between the menus.
+for(const s of [-1,1]){const l=f0,a=s*3.10,c=1.74;q(l,a,1.145,c,.92,.03,.50,C.dark);for(const u of [-.45,.45])q(l,a+u,1.40,c,.022,.48,.48,C.steel);q(l,a,1.40,c+.225,.90,.45,.02,C.white,false,.39);q(l,a,1.65,c,.94,.025,.50,C.dark);q(l,a,1.395,c+.01,.86,.014,.42,C.white);
+ for(let k=0;k<5;k++){const u=a-.33+k*.165;round(l,u,c-.08,1.162,1.215,.055,.062,rgb(['c98a4c','8a5636','d79bb0'][k%3]),9);round(l,u,c-.08,1.215,1.236,.064,.030,rgb(['f2d3a0','5a3524','f3c6d2'][k%3]),9);q(l,u,1.43,c-.07,.12,.05,.17,rgb(k%2?'dba050':'c98a4c'));}}
+{const l=f0;for(const [a,head,rows,col] of [[-2.5,'ГОТОВО',['112','115'],C.green],[2.5,'ГОТУЄТЬСЯ',['118','120'],C.gold]]){
+ q(l,a,2.31,2.28,1.90,.61,.11,C.black);for(const u of [-.7,.7])q(l,a+u,2.71,2.28,.055,.20,.055,C.dark);
+ q(l,a,2.52,2.216,1.80,.13,.016,col,false,.39);text(l,head,a,2.52,2.205,1.10,.075,C.black,-1,.2);
+ rows.forEach((t,k)=>text(l,t,a-.42+k*.84,2.25,2.222,.56,.20,C.white,-1,.9));}}
+// Children's corner by the rear wall of the upper hall, clear of both sofas and the aisle.
+{const l=f1,a=-3.4,c=7.35;q(l,a,.052,c,2.7,.008,1.9,rgb('6b8fb4'));q(l,a,.058,c,2.4,.004,1.6,rgb('e8c65a'));
+ furniture(l,a,c,.95,.62,'kids table');q(l,a,.45,c,.95,.05,.62,C.red,true,0,'furniture',.015);for(const u of [-.4,.4])for(const v of [-.24,.24])q(l,a+u,.243,c+v,.05,.366,.05,C.white);
+ for(const [u,v,col] of [[-.82,0,'ffbc0d'],[.82,0,'526d60'],[0,.62,'4f83ad']]){round(l,a+u,c+v,.06,.33,.16,.18,rgb(col),12);l.solids.push({x:x+a+u,z:z+c+v,w:.17,d:.17});}
+ for(let k=0;k<6;k++)q(l,a-.30+(k%3)*.13,.50+(k>2?.09:0)+.005,c-.10+(k>2?.02:0),.085,.085,.085,rgb(['c94f59','4f83ad','e3b748','6f9a55','b36fa8','ed923c'][k]));
+ obj(l,'Дитяча зона',a,c-1.05,[['Поиграть в кубики',0,6,{mood:9}]],'Детский столик, пуфы и кубики.');}
+for(const l of b.floors){l.shellTail=l.mesh.length;if(new URLSearchParams(location.search).has('diagnostics'))restaurantAudit.meshes.push({f:l.f,mesh:l.mesh,glass:l.glassMesh});}
  return b;
 }
 const mcdonalds=buildMcDonalds();
 // Dedicated plot: paving cannot cover the road or the building slab.
 {const b=mcdonalds;const a=b.x-b.w/2,c=b.x+b.w/2,l=b.z-b.d/2,r=b.z+b.d/2;const p=(x0,x1,z0,z1)=>box((x0+x1)/2,paveY-.12,(z0+z1)/2,x1-x0,.24,z1-z0,col.walk);p(95,110,50,l);p(110,130,53.6,l);p(95,a,l,85);p(c,130,l,85);p(a,c,r,85);p(95,130,37,40);roadRect(120,51.8,20,3.6);for(const slot of trafficParking){for(const x of [slot.x-2.85,slot.x+2.85])streetDecalQuad(x,slot.z,.085,3.2,col.white,roadY+.017);streetDecalQuad(slot.x,53.4,5.7,.085,col.white,roadY+.017);}}
 for(const a of [99,126]){tree(a,79.5);bench(a,54.3);lamp(a===126?129.3:a,a===126?54.6:51.2,0,-1,45,'x');}for(const c of [61,75])lamp(96.5,c,-1,0,90,'z');
+// Summer terrace on the pavement west of the entrance.
+{const b=mcdonalds,red=rgb('b52d30'),gold=rgb('ffbc0d'),dark=rgb('303638'),wood=rgb('b88650');
+ for(const a of [-8.9,-5.3]){const px=b.x+a,pz=b.entryZ-2.15;
+  box(px,paveY+.05,pz,.62,.10,.62,dark);parkCylinder(px,pz,paveY+.10,paveY+2.58,.032,.026,rgb('a2aeb0'),8);
+  box(px,paveY+.745,pz,.92,.05,.92,wood);streetSolids.push({x:px,z:pz,w:.46,d:.46});
+  for(let k=0;k<8;k++){const t=k*Math.PI/4,u=t+Math.PI/4,R=1.32,p=(v,r,h)=>[px+Math.cos(v)*r,paveY+h,pz+Math.sin(v)*r],m=t+Math.PI/8;
+   tri(p(t,R,2.24),p(u,R,2.24),[px,paveY+2.66,pz],norm([Math.cos(m)*.32,1,Math.sin(m)*.32]),k%2?red:gold);
+   tri(p(u,R,2.235),p(t,R,2.235),[px,paveY+2.65,pz],[0,-1,0],k%2?red:gold);
+   quad(p(t,R,2.24),p(u,R,2.24),p(u,R,2.11),p(t,R,2.11),[Math.cos(m),0,Math.sin(m)],k%2?gold:red);}
+  for(const s of [-1,1]){const cx=px+s*.82;box(cx,paveY+.44,pz,.42,.05,.44,dark);box(cx+s*.19,paveY+.70,pz,.04,.46,.42,wood);for(const u of [-.17,.17])for(const v of [-.17,.17])box(cx+u,paveY+.208,pz+v,.035,.416,.035,dark);streetSolids.push({x:cx,z:pz,w:.21,d:.22});}
+ }
+}
 // Restaurant entry forecourt: inlaid paving, not a collision object.
 {const b=mcdonalds,origin=b.entryZ-2.2;for(let i=0;i<8;i++)for(let j=0;j<3;j++){const ax=b.x+(i-3.5)*.61,cz=origin+(j-1)*.61;streetDecalQuad(ax,cz,.594,.594,rgb((i+j)%2?'b8b5aa':'c3bfb3'),paveY+.004);}}
 // Sign pylon on actual pavement, not in the building.
@@ -2731,7 +2786,14 @@ function buildAurora(){
   q(a,.875,-hd+.130,.97,.42,.013,C.white);
   text(caption,a,.88,-hd+.122,.85,.12,C.black);
  }
+ // The yellow fascia continues along both sides; carts are parked by the right-hand pier.
+ for(const s of [-1,1]){q(s*(hw+.150),2.985,0,.118,1.05,d+.40,C.yellow,false,.24);q(s*(hw+.215),2.60,0,.014,.07,d+.36,C.red);q(s*(hw+.150),3.53,0,.14,.04,d+.42,C.black);}
  level.shellEnd=mesh.length;
+ // Interior signage band and coloured ceiling rails.
+ for(const s of [-1,1]){q(s*(hw-.106),2.56,0,.026,.30,d-.22,C.yellow);q(s*(hw-.122),2.44,0,.010,.035,d-.24,C.red);q(s*1.52,2.775,0,.09,.05,14.6,C.yellow);}
+ q(0,2.56,hd-.106,w-.24,.30,.026,C.yellow);q(0,2.44,hd-.122,w-.26,.035,.010,C.red);
+ text('ТВІЙ ВИГІДНИЙ МУЛЬТИМАРКЕТ',0,2.575,hd-.124,7.2,.17,C.red,-1,.2);
+ for(const [a,t] of [[-8.6,'ПРИЄМНІ ЦІНИ'],[8.6,'НОВИНКИ ЩОТИЖНЯ']])text(t,a,2.575,hd-.124,3.4,.13,C.black,-1,.1);
  // Open gondolas. One collision footprint per fixture, products sit directly on shelves.
  const palette=[C.blue,C.red,C.orange,C.green,C.pink,C.purple,C.yellow];
  function printedLabel(a,h,c,W,H,col,side){
@@ -2815,9 +2877,30 @@ function buildAurora(){
  q(0,.050,-6.53,2.34,.012,1.24,C.black);
  for(const a of [-1.06,1.06])q(a,.057,-6.53,.044,.002,1.12,C.yellow);
  for(const a of [-1.52,1.52])q(a,.047,1.50,.06,.002,12,C.yellow);
+ // Promotional tables, aisle-end racks, security posts and price checkers.
+ function pack(a,h,c,W,H,D,i){q(a,h+H/2,c,W,H,D,palette[i%palette.length]);q(a,h+H*.55,c-D/2-.002,W*.7,H*.34,.004,C.white);}
+ for(const [a,t] of [[-5.0,'НОВИНКИ'],[5.0,'ПОДАРУНКИ']]){const c=-5.05;fixture(a,c,1.50,.90,'Промостол');
+  q(a,.38,c,1.42,.67,.82,C.white);q(a,.38,c-.415,1.34,.50,.012,C.yellow);text(t,a,.40,c-.424,1.05,.14,C.red);q(a,.735,c,1.50,.045,.90,C.wood2);
+  for(let i=0;i<6;i++)for(let j=0;j<2;j++)pack(a-.58+i*.232,.7575,c-.20+j*.38,.17,.13+((i+j)%3)*.05,.17,i+j*3);
+  for(let i=0;i<4;i++)pack(a-.34+i*.227,.7575+.13+((i+1)%3)*.05,c-.20,.13,.10,.13,i+2);
+  q(a,2.60,c,.018,.36,.018,C.steel);q(a,2.30,c,1.20,.26,.05,C.red);text(t,a,2.30,c-.029,1.0,.13,C.white);}
+ for(const s of [-1,1])for(const c of [-2.3,.35,3]){const a=s*6.93;fixture(a,c,.42,.86,'Акция');q(a,.10,c,.42,.11,.86,C.black);q(a-s*.19,1.05,c,.03,1.80,.84,C.white);q(a,2.04,c,.42,.20,.86,C.red);q(a+s*.214,2.04,c,.008,.11,.70,C.yellow);
+  for(let j=0;j<4;j++){const h=.36+j*.42;q(a+s*.01,h,c,.38,.035,.82,C.steel);q(a+s*.205,h,c,.012,.06,.82,C.yellow);for(let i=0;i<4;i++)q(a+s*.05,h+.0175+.10+((i+j)%2)*.03,c-.30+i*.20,.20,.20+((i+j)%2)*.06,.15,palette[(i+j*2+3)%palette.length]);}}
+ for(const s of [-1,1]){const a=s*1.78,c=-5.35;fixture(a,c,.10,.56,'Антикражные ворота');q(a,.075,c,.12,.06,.60,C.black);for(const k of [-.25,.25])q(a,.82,c+k,.05,1.43,.05,C.white);q(a,1.555,c,.05,.05,.55,C.white);for(let j=0;j<3;j++)q(a,.42+j*.38,c,.022,.03,.45,C.steel);q(a,1.60,c,.05,.03,.20,C.red,false,.6);
+  const u=s*(hw-.15);q(u,1.36,-.9,.10,.44,.30,C.yellow);q(u-s*.054,1.43,-.9,.010,.20,.23,C.black);q(u-s*.061,1.43,-.9,.006,.16,.19,C.glass,false,.4);q(u-s*.054,1.24,-.9,.012,.05,.16,C.red,false,.6);
+  obj('Прайс-чекер',s*(hw-.85),-.9,[['Проверить цену товара',0,1,{mood:1}]],'Поднесите штрихкод и посмотрите цену.');}
+ // Counter details: belt, bag holder and a low impulse rack on the customer side.
+ for(const a of [-8.7,8.7]){const c=-4.8;q(a-.53,1.093,c,1.24,.006,.64,rgb('3b3f42'));q(a-1.22,1.13,c,.05,.12,.80,C.steel);
+  q(a-.35,.50,c+.545,1.50,.80,.14,C.white);for(let j=0;j<3;j++){q(a-.35,.24+j*.24,c+.63,1.46,.02,.06,C.red);for(let i=0;i<9;i++)q(a-.95+i*.15,.31+j*.24,c+.645,.11,.12,.045,palette[(i+j)%palette.length]);}
+  q(a+1.05,1.16,c+.18,.24,.18,.20,C.yellow);q(a+1.05,1.255,c+.18,.18,.02,.14,C.white);}
  level.shellTail=mesh.length;b.auditMesh= new URLSearchParams(location.search).has('diagnostics')?mesh.slice():null;b.auditGlass=new URLSearchParams(location.search).has('diagnostics')?glassMesh.slice():null;return b;
 }
 const auroraMarket=buildAurora();
+// Shopping carts nested by the solid pier right of the entrance.
+{const b=auroraMarket,steel=rgb('a4a9a7'),red=rgb('d92328'),dark=rgb('292b2d'),px=b.x+10.25,pz=b.entryZ-.85;
+ for(let i=0;i<3;i++){const c=px-.55+i*.42;for(const s of [-1,1]){box(c,paveY+.72,pz+s*.26,.72,.36,.016,steel);box(c,paveY+.30,pz+s*.22,.74,.03,.03,steel);for(const u of [-.30,.30])box(c+u,paveY+.07,pz+s*.22,.10,.14,.045,dark);}
+  box(c,paveY+.53,pz,.72,.016,.52,steel);box(c+.36,paveY+.70,pz,.016,.32,.52,steel);box(c-.36,paveY+.415,pz,.03,.23,.44,steel);box(c-.40,paveY+.98,pz,.045,.045,.58,red);}
+ streetSolids.push({x:px-.13,z:pz,w:.82,d:.31});}
 const auroraRoad={x:147.5,z:45,w:35,d:10};civicRoadRects.push(auroraRoad);roadRect(auroraRoad.x,auroraRoad.z,auroraRoad.w,auroraRoad.d);
 for(const a of [134,139,155,160])streetDecalQuad(a,45,2.5,.11,col.yellow,roadY+.012);
 // Aurora crossings follow the common junction layout.
@@ -2891,6 +2974,9 @@ function buildPodorozhnyk(){
  function rail(a,h1,c1,h2,c2){const dy=h2-h1,dz=c2-c1,len=Math.hypot(dy,dz),t=.052,ny=dz/len*t/2,nz=-dy/len*t/2;const p=(i,j,k)=>[x+a+i*t/2,y+(k?h2:h1)+j*ny,z+(k?c2:c1)+j*nz],v=[p(-1,-1,0),p(1,-1,0),p(1,1,0),p(-1,1,0),p(-1,-1,1),p(1,-1,1),p(1,1,1),p(-1,1,1)];for(const ids of [[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]]){const a=ids.map(i=>v[i]);quad(...a,norm(cross(a[1].map((u,i)=>u-a[0][i]),a[2].map((u,i)=>u-a[0][i]))),C.green,0,mesh);}}
  for(const a of [-8.20,8.20]){for(let j=0;j<=steps;j++){const c=hd+landing+j*run,h=-j*stepH;q(a,h+.51,c,.06,1.02,.06,C.green);}for(const h of [.57,1.0]){rail(a,h,hd+.13,h,hd+landing);rail(a,h,hd+landing,h-rise,edge);}streetSolids.push({x:x+a,z:z+hd+(landing+steps*run)/2,w:.065,d:(landing+steps*run)/2});}
  pharmacyGround={x,z:b.entryZ,half:stairW/2,landing,run,steps,rise,edge:z+edge};
+ // Downlights beneath the canopy and the opening hours beside the door.
+ for(const a of [-7,-4.2,-1.4,1.4,4.2,7]){q(a,2.728,hd+.56,.34,.020,.34,C.steel);q(a,2.713,hd+.56,.27,.012,.27,C.white,false,2.2);}
+ q(-1.95,1.42,hd+.10,.74,.96,.03,C.green);q(-1.95,1.42,hd+.12,.66,.88,.012,C.white);text('ПРАЦЮЄМО',-1.95,1.72,hd+.130,.52,.085,C.dark);text('08:30–20:30',-1.95,1.48,hd+.130,.56,.12,C.green);text('ЩОДНЯ',-1.95,1.27,hd+.130,.36,.075,C.dark);q(-1.95,1.09,hd+.130,.05,.15,.008,C.green);for(const s of [-1,1])q(-1.95+s*.05,1.09,hd+.130,.05,.05,.008,C.green);
  level.shellEnd=mesh.length;
  // Interior: shelves with individually modelled cartons, two counters and ceiling lamps.
  function obj(name,a,c,actions,description){const o={name,x:x+a,z:z+c,building:b,f:0,actions,description};objects.push(o);roomObjects.push(o);return o;}
@@ -2934,6 +3020,31 @@ function buildPodorozhnyk(){
  obj('Товары для ухода',-4.05,1.6,[['Посмотреть ассортимент',0,3,{mood:1}]],'Витрина товаров повседневного ухода.');obj('Товары для ухода',4.05,1.6,[['Посмотреть ассортимент',0,3,{mood:1}]],'Витрина товаров повседневного ухода.');
  for(const a of [-6,-2,2,6])for(const c of [-3,0,3]){q(a,2.908,c,1.45,.064,.18,C.steel);q(a,2.868,c,1.40,.016,.14,C.white,false,2.2);}
  for(let i=-8;i<=8;i++)q(i,.045,0,.009,.002,d-.25,C.grey);for(let j=-4;j<=4;j++)for(let i=-8;i<8;i++)q(i+.5,.045,j,.991,.002,.009,C.grey);
+ // Department band over the prescription shelves, illuminated till signs and dado.
+ q(0,2.55,-hd+.096,w-.40,.52,.030,C.green);q(0,2.265,-hd+.114,w-.42,.035,.012,C.yellow);
+ for(const [a,t,W] of [[-6.55,'ЗАСТУДА',1.45],[-3.75,'ВІТАМІНИ',1.55],[3.75,'СЕРЦЕ',1.25],[6.55,'ДОГЛЯД',1.40]])text(t,a,2.55,-hd+.114,W,.19,C.white,.5);
+ text('ПОДОРОЖНИК',0,2.55,-hd+.114,2.60,.23,C.white,.6);
+ for(const s of [-1,1]){q(s*(hw-.114),.52,0,.022,.90,d-.24,C.mint);q(s*(hw-.128),.98,0,.012,.05,d-.26,C.green);q(s*(hw-.114),2.72,0,.022,.24,d-.24,C.green);}
+ for(const [lane,a] of [-2.05,2.05].entries()){
+  for(const u of [-.62,.62])q(a+u,2.76,-1.0,.018,.36,.018,C.steel);q(a,2.45,-1.0,1.52,.27,.06,C.green,false,.2);text('КАСА '+(lane+1),a,2.45,-.966,.92,.15,C.white,.7);
+  // Leaflets, card terminal and a hygienic screen frame on each counter.
+  for(const u of [-.98,.98])q(a+u,1.42,-.86,.03,.61,.03,C.steel);q(a,1.735,-.86,1.99,.03,.03,C.steel);
+  q(a+.02,1.135,-.86,.12,.04,.17,C.black);q(a+.02,1.158,-.86,.09,.006,.09,C.mint,false,.4);for(let k=0;k<3;k++)q(a-.80+k*.10,1.19,-.90,.08,.15,.02,[C.blue,C.yellow,C.red][k]);
+  q(a,.56,-.730,.13,.42,.012,C.white);q(a-.145,.56,-.730,.16,.13,.012,C.white);q(a+.145,.56,-.730,.16,.13,.012,C.white);
+ }
+ // Medical refrigerators in the gaps of the rear shelving.
+ for(const a of [-1.875,1.875]){q(a,1.05,-4.32,.94,2.01,.56,C.white,true);q(a,1.12,-4.036,.80,1.50,.012,C.navy);for(let j=0;j<5;j++){const h=.46+j*.29;q(a,h,-4.024,.78,.018,.014,C.steel);for(let i=0;i<6;i++)q(a-.31+i*.124,h+.075,-4.024,.085,.13,.014,i%3?C.white:C.mint,false,.39);}
+  q(a+.37,1.12,-4.005,.03,.62,.04,C.steel);q(a,1.96,-4.036,.80,.12,.012,C.green);text('+2…+8 °C',a,1.96,-4.028,.52,.07,C.white,.5);}
+ // Blood pressure desk and scales by the side walls, a bench and plants near the entrance.
+ q(-8.10,.40,3.25,.72,.71,.62,C.white,true);q(-8.10,.775,3.25,.76,.04,.66,C.green);q(-8.22,.93,3.25,.22,.26,.34,C.steel);q(-8.105,.96,3.25,.010,.15,.25,C.mint,false,.5);q(-7.96,.835,3.25,.20,.08,.16,C.blue);
+ obj('Вимірювання тиску',-7.30,3.25,[['Измерить давление',0,3,{mood:2}]],'Тонометр для посетителей аптеки.');
+ q(8.12,.08,3.35,.50,.07,.50,C.steel,true);q(8.30,.80,3.35,.07,1.37,.07,C.steel);q(8.27,1.50,3.35,.08,.22,.30,C.green);q(8.224,1.51,3.35,.010,.12,.22,C.mint,false,.5);
+ obj('Ваги',7.40,3.35,[['Взвеситься',0,1,{mood:1}]],'Электронные весы для посетителей.');
+ q(5.15,.45,3.98,1.70,.06,.46,C.wood,true);q(5.15,.52,3.98,1.64,.07,.42,C.green);for(const u of [-.72,.72])q(5.15+u,.232,3.98,.06,.376,.40,C.steel);
+ obj('Лавка для очікування',5.15,3.35,[['Посидеть',0,4,{energy:4,mood:2}]],'Место для ожидания очереди.');
+ for(const a of [-1.72,1.72]){q(a,.24,4.18,.36,.39,.36,C.charcoal,true);for(let k=0;k<9;k++){const t=k*2.4;q(a+Math.cos(t)*.10,.55+k*.007+k%3*.17,4.18+Math.sin(t)*.10,.15,.30,.15,k%2?C.green:rgb('5f9a62'));}}
+ // Inlaid green cross on the floor in front of the queue lanes.
+ q(0,.0475,2.75,.26,.003,.90,C.green);for(const s of [-1,1])q(s*.29,.0475,2.75,.32,.003,.26,C.green);
  level.shellTail=mesh.length;return b;
 }
 const podorozhnyk=buildPodorozhnyk();
@@ -10943,7 +11054,7 @@ function notify(s){if(/недостаточно|не удалось|закрыт
  test.onclick=async()=>{apply();const pending=npcDialogueAI.test();if(!pending){report();return;}test.disabled=true;status.textContent='Проверяю связь…';await pending;if(status.isConnected){test.disabled=false;report();}};
  $('aiDialogueBack').onclick=showMenu;report();
 }
-function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 259</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
+function showMenu(){if(started)save();panel(`<header class="cityCover"><div class="coverMeta"><span>Городской симулятор</span><span>Moderton Engine · 260</span></div><h1>MODERTON<span>LIFE</span></h1><p>Городские занятия · 700 жителей · 100 машин</p></header><div class="menuBody"><div class="menuLead"><button class="primary" id="play">${started?'Продолжить':saved?'Продолжить жизнь':'Начать жизнь'} &nbsp; →</button><button id="notes77">Что нового</button><button id="forecast76">Прогноз погоды</button><button id="cityMenu95">Городской телефон</button></div><p class="menuHelp">WASD — движение · Мышь — обзор · E — действие<br>На телефоне используйте джойстик и свайп для обзора.</p><details><summary>Город и настройки</summary><label class="graphicsControl"><span class="graphicsCopy">Графика<small id="qualityHint">${graphics.description}</small></span><select id="quality" aria-describedby="qualityHint">${Object.entries(graphicsPresets).map(([key,preset])=>`<option value="${key}" ${key===qualityMode?'selected':''}>${preset.label}</option>`).join('')}</select></label>${realGL?`<label class="graphicsControl"><span class="graphicsCopy">Стабилизация FPS<small>«Лимит 30 FPS» сохраняет чёткость и дальность. Режимы «Цель» подстраивают их под нагрузку.</small></span><select id="adaptiveGraphics"><option value="fixed" ${!adaptiveGraphics&&!locked30?'selected':''}>Выкл.</option><option value="lock30" ${locked30?'selected':''}>Лимит 30 FPS</option><option value="30" ${adaptiveGraphics&&adaptiveTarget===30?'selected':''}>Цель 30 FPS</option><option value="45" ${adaptiveGraphics&&adaptiveTarget===45?'selected':''}>Цель 45 FPS</option></select></label>`:''}${frameMeter&&lastFrameReport?`<p style="white-space:pre-line;font-size:12px">${lastFrameReport}</p>`:''}<div id="menuTools"><button id="save">Сохранить</button><button id="exportSave">Экспорт сохранения</button><button id="importSave">Загрузить сохранение</button><input id="saveFile" type="file" accept=".json,application/json" hidden><p id="saveStatus" class="small" role="status"></p><button id="unstuck">Вернуться к входу</button><button id="reset">Новая жизнь</button></div></details></div>`);$('notes77').onclick=()=>{panel(`<h2>Обновление 251 · Плавность</h2><p>Добавлен режим «Лимит 30 FPS» без снижения качества. Жители двигаются между точками маршрута плавнее. Улицы и здания подготавливаются заранее.</p><h3>Обновление 250 · Планшеты</h3><p>Облегчены уличные модели и освещение, ускорена подготовка районов к отрисовке. В диагностике показано время кадров и число кадров дольше 50 мс.</p><h3>Обновление 248 · Макс. FPS</h3><p>Облегчённое освещение на сенсорных устройствах, меньше вычислений для светофоров и дверей.</p><h3>Обновление 247 · Город</h3><p>На мобильных устройствах в режиме стабилизации FPS дальние здания показывают только фасады. Внутри здания сохраняется полная детализация.</p><h3>Обновление 246 · Планшеты</h3><p>Ранняя загрузка игры и адаптивная дальность отрисовки на сенсорных устройствах.</p><h3>Обновление 245 · Производительность</h3><p>Движок пропускает отражения за кадром. В меню графики можно включить стабилизацию FPS с адаптивным разрешением 3D.</p><h3>Обновление 239 · Имена жителей</h3><p>У всех жителей теперь отображаются имя и фамилия.</p><h3>Исправления в версии 192</h3><ul><li>Импорт восстанавливает состояние игрока, жителей и транспорта из выбранного файла.</li><li>Машины продолжают освобождать перекрёсток после загрузки сохранения.</li><li>Клавиши движения сбрасываются при открытии меню и потере фокуса.</li></ul><button id="oldNotes83">Предыдущие обновления</button><button id="back83">Назад</button>`);$('oldNotes83').onclick=neighborNotes;$('back83').onclick=showMenu;};$('forecast76').onclick=()=>forecastPanel(true);$('cityMenu95').onclick=()=>cityLife?.open('lock');$('play').onclick=hidePanel;$('quality').onchange=e=>{setQualityMode(e.target.value);$('qualityHint').textContent=graphics.description;};if($('adaptiveGraphics'))$('adaptiveGraphics').onchange=e=>setAdaptiveGraphics(e.target.value);const hoursButton=document.createElement('button');hoursButton.textContent='График заведений';hoursButton.onclick=()=>{panel(`<h2>График заведений</h2><p>Игровое время · каждый день. После окончания работы вход закрывается, выход остаётся доступным.</p>${businessBuildings.map(b=>`<p><b>${b.name}</b> · ${businessHours(b)}<br>${publicHours(b)?'Открыто':b.business.phase==='closing'?'Закрывается':'Закрыто'}${b.business.keeper?' · ответственный: '+b.business.keeper.name:''}</p>`).join('')}<button id="back">Назад</button>`);$('back').onclick=showMenu;};$('menuTools').appendChild(hoursButton);const smartButton=document.createElement('button');smartButton.textContent='Жизнь города · ИИ';smartButton.onclick=smartPanel;$('menuTools').appendChild(smartButton);const dialogueButton=document.createElement('button');dialogueButton.textContent='Реплики NPC · нейросеть';dialogueButton.onclick=dialogueAISettings;$('menuTools').appendChild(dialogueButton);const trafficButton=document.createElement('button');trafficButton.textContent='Транспорт · ИИ';trafficButton.onclick=trafficPanel;$('menuTools').appendChild(trafficButton);const audioButton=document.createElement('button');audioButton.textContent='Звук города';audioButton.onclick=()=>cityAudio?.settings();$('menuTools').appendChild(audioButton);const bagButton=document.createElement('button');bagButton.textContent='Инвентарь';bagButton.onclick=()=>inventoryPanel(true);$('menuTools').appendChild(bagButton);
  $('save').onclick=()=>{notify(save()?'Прогресс сохранён':'Запись заблокирована. Экспортируйте сохранение.');};$('exportSave').onclick=exportSave;$('importSave').onclick=()=>$('saveFile').click();$('saveFile').onchange=async e=>{const input=e.target,f=input.files[0];if(!f)return;input.value='';try{if(f.size>3000000)throw Error('Слишком большой файл');const contents=await f.text();if(input.isConnected)importSave(JSON.parse(contents));}catch{if(input.isConnected)notify('Не удалось загрузить сохранение');} };updateSaveStatus();$('unstuck').onclick=()=>{const b=buildingAt(player)||homeSpawn;resetJump();player.stairActive=false;player.floor=0;const exit=entryPoint(b,1.25);player.x=exit.x;player.z=exit.z;player.yaw=b.entryAxis==='x'?(b.front===1?-Math.PI/2:Math.PI/2):(b.front===1?Math.PI:0);player.pitch=0;repairPlayer();hidePanel();save();notify('Вы у входа в здание');};$('reset').onclick=()=>{if(confirm('Начать новую жизнь? Текущий прогресс будет удалён.')){resetting=true;npcDialogueAI.clearMemory();for(const k of SAVE_KEYS){try{localStorage.removeItem(k);}catch{}}location.reload()}}}
 const locActions={home:[['Отдохнуть 2 часа',0,120,{energy:45,mood:8}],['Принять душ',0,20,{hygiene:75}],['Приготовить еду',20,30,{food:45}],['Спать до утра',0,-1,{energy:100,mood:15}]],work:[['Отработать 1 час (+₴ 90)',-90,60,{energy:-14,food:-9,mood:-4}],['Отработать 4 часа (+₴ 360)',-360,240,{energy:-38,food:-26,mood:-13}]],cafe:[['Завтрак / обед',65,25,{food:65,mood:12}],['Чай и десерт',35,15,{food:22,mood:18}]],shop:[['Купить перекус',25,10,{food:30}],['Купить продукты',55,15,{food:70}],['Купить средства гигиены',35,10,{hygiene:40}]],park:[['Отдохнуть в парке',0,35,{mood:32,energy:12}],['Прогуляться',0,30,{mood:20,energy:-4}]],gym:[['Лёгкая тренировка',35,40,{mood:25,energy:-18,hygiene:-13}],['Принять душ',15,15,{hygiene:60}]],library:[['Почитать книгу',0,45,{mood:25,energy:-3}]],residence:[['Посидеть во дворе',0,20,{mood:12,energy:5}]]};
 function timeAdd(m){if(!Number.isFinite(m)||m<0)return;minutes+=m;day+=Math.floor(minutes/1440);minutes%=1440;restockMarket();weather=weatherAt(day,minutes);if(m>5)for(const n of npcs){n.think=0;if(n.liftRide||n.stairWalk||[...gateOwners.values()].includes(n))continue;if(n.task?.mode==='work'||n.task?.mode==='sleep'||n.path.length){releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.seated=n.lying=null;n.activity=0;n.gridlock=n.stuck=0;fixAudit.clockReplans++;}}if(m>5)updateBusinesses(0,true);}function doAction(a,p){const venue=p.building||buildingAt(player);if(venue?.business&&!publicHours(venue)){notify('Закрыто · '+businessHours(venue));return;}let [label,cost,m,changes]=a;if(p.type==='work'&&cost<0&&cityLife?.isCareerBuilding(venue)){notify('Оформите трудовой договор через приложение «Работа»');cityLife.open('jobs');return;}if(cost>cash){notify('Недостаточно денег');return}if(p.type==='work'&&(stats.energy<20||stats.food<12)){notify('Сначала поешьте и отдохните');return}cash-=cost;cityLife?.money(-cost,label);if(m===-1)m=(420-minutes+1440)%1440||1440;timeAdd(m);for(let k in changes)stats[k]=clamp(stats[k]+changes[k],0,100);if(p.type==='work')worked++;cityLife?.action(label,cost,p);save();hidePanel();cityAudio?.action(label,cost);notify(label+' · выполнено')}
