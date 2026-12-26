@@ -32,7 +32,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    const gl=document.querySelector('#world').getContext('webgl'),pixels=new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
    const times=[];
    for(let i=0;i<4;i++){
-    const t=performance.now();window.tick(window.clock=(window.clock||50000)+250);
+    const t=performance.now();window.tick(window.testClock=(window.testClock||50000)+250);
     gl.readPixels(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
     if(i)times.push(Math.round(performance.now()-t));
    }
@@ -53,7 +53,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
   }
   console.log(scene,result);
  }
- await page.evaluate(()=>{document.querySelector("#play").click();window.tick(window.clock+250);});
+ await page.evaluate(()=>{document.querySelector("#play").click();window.tick(window.testClock+250);});
  assert.ok(await page.evaluate(()=>modertonDebug.renderStats().triangles>0&&document.querySelector("#world").getContext("webgl").getError()===0));
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
