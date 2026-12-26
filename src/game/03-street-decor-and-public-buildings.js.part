@@ -381,47 +381,113 @@ function buildBank(){
  const x=112.5,z=17,w=16.6,d=11,front=-1,y=base,mesh=[],glassMesh=[],solids=[],shapes=[],objects=[],rooms=[];
  const level={f:0,y,mesh,glassMesh,solids,shapes,objects,rooms,doors:[],windows:[],opaqueBoxes:[],apartments:[],workstations:[]};
  const b={id:buildings.length,x,z,w,d,front,type:'work',name:'ПриватБанк',bank:true,levels:1,floors:[level],entryZ:z-d/2};buildings.push(b);colliders.push({x,z,w:w/2,d:d/2,building:b});const place={x,z:b.entryZ-.85,type:'work',name:b.name,front,building:b};places.push(place);b.place=place;
- const white=rgb('f2f3ed'),wall=rgb('e3e7df'),green=rgb('73b92e'),dark=rgb('39443f'),grey=rgb('a6afa9'),floor=rgb('d8ddd7'),wood=rgb('f0f1eb'),black=rgb('263138');
+ const white=rgb('f2f3ed'),wall=rgb('e3e7df'),green=rgb('73b92e'),dark=rgb('39443f'),grey=rgb('a6afa9'),floor=rgb('dfe1db'),wood=rgb('bd9468'),slat=rgb('cba678'),black=rgb('263138'),graphite=rgb('353d3a');
  const room={name:'Зал обслуживания клиентов',x,z,w:w/2-.08,d:d/2-.08,f:0,furniture:[]};rooms.push(room);
  function q(a,h,c,ww,hh,dd,col,solid=false,glow=0,kind='detail',round=0){if(round>0)modertonFurnitureShape((u,v,k)=>[x+a+u,y+h+v,z+c+k],(a,b,c,d,n,col)=>d?quad(a,b,c,d,n,col,glow,mesh):tri(a,b,c,n,col,glow,mesh),0,0,0,ww,hh,dd,col,round);else box(x+a,y+h,z+c,ww,hh,dd,col,glow,mesh);const o={x:x+a,y:y+h,z:z+c,w:ww/2,h:hh/2,d:dd/2,kind};level.opaqueBoxes.push(o);if(solid){solids.push({x:o.x,z:o.z,w:o.w,d:o.d});shapes.push({x:o.x,z:o.z,w:o.w,d:o.d,color:'rgb('+col.map(v=>Math.round(v*255)).join(',')+')',kind});}return o;}
  function object(name,a,c,bankService=false){const o={name,x:x+a,z:z+c,building:b,f:0,bankService,actions:[['Получить консультацию',0,5,{mood:3}]],description:'Обслуживание клиентов в игровом банке.'};objects.push(o);roomObjects.push(o);return o;}
+ // Visual detail only: no collision shape and no entry in the visibility boxes.
+ function trim(a,h,c,W,H,D,col,glow=0){box(x+a,y+h,z+c,W,H,D,col,glow,mesh);}
+ // Local frame of a vertical face; u runs left to right for a person reading it.
+ const plane=(axis,s,a,c)=>({n:axis==='z'?[0,0,s]:[s,0,0],at:(u,v)=>axis==='z'?[x+a+s*u,y+v,z+c]:[x+a,y+v,z+c-s*u]});
+ const textCanvas=document.createElement('canvas');textCanvas.width=512;textCanvas.height=64;
+ const ink=textCanvas.getContext('2d',{willReadFrequently:true});
+ function text(str,face,u,h,W,H,col,glow=.3){
+  ink.clearRect(0,0,512,64);ink.font='bold 46px Arial,sans-serif';ink.textAlign='center';ink.textBaseline='middle';ink.fillStyle='white';ink.fillText(str,256,32,500);
+  const data=ink.getImageData(0,0,512,64).data,alpha=(i,j)=>j<64?data[(j*512+i)*4+3]:0;let L=512,R=-1,T=64,B=-1;
+  for(let j=0;j<64;j++)for(let i=0;i<512;i++)if(alpha(i,j)>140){L=Math.min(L,i);R=Math.max(R,i);T=Math.min(T,j);B=Math.max(B,j);}
+  if(R<=L||B<=T)return;
+  // Fit into W x H without stretching the letters.
+  const k=Math.min(W/(R-L+1),H/(B-T+2)),P=(i,j)=>face.at(u+(i-(L+R+1)/2)*k,h-(j-(T+B+2)/2)*k);
+  signRectangles(L,R,T,B,alpha,(i,m,j,end)=>quad(P(i,j),P(m,j),P(m,end),P(i,end),face.n,col,glow,mesh));
+ }
+ function glassPane(face,u0,u1,lo,hi){quad(face.at(u0,lo),face.at(u1,lo),face.at(u1,hi),face.at(u0,hi),face.n,rgb('b9dcc0'),.2,glassMesh);}
  const half=w/2,fz=-d/2,th=.16;
- q(0,-.12,0,w,.24,d,floor);q(0,.022,0,w-.15,.044,d-.15,floor);q(0,2.925,0,w,.25,d,white);q(0,3.11,0,w+.18,.12,d+.18,dark);
+ q(0,-.12,0,w,.24,d,floor);q(0,.022,0,w-.15,.044,d-.15,floor,false,.39);q(0,2.925,0,w,.25,d,white);q(0,3.11,0,w+.18,.12,d+.18,dark);
  // Back and side walls, each side window has its own aperture.
  q(0,1.525,d/2,w+th,3.05,th,wall,true,0,'wall');
  for(const side of [-1,1]){let cur=-d/2+.08;for(const c of [-2.5,2.5]){const A=c-1.1,B=c+1.1;const piece=(a,k,l,h,solid=true)=>q(side*half,(l+h)/2,(a+k)/2,th,h-l,k-a,wall,solid,0,'wall');piece(cur,A,0,3.05);piece(A,B,0,1.02);piece(A,B,2.3,3.05,false);emitBuildingWindow(level,'z',side,x+side*half,z,y,A,B,1.02,2.3,th,.075,white,grey,rgb('b7d8eb'));cur=B;}q(side*half,1.525,(cur+d/2-.08)/2,th,3.05,d/2-.08-cur,wall,true,0,'wall');}
  const openings=[{a:-7.15,b:-4.55},{a:-3.95,b:-1.55},{a:-1.05,b:1.05,door:true},{a:1.55,b:3.95},{a:4.55,b:7.15}];
  function masonry(a,k,l,h,solid=true){if(k>a&&h>l)q((a+k)/2,(l+h)/2,fz,k-a,h-l,th,l===0&&h<1?grey:wall,solid,facadeMaterial,'wall');}
- let cur=-half-.08;for(const o of openings){masonry(cur,o.a,0,3.05);masonry(o.a,o.b,2.34,3.05,false);if(o.door){q(o.a+.055,1.17,fz,.11,2.34,.19,white,true);q(o.b-.055,1.17,fz,.11,2.34,.19,white,true);q(0,2.285,fz,1.88,.11,.19,white);const door=registerDoor(b,level,'x',x,z+fz,1.88,'Вход · ПриватБанк',true);door.panelTop=2.23;door.panelBottom=.001;}else{masonry(o.a,o.b,0,.64);emitBuildingWindow(level,'x',-1,x,z+fz,y,o.a,o.b,.64,2.34,th,.075,white,grey,rgb('b7d8eb'));}cur=o.b;}masonry(cur,half+.08,0,3.05);
- // Raised white fascia, green accent band and vector wordmark, based on the supplied storefront photo.
- const brand=rgb('73b92e'),brandDark=rgb('242a26'),faceZ=z+fz-.171;
- q(0,2.995,fz-.124,w+.06,1.00,.088,white);q(0,2.463,fz-.124,w+.06,.064,.088,brand);q(0,3.527,fz-.124,w+.10,.064,.12,dark);
- // Thin green cladding on solid piers only. No panels cover the clear apertures.
- for(const [a,k] of [[-half-.05,-7.15],[-4.55,-3.95],[-1.55,-1.05],[1.05,1.55],[3.95,4.55],[7.15,half+.05]]){q((a+k)/2,1.54,fz-.091,k-a-.018,1.78,.024,brand);q((a+k)/2,.30,fz-.091,k-a-.018,.60,.024,grey);}
- for(const o of openings)if(!o.door){q((o.a+o.b)/2,.30,fz-.091,o.b-o.a-.022,.60,.024,grey);}
+ let cur=-half-.08;for(const o of openings){masonry(cur,o.a,0,3.05);masonry(o.a,o.b,2.34,3.05,false);if(o.door){q(o.a+.055,1.17,fz,.11,2.34,.19,white,true);q(o.b-.055,1.17,fz,.11,2.34,.19,white,true);q(0,2.285,fz,1.88,.11,.19,white);const door=registerDoor(b,level,'x',x,z+fz,1.88,'Вход · ПриватБанк',true);door.panelTop=2.23;door.panelBottom=.001;}else{masonry(o.a,o.b,0,.22);emitBuildingWindow(level,'x',-1,x,z+fz,y,o.a,o.b,.22,2.34,th,.060,graphite,graphite,rgb('b7d8eb'));}cur=o.b;}masonry(cur,half+.08,0,3.05);
+ // Backlit white fascia, green light line and vector wordmark, based on the supplied storefront photo.
+ const brand=rgb('73b92e'),brandDark=rgb('242a26');
+ q(0,2.995,fz-.124,w+.06,1.00,.088,white,false,.39);q(0,3.527,fz-.124,w+.10,.064,.12,graphite);
+ trim(0,2.463,fz-.150,w+.06,.064,.14,brand,1.1);
+ // Graphite cladding on solid piers only. No panels cover the clear apertures.
+ for(const [a,k] of [[-half-.05,-7.15],[-4.55,-3.95],[3.95,4.55],[7.15,half+.05]]){const m=(a+k)/2,W=k-a-.018;q(m,1.215,fz-.091,W,2.41,.024,graphite);for(const h of [.62,1.23,1.84])trim(m,h,fz-.105,W,.012,.006,black);}
+ for(const o of openings)if(!o.door)q((o.a+o.b)/2,.105,fz-.091,o.b-o.a-.022,.20,.024,grey);
  const {word,emblem}=modertonStorefrontArt;
- const scale=.70,wordW=6.608505997818975*scale,emblemW=.75,gap=.19,left=-((wordW+emblemW+gap)/2),baseline=y+2.645
- function artPoint(u,v){return [x-u,v,faceZ];}
- function artTriangle(t,ox,oy,s,c){const p=[0,2,4].map(i=>artPoint(ox+t[i]*s,oy+t[i+1]*s));tri(p[0],p[1],p[2],[0,0,-1],c,.08,mesh);}
- for(const t of emblem)artTriangle(t,left,baseline,emblemW,brand);
- const a=left,bx=left+.365*emblemW,by=baseline,ty=baseline+.365*emblemW;quad(artPoint(a,by),artPoint(bx,by),artPoint(bx,ty),artPoint(a,ty),[0,0,-1],brandDark,.04,mesh);
- for(const t of word)artTriangle(t,left+emblemW+gap,baseline,scale,brand);
- // Advertising inserts behind two front panes, fixed to the glass rather than floating outside.
- for(const u of [-6.45,2.22]){q(u,1.48,fz+.029,.82,1.03,.014,white);q(u,1.90,fz+.018,.79,.15,.008,brand);q(u,1.06,fz+.018,.79,.13,.008,brand);for(let j=0;j<4;j++)q(u,1.73-j*.07,fz+.018,.58-j*.045,.018,.008,grey);q(u,1.32,fz+.018,.35,.24,.008,brand);}
+ function brandMark(face,u,h,size,glow=.1){
+  const T=(t,c)=>{const p=[0,2,4].map(i=>face.at(u+t[i]*size,h+t[i+1]*size));tri(p[0],p[1],p[2],face.n,c,glow,mesh);};
+  for(const t of emblem)T(t,brand);
+  const e=size*.365;quad(face.at(u,h),face.at(u+e,h),face.at(u+e,h+e),face.at(u,h+e),face.n,brandDark,.04,mesh);
+ }
+ function brandLogo(face,h,scale,glow=.1){
+  const size=scale*1.07,gap=scale*.27,left=-(6.608506*scale+size+gap)/2;
+  brandMark(face,left,h,size,glow);
+  for(const t of word){const p=[0,2,4].map(i=>face.at(left+size+gap+t[i]*scale,h+t[i+1]*scale));tri(p[0],p[1],p[2],face.n,brand,glow,mesh);}
+ }
+ brandLogo(plane('z',-1,0,fz-.171),2.645,.70,.9);
+ // Green entrance portal with a slim canopy, opening hours and a double-sided projecting sign.
+ for(const side of [-1,1]){q(side*1.30,1.215,fz-.17,.49,2.41,.18,brand);trim(side*1.30,.06,fz-.175,.50,.12,.19,graphite);}
+ q(0,2.37,fz-.52,3.10,.09,.88,brand);trim(0,2.37,fz-.965,3.12,.10,.014,white,.5);trim(0,2.318,fz-.55,2.30,.014,.10,white,1.7);
+ {const plate=plane('z',-1,0,fz-.279);trim(-1.30,1.52,fz-.267,.38,.50,.018,white);
+  text('ВІДДІЛЕННЯ',plate,1.30,1.69,.31,.040,brandDark);text('ПН–НД',plate,1.30,1.58,.17,.050,brandDark);text('08:30–17:30',plate,1.30,1.47,.31,.056,brand);text('БАНКОМАТ',plate,1.30,1.355,.24,.036,brandDark);}
+ {const a=half-.32,c=fz-.56;q(a,2.02,c,.10,.62,.62,white,false,.39);trim(a,2.345,c,.12,.035,.65,graphite);trim(a,1.695,c,.12,.035,.65,graphite);trim(a,2.02,fz-.175,.05,.07,.16,graphite);
+  for(const s of [-1,1])brandMark(plane('x',s,a+s*.054,c),-.21,1.81,.42,.7);}
+ // Posters just inside the outer panes, readable from the pavement.
+ for(const side of [-1,1]){const a=side*6.48,c=fz+.20,p=plane('z',-1,a,c-.012);
+  trim(a,1.27,c,.92,1.42,.016,side<0?brand:white,.3);trim(a,.50,c,.04,.90,.03,graphite);trim(a,.06,c,.60,.025,.30,graphite);
+  if(side<0){text('ПРИВАТ24',p,0,1.83,.76,.105,white,.5);trim(a,1.27,c-.014,.40,.76,.014,brandDark);trim(a,1.27,c-.023,.35,.67,.006,white,.4);for(let j=0;j<4;j++)trim(a,1.48-j*.14,c-.028,.28,.09,.004,j?grey:brand);text('БАНК У ТЕЛЕФОНІ',p,0,.70,.72,.055,white,.4);}
+  else{text('КАРТКА ЗА 5 ХВИЛИН',p,0,1.84,.78,.060,brandDark);trim(a,1.36,c-.014,.70,.43,.012,brandDark);brandMark(plane('z',-1,a,c-.022),-.29,1.42,.11,.3);trim(a+.20,1.31,c-.022,.10,.075,.004,rgb('d2b566'));text('VISA',plane('z',-1,a,c-.022),.21,1.215,.18,.050,white,.3);text('ОФОРМІТЬ БЕЗКОШТОВНО',p,0,.98,.76,.052,brand);text('ПРИВАТБАНК',p,0,.70,.52,.056,brandDark);}
+ }
+ // Low planters on the pavement stay clear of the doorway, glazing and walking line.
+ for(const a of [-4.25,4.25]){const c=fz-.44;trim(a,.21,c,1.10,.42,.40,graphite);trim(a,.425,c,1.02,.02,.32,rgb('4b3f33'));for(let j=0;j<5;j++)modertonFurnitureShape((u,v,k)=>[x+a-.40+j*.20+u,y+.53+v,z+c+k],(A,B,C,E,n,col)=>E?quad(A,B,C,E,n,col,0,mesh):tri(A,B,C,n,col,0,mesh),0,0,0,.27,.24+(j%2)*.07,.32,rgb(j%2?'5c8a45':'4d7a3d'),.09);streetSolids.push({x:x+a,z:z+c,w:.55,d:.20});}
+ // Roof equipment.
+ for(const a of [-4.6,-2.9]){trim(a,3.47,1.8,1.25,.60,.85,grey);for(let j=0;j<5;j++)trim(a,3.29+j*.09,1.366,1.05,.02,.016,graphite);}
+ trim(4.2,3.30,2.2,.90,.26,.90,grey);
  level.shellEnd=mesh.length;
- // Fine ceramic tile joints at a distinct elevation; no furniture-sized patches.
- for(let a=-7.75;a<8;a+=.65)q(a,.045,0,.009,.002,10.70,rgb('b6bdb7'));for(let c=-5.15;c<5.2;c+=.65)q(0,.047,c,16.30,.002,.009,rgb('b6bdb7'));
- // The public aisle runs down the centre, with four independent teller workstations.
- for(const a of [-5.4,-2.7,2.7,5.4]){
-  const c=2.4,chairZ=c+.84;
-  const desk=q(a,.76,c,1.72,.09,.78,wood,true,0,'furniture',.018);q(a,.688,c,1.48,.055,.64,grey);
-  for(const u of [-.76,.76])for(const v of [-.28,.28])q(a+u,.38,c+v,.07,.76,.07,grey);
-  q(a,.38,c-.365,1.56,.65,.055,green);q(a,.70,c-.402,1.56,.085,.022,dark);q(a,.84,c-.24,1.66,.075,.12,white);q(a,.50,c-.399,.42,.14,.012,white);q(a,.50,c-.408,.30,.055,.009,green);
-  // Paper tray, customer card terminal and privacy wing, all on the existing desk footprint.
-  q(a-.58,.825,c-.04,.27,.04,.22,grey);q(a-.58,.85,c-.04,.23,.013,.18,white);q(a+.58,.86,c-.29,.16,.11,.17,black);q(a+.58,.925,c-.29,.13,.018,.12,rgb('91b7a2'),false,.14);q(a-.83,.99,c,.035,.34,.70,rgb('b9cbbd'));
-  q(a,.82,c-.12,.28,.04,.23,black);q(a,.95,c-.13,.065,.23,.06,grey);q(a,1.105,c-.16,.61,.36,.065,black);q(a,1.105,c-.118,.56,.31,.015,rgb('74999b'));for(let k=0;k<4;k++)q(a-.08,1.20-k*.05,c-.107,.29,.014,.008,white);
-  q(a-.12,.815,c+.20,.40,.026,.15,black);q(a+.25,.83,c+.20,.08,.045,.12,black);q(a+.62,.35,c-.16,.20,.57,.37,black);
+ // Large porcelain tiles, entrance mat and green guide lines from the door to the desks.
+ for(let a=-7.2;a<8;a+=1.2)trim(a,.045,0,.014,.002,10.70,rgb('b9bdb6'));for(let c=-4.8;c<5.2;c+=1.2)trim(0,.047,c,16.30,.002,.014,rgb('b9bdb6'));
+ trim(0,.050,-4.55,2.30,.012,1.35,rgb('4a524f'));for(let j=0;j<9;j++)trim(0,.057,-5.10+j*.138,2.20,.004,.035,graphite);
+ for(const s of [-1,1]){trim(s*1.12,.050,-1.52,.055,.004,4.60,brand);trim(s*3.72,.050,.75,5.25,.004,.055,brand);}
+ // Light plaster lining, wood brand wall and a panelled ceiling with flush luminaires.
+ const plaster=rgb('f1f2ed'),lit=.39;
+ trim(0,1.44,5.402,16.36,2.68,.018,plaster,lit);
+ for(const s of [-1,1]){const a=s*8.202,piece=(c0,c1,lo,hi)=>trim(a,(lo+hi)/2,(c0+c1)/2,.018,hi-lo,c1-c0,plaster,lit);
+  piece(-5.40,-3.60,.10,2.78);piece(-1.40,1.40,.10,2.78);piece(3.60,5.39,.10,2.78);for(const c of [-2.5,2.5]){piece(c-1.1,c+1.1,.10,1.02);piece(c-1.1,c+1.1,2.30,2.78);}}
+ for(const [a,k] of [[-8.20,-7.15],[-4.55,-3.95],[-1.55,-1.05],[1.05,1.55],[3.95,4.55],[7.15,8.20]])trim((a+k)/2,1.22,fz+.092,k-a,2.24,.018,plaster,lit);trim(0,2.56,fz+.092,16.40,.44,.018,plaster,lit);
+ trim(0,2.790,0,16.40,.014,10.80,plaster,lit);
+ for(let a=-7.8;a<8;a+=1.2)trim(a,2.780,0,.018,.006,10.80,grey);for(let c=-4.8;c<5.3;c+=1.2)trim(0,2.780,c,16.40,.006,.018,grey);
+ for(const a of [-6,-2.4,2.4,6])for(const c of [-4.2,-1.8,.6])trim(a,2.776,c,1.12,.010,.56,white,1.9);
+ trim(0,1.44,5.372,4.40,2.68,.036,wood,.39);for(let j=0;j<30;j++)trim(-2.10+j*.1448,1.44,5.338,.082,2.66,.032,slat,.39);
+ trim(0,1.98,5.292,3.72,.66,.055,white,1.2);brandLogo(plane('z',-1,0,5.260),1.80,.42,.45);trim(0,2.735,5.300,4.40,.035,.05,brand,1.8);
+ // Rate board and electronic queue screen above the document cabinets. All values are fictional.
+ for(const side of [-1,1]){const a=side*4.05,p=plane('z',-1,a,5.318);trim(a,2.12,5.36,2.10,.82,.06,black);trim(a,2.12,5.327,2.02,.74,.008,rgb('1d2a26'),.3);trim(a,2.415,5.322,2.02,.15,.006,brand,.6);
+  text(side<0?'ЕЛЕКТРОННА ЧЕРГА':'КУРС ВАЛЮТ',plane('z',-1,a,5.316),0,2.415,1.5,.080,white,.8);
+  const rows=side<0?[['A 041','КАСА 1'],['B 017','СТІЛ 2'],['C 008','СТІЛ 3']]:[['USD','41.30  41.90'],['EUR','43.20  44.10'],['PLN','10.05  10.60']];
+  rows.forEach(([l,r],j)=>{const h=2.245-j*.16;text(l,p,-.62,h,.46,.085,brand,1);text(r,p,.38,h,.95,.085,white,.8);});}
+ // Four service desks: wood front, light line, privacy glass and an illuminated overhead number.
+ for(const [index,a] of [-5.4,-2.7,2.7,5.4].entries()){
+  const c=2.4,chairZ=c+.84,cashDesk=index===0;
+  const desk=q(a,.775,c,1.80,.055,.82,white,true,0,'furniture',.018);
+  q(a,.40,c-.345,1.70,.70,.045,wood,false,.39);for(let j=0;j<11;j++)trim(a-.80+j*.16,.40,c-.376,.10,.68,.018,slat,.39);
+  trim(a,.722,c-.385,1.74,.030,.030,brand,1.7);trim(a,.05,c-.33,1.66,.10,.05,graphite);
+  for(const u of [-.86,.86])q(a+u,.38,c+.02,.045,.75,.74,white);
+  trim(a,.44,c-.392,.40,.34,.014,white,.3);brandMark(plane('z',-1,a,c-.402),-.12,.32,.24,.25);
+  // Paper tray, customer card terminal and equipment, all on the existing desk footprint.
+  q(a-.58,.825,c-.04,.27,.04,.22,grey);q(a-.58,.85,c-.04,.23,.013,.18,white);q(a+.58,.86,c-.25,.16,.11,.17,black);q(a+.58,.925,c-.25,.13,.018,.12,rgb('91b7a2'),false,.14);
+  q(a,.82,c-.12,.28,.04,.23,black);q(a,.95,c-.13,.065,.23,.06,grey);q(a,1.105,c-.16,.61,.36,.035,black,false,0,'detail',.012);q(a,1.105,c-.138,.57,.32,.012,rgb('d5e6da'),false,.5);trim(a,1.235,c-.130,.56,.045,.005,brand,.5);for(let k=0;k<4;k++)trim(a-.08,1.17-k*.05,c-.129,.29,.014,.005,grey);
+  brandMark(plane('z',-1,a,c-.180),-.05,1.06,.10,.3);
+  q(a-.12,.815,c+.20,.40,.026,.15,black);q(a+.25,.83,c+.20,.08,.045,.12,black);q(a+.62,.35,c-.10,.20,.57,.37,black);
   const seat=q(a,.46,chairZ,.46,.10,.46,dark,true,0,'furniture',.023);q(a,.78,chairZ+.205,.46,.54,.08,dark,false,0,'detail',.019);q(a,.72,chairZ+.159,.38,.29,.025,rgb('4c5a51'));q(a,.506,chairZ,.39,.018,.39,rgb('4c5a51'));q(a,.26,chairZ,.08,.40,.08,grey);for(let k=0;k<5;k++){const t=k*Math.PI*2/5;box(x+a+Math.sin(t)*.15,y+.085,z+chairZ+Math.cos(t)*.15,.065,.055,.30,dark,0,mesh,-t);q(a+Math.sin(t)*.20,.042,chairZ+Math.cos(t)*.20,.075,.084,.075,black);}
+  // Side privacy screens; the cash desk also has a front pane with an open tray below it.
+  for(const u of [-.875,.875]){glassPane(plane('x',1,a+u,c),-.38,.38,.81,1.36);trim(a+u,1.37,c,.026,.022,.78,brand);for(const v of [-.38,.38])trim(a+u,1.085,c+v,.026,.56,.022,grey);}
+  if(cashDesk){glassPane(plane('z',-1,a,c-.36),-.86,.86,.95,1.82);trim(a,1.83,c-.36,1.77,.03,.035,grey);trim(a,.945,c-.36,1.77,.016,.026,grey);for(const u of [-.875,.875])trim(a+u,1.32,c-.36,.03,1.04,.035,grey);trim(a,.812,c-.33,.34,.016,.15,grey);}
+  const label=['КАСА','КАРТКИ','КРЕДИТИ','МЕНЕДЖЕР'][index],hang=plane('z',-1,a,c-.448);
+  trim(a,2.44,c-.42,1.50,.32,.05,brand,.45);trim(a+.58,2.44,c-.449,.30,.27,.010,white,.6);text(String(index+1),plane('z',-1,a,c-.457),-.58,2.44,.20,.19,brandDark,.1);text(label,hang,.16,2.44,1.02,.125,white,.9);
+  for(const u of [-.62,.62])trim(a+u,2.69,c-.42,.012,.18,.012,grey);
+  trim(a,2.40,c+.12,1.50,.045,.07,white,1.9);for(const u of [-.62,.62])trim(a+u,2.60,c+.12,.008,.36,.008,grey);
   level.workstations.push({id:`${b.id}:0:${level.workstations.length}`,x:x+a,z:z+chairZ,fx:0,fz:-1,yaw:Math.PI,deskX:x+a,deskZ:z+c,room,chair:seat,approaches:[]});object('Стойка обслуживания',a,c-.84,true);
  }
  // 0.96: detailed inward-facing self-service terminals. Separate steel, plastic, glass and illuminated elements.
@@ -467,13 +533,41 @@ function buildBank(){
   const o=object('Банкомат',pos(1.02),c,true);o.atm=true;o.service=side<0?4:5;b.atms.push(o);
  }
 
- // Waiting seats on both side walls, safe approach from the central aisle.
- for(const side of [-1,1]){const a=side*6.75,c=.10; q(a,.43,c,.53,.06,2.10,dark,true,0,'furniture');for(const v of [-.70,0,.70]){q(a,.485,c+v,.49,.07,.64,green);q(a+side*.22,.74,c+v,.09,.44,.64,green);q(a+side*.17,.74,c+v,.025,.33,.54,rgb('81c348'));}for(const v of [-.85,.85])q(a,.22,c+v,.43,.44,.07,grey);object('Зона ожидания',a-side*.68,c);}
- for(const a of [-5.4,0,5.4])for(const c of [-3,0,3]){q(a,2.779,c,1.04,.046,.46,grey);q(a,2.731,c,.96,.054,.38,white,false,1.2);}
+ // Self-service bays: header, payment terminal next to the ATM and a glass divider.
+ for(const side of [-1,1]){const inward=-side,a=side*7.90,c=-4.25,front=side*7.655;
+  trim(side*7.30,.049,-3.10,1.80,.004,3.50,rgb('c9d8ba'),.3);
+  trim(side*7.96,2.47,-3.08,.46,.30,3.40,brand,.45);text('БАНКОМАТ  ·  ТЕРМІНАЛ',plane('x',inward,side*7.726,-3.08),0,2.47,2.70,.150,white,.9);trim(side*7.72,2.312,-3.08,.05,.016,3.36,white,1.8);
+  q(a,.80,c,.46,1.52,.60,white,true,0,'furniture',.03);trim(a,.05,c,.50,.10,.64,graphite);trim(a,1.60,c,.50,.10,.62,brand,.5);
+  trim(front,1.22,c,.03,.56,.46,black);trim(front+inward*.018,1.22,c,.008,.50,.41,rgb('e4efe6'),.5);trim(front+inward*.024,1.42,c,.006,.09,.41,brand,.6);
+  for(let r=0;r<3;r++)for(const v of [-.10,.10])trim(front+inward*.024,1.29-r*.125,c+v,.006,.095,.175,r===0?brand:rgb('b9cbbd'),.35);
+  trim(front,.80,c-.13,.03,.10,.18,graphite);trim(front+inward*.018,.80,c-.13,.008,.022,.14,brand,1.5);trim(front,.80,c+.14,.03,.10,.12,graphite);trim(front+inward*.018,.79,c+.14,.008,.05,.08,black);trim(front+inward*.004,.35,c,.012,.50,.48,grey);
+  brandMark(plane('x',inward,side*7.645,c),-.045,1.555,.09,.4);
+  object('Термінал самообслуговування',side*6.98,c,true);
+  const divider=plane('z',-1,0,-1.22),u0=-side*7.38,u1=-side*8.18;glassPane(divider,Math.min(u0,u1),Math.max(u0,u1),.10,1.95);trim(side*7.38,1.00,-1.22,.035,1.92,.035,grey);trim(side*7.78,1.96,-1.22,.84,.03,.035,grey);trim(side*7.78,1.32,-1.215,.78,.05,.008,brand,.4);solids.push({x:x+side*7.78,z:z-1.22,w:.42,d:.03});
+ }
+ // Ticket kiosk beside the entrance, facing people who come in.
+ {const a=1.98,c=-4.05,face=plane('x',-1,a-.192,c);q(a,.62,c,.16,1.16,.36,white,true,0,'furniture',.02);trim(a,.06,c,.38,.03,.46,graphite);trim(a-.02,1.32,c,.30,.52,.48,graphite);trim(a-.178,1.34,c,.016,.42,.42,rgb('e4efe6'),.5);trim(a-.186,1.50,c,.008,.08,.42,brand,.6);
+  text('ОБЕРІТЬ ПОСЛУГУ',face,0,1.50,.36,.032,white,.8);for(let r=0;r<3;r++)trim(a-.188,1.40-r*.085,c,.006,.060,.34,r?rgb('b9cbbd'):brand,.35);trim(a-.09,.92,c,.03,.05,.20,black);trim(a-.112,.915,c,.05,.006,.11,white);
+  trim(a,1.72,c,.05,.26,.46,brand,.5);text('ТАЛОНИ',plane('x',-1,a-.029,c),0,1.72,.38,.075,white,.9);
+  const o=object('Електронна черга',a-.80,c);o.actions=[['Взять талон',0,2,{mood:1}]];o.description='Выберите услугу и получите талон к стойке обслуживания.';}
+ // Upholstered waiting sofas against the side walls, with a wood panel and brand mark behind them.
+ for(const side of [-1,1]){const a=side*7.62,c=.10;q(a,.22,c,.62,.28,2.10,graphite,true,0,'furniture',.03);
+  for(const v of [-.69,0,.69]){const tone=v===0?green:rgb('dfe2dc');q(a-side*.02,.42,c+v,.60,.16,.67,tone,false,0,'detail',.05);q(a+side*.24,.72,c+v,.14,.48,.67,tone,false,0,'detail',.05);}
+  trim(side*8.178,1.30,c,.030,1.80,2.44,wood,.39);for(let j=0;j<17;j++)trim(side*8.156,1.30,c-1.15+j*.1438,.022,1.78,.085,slat,.39);
+  trim(side*8.135,1.72,c,.030,.52,.52,white,.6);brandMark(plane('x',-side,side*8.116,c),-.17,1.55,.34,.4);
+  object('Зона ожидания',a-side*.72,c);}
  // Rear document cabinets, outside the work aisle.
- for(const a of [-6.2,-3.3,3.3,6.2]){q(a,.88,4.97,1.12,1.76,.50,white,true,0,'furniture');q(a,.86,4.709,.014,1.64,.012,grey);for(let j=0;j<4;j++){q(a,.23+j*.43,4.704,1.05,.022,.015,grey);for(const u of [-.18,.18])q(a+u,.34+j*.43,4.68,.14,.035,.035,dark);}}
- // Wall-mounted information display behind service desks and wall notices.
- q(0,1.86,5.38,2.35,.86,.07,dark);q(0,1.86,5.337,2.23,.75,.016,rgb('cbded1'),false,.18);q(0,2.14,5.325,2.22,.16,.008,green);for(let j=0;j<5;j++)q(-.19,1.99-j*.105,5.325,1.64-j*.11,.027,.009,grey);
+ for(const a of [-6.2,-3.3,3.3,6.2]){q(a,.88,4.97,1.12,1.76,.50,white,true,0,'furniture');trim(a,.86,4.709,.014,1.64,.012,grey);for(let j=0;j<4;j++){trim(a,.23+j*.43,4.704,1.05,.022,.015,grey);for(const u of [-.18,.18])trim(a+u,.34+j*.43,4.68,.14,.022,.030,dark);}}
+ // Plants, leaflet racks, cameras, extinguisher and exit sign.
+ function plant(a,c){const P=(u,v,k)=>[x+a+u,y+.045+v,z+c+k];modertonLathe(P,(A,B,C,D,n,col)=>D?quad(A,B,C,D,n,col,0,mesh):tri(A,B,C,n,col,0,mesh),0,0,0,[[0,.13],[.04,.15],[.42,.19],[.45,.185]],white,14);
+  for(let j=0;j<13;j++){const t=j*2.39996,r=.16+(j%4)*.055,h=1.18-(j%5)*.13,s=.055,A=P(0,.42,0),M=[-Math.sin(t)*s,Math.cos(t)*s],mid=(k)=>P(Math.cos(t)*r*.55+M[0]*k,.42+(h-.42)*.62,Math.sin(t)*r*.55+M[1]*k),E=P(Math.cos(t)*r*1.35,h,Math.sin(t)*r*1.35),n=norm([-Math.cos(t)*.7,.7,-Math.sin(t)*.7]),col=rgb(['4f7843','67944c','3f6b3a'][j%3]),L=mid(1),R=mid(-1);
+   tri(A,L,R,n,col,.05,mesh);tri(L,E,R,n,col,.05,mesh);tri(A,R,L,n.map(v=>-v),col,.05,mesh);tri(L,R,E,n.map(v=>-v),col,.05,mesh);}
+  solids.push({x:x+a,z:z+c,w:.19,d:.19});}
+ for(const [a,c] of [[-4.25,-5.02],[4.25,-5.02],[-7.80,1.72],[7.80,1.72],[-2.42,4.98],[2.42,4.98]])plant(a,c);
+ for(const side of [-1,1]){trim(side*8.17,1.34,4.45,.04,.92,.86,white,.35);for(let r=0;r<3;r++){for(let k=0;k<3;k++)trim(side*8.138,1.60-r*.29,4.45+(k-1)*.27,.016,.23,.17,[brand,rgb('e9d9a2'),rgb('8fb6c9')][(r+k)%3],.3);trim(side*8.12,1.49-r*.29,4.45,.05,.05,.82,grey);}
+  trim(side*7.4,2.745,-.60,.13,.05,.13,white);trim(side*7.4,2.705,-.60,.085,.04,.085,black);}
+ modertonLathe((u,v,k)=>[x-8.06+u,y+.55+v,z+5.12+k],(A,B,C,D,n,col)=>D?quad(A,B,C,D,n,col,0,mesh):tri(A,B,C,n,col,0,mesh),0,0,0,[[0,.075],[.40,.075],[.46,.03],[.52,.03]],rgb('c23a30'),12);
+ trim(0,2.58,fz+.125,.62,.20,.04,brand,.8);text('ВИХІД',plane('z',1,0,fz+.149),0,2.58,.44,.105,white,1.2);
  level.shellTail=mesh.length;return b;
 }
 const privatBank=buildBank();
