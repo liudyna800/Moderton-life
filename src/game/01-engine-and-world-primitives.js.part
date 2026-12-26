@@ -91,7 +91,7 @@ void main(){
  }
  gl_FragColor=vec4(mix(clamp(c,0.,1.),uFog,min(.65,dot(relative,relative))),1.);
 }`;
-// Full Balance materials for rigid meshes. No wheel, face or skeletal work
+// Full materials for rigid meshes. No wheel, face or skeletal work
 // on the street and building vertices. Keep the same clip coordinates.
 const rigidVS=`
 attribute vec3 aPos,aNormal,aColor;
@@ -99,6 +99,7 @@ attribute float aGlow;
 uniform mat4 uVP;
 varying vec3 vPos,vNormal,vColor;
 varying float vGlow;
+invariant gl_Position;
 void main(){
  vPos=aPos;vNormal=aNormal;vColor=aColor;vGlow=aGlow;
  gl_Position=uVP*vec4(aPos,1.);
@@ -127,7 +128,7 @@ function worldProgram(shadows,water,mode,reflectionPass=false,rigid=false){
   .replace('bool drawingWaterMirror(){return uRainMirror.x<-.5;}','bool drawingWaterMirror(){return false;}');
  // Preserve the existing glass, pane, particle and shadow tags. For mobile
  // fast mode replace procedural materials and water with a single light pass.
- if((mode==='fast'||(mode==='balance'&&turboBalance))&&!reflectionPass){
+ if(mobile&&(mode==='fast'||(mode==='balance'&&turboBalance))&&!reflectionPass){
   const boundary=fragmentSource.indexOf('float grain=.5,broad=.5;');
   if(boundary>=0)fragmentSource=fragmentSource.slice(0,boundary)+`
    vec2 edge=uInteriorBox.zw-abs(vPos.xz-uInteriorBox.xy);
@@ -168,7 +169,7 @@ function linkWorldProgram(vertexSource,fragmentSource){
  }
  return program;
 }
-let balanceRigidProgram=null,prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
+let rigidWorldProgram=null,prog,activeWorldProgramMode=null,mirrorWorldProgram=null,mirrorWorldFailed=false;
 const loc={};
 const worldProgramLocations=new WeakMap();
 const worldUniformNames=['uNight','uVP','uEye','uFog','uSun','uDay','uIndoor','uGlass','uLamp','uSunTint','uSkyTint','uDirect','uLite','uHigh','uCityLights','uStreetContact','uSunShadow','uPrevSunShadow','uShadowOptions','uShadowMatrix','uPrevShadowMatrix','uInteriorBox','uRoomHalf','uBuildingPower','uActor','uBones[0]','uFace','uEyeMotion','uVehicle','uCarPose','uWheelRoll','uWaterTime','uWet','uPuddleScene','uWalkMirror','uRainMirror','uFountainCenter','uMirrorTexel'];
@@ -187,7 +188,7 @@ function bindWorldProgram(program){
  gl.uniform1i(loc.uPrevSunShadow,5);
 }
 function switchWorldProgram(mode){
- if(!realGL||!mobile||activeWorldProgramMode===mode)return;
+ if(!realGL||activeWorldProgramMode===mode)return;
  let program;
  try{program=worldProgram(supportsSunShadows,supportsRainMirror,mode);}
  catch(error){
@@ -196,9 +197,11 @@ function switchWorldProgram(mode){
   program=worldProgram(supportsSunShadows,supportsRainMirror);
   mode=null;
  }
- if(mode==='balance'&&!balanceRigidProgram){
-  try{balanceRigidProgram=worldProgram(false,false,mode,false,true);}
-  catch(error){console.warn('Using shared Balance shader',error);}
+ if(rigidWorldProgram)gl.deleteProgram(rigidWorldProgram);
+ rigidWorldProgram=null;
+ if(mode&&!(mobile&&mode==='fast')){
+  try{rigidWorldProgram=worldProgram(supportsSunShadows,supportsRainMirror,mode,false,true);}
+  catch(error){console.warn('Using shared world shader',error);}
  }
  const previous=prog;
  bindWorldProgram(program);
@@ -208,7 +211,7 @@ function switchWorldProgram(mode){
  mirrorWorldProgram=null;mirrorWorldFailed=false;
 }
 try{
- if(realGL&&mobile)switchWorldProgram(initialQualityMode);
+ if(realGL)switchWorldProgram(initialQualityMode);
  else bindWorldProgram(worldProgram(supportsSunShadows,supportsRainMirror));
 }catch(e){
  supportsRainMirror=false;

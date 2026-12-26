@@ -170,6 +170,10 @@ function setWorldFrameUniforms(atm,m,eye,inside){
  gl.uniformMatrix4fv(loc.uVP,false,m);gl.uniform3fv(loc.uEye,eye);gl.uniform3fv(loc.uFog,atm.fog);gl.uniform3fv(loc.uSun,atm.sun);gl.uniform3fv(loc.uSunTint,atm.tint);gl.uniform3fv(loc.uSkyTint,atm.skyTint);gl.uniform1f(loc.uDirect,atm.direct);let currentRoom=inside?.floors[player.floor||0]?.rooms.find(r=>Math.abs(player.x-r.x)<r.w&&Math.abs(player.z-r.z)<r.d);gl.uniform3fv(loc.uLamp,[currentRoom?.x??player.x,base+(player.floor||0)*floorH+2.68,currentRoom?.z??player.z]);gl.uniform2f(loc.uRoomHalf,currentRoom?.w||0,currentRoom?.d||0);if(!fallback){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.uniform1i(loc.uCityLights,1);gl.activeTexture(gl.TEXTURE0);interiorLight(null);}gl.uniform1f(loc.uDay,atm.daylight);gl.uniform1f(loc.uWaterTime,speechClock%4096);gl.uniform1f(loc.uWet,weather.wet);gl.uniform1f(loc.uLite,fastMode?1:0);gl.uniform1f(loc.uHigh,megaMaxMode?5:megaMode?4:ultraMode?3:maxMode?2:highMode?1:0);gl.uniform1f(loc.uIndoor,inside?1:0);gl.uniform1f(loc.uGlass,0);gl.uniform1f(loc.uActor,0);gl.uniform1f(loc.uVehicle,0);gl.uniform2f(loc.uFountainCenter,fountainWaterCenter?.x||0,fountainWaterCenter?.z||0);
 if(realGL)bindStreetContact();
 }
+// Tile-based mobile GPUs already reject hidden pixels and pay twice for the
+// extra vertices. ?depth=0 and ?depth=1 override the choice for comparison.
+const depthQuery=new URLSearchParams(location.search).get('depth');
+const staticDepthPrepass=depthQuery?depthQuery==='1':!mobile;
 const renderPassStats={skippedMirrors:0,waterCopyPixels:0,skySkipped:false};
 function advanceResidents(dt,spare){
  const simulationStart=performance.now();
@@ -235,19 +239,17 @@ const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,plan
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={skippedTriangles:0,chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
 const visibleFloors=[],{occluders,hidden,streets}=sceneVisibility(eye,m,planes,inside);
-const rigidProgram=fastMode?fixedWorldProgram:qualityMode==='balance'?balanceRigidProgram:null;
+const rigidProgram=fastMode&&fixedWorldProgram||rigidWorldProgram;
 const animatedProgram=rigidProgram?prog:null;
 if(animatedProgram){
  bindWorldProgram(rigidProgram);
  lastLightBuilding=undefined;lastLightPower=-1;
  setWorldFrameUniforms(atm,m,eye,inside);
+ bindSunShadowUniforms(atm,now);
+ bindRainMirrorUniforms();
 }
 try{
-renderStats.depthWalls=drawOccluderDepth(occluders,m,streets);
-for(const chunk of streets){
- drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
- renderStats.chunks++;renderStats.triangles+=chunk.count/30;
-}
+const meshes=[];
 const viewDistance=cityViewDistance(),compactCity=mobileCityLOD();
 const roomDistance=tabletGeometry&&fastMode?3.5:renderRange(fastMode?9:14,6);
 for(const b of buildings){
@@ -274,20 +276,32 @@ for(const b of buildings){
    continue;
   }
   if(!shell)visibleFloors.push({b,f,distance});
-  interiorLight(b);
   if(b.privateHouse){if(shell)privateInteriorAudit.shellDraws++;else privateInteriorAudit.fullDraws++;}
   if((b.centralRetail||b.station)){if(shell){retailRenderAudit.shellDraws++;retailRenderAudit.hiddenSections+=(f.roomRenderParts||[]).length;retailRenderAudit.hiddenTriangles+=(f.roomRenderParts||[]).reduce((n,p)=>n+p.count/30,0);}else retailRenderAudit.fullDraws++;}
   const commonCount=shell?count:(f.commonCount??count);
-  drawVisible(shell?f.shellBuffer:b.privateHouse?privateInteriorBuffer(f):f.buffer,commonCount,shell?f.shellBlocks:f.commonBlocks,planes);
+  meshes.push({b,part:f,shell,count:commonCount,blocks:shell?f.shellBlocks:f.commonBlocks,distance:edgeDist});
   renderStats.floors++;renderStats.triangles+=commonCount/30;
   if(!shell)for(const part of f.roomRenderParts||[]){
    if(!inFrustum(part.bounds,planes)||hidden(part.bounds)){
     renderStats.roomsCulled++;renderStats.roomTrianglesSkipped+=part.count/30;if((b.centralRetail||b.station)){retailRenderAudit.hiddenSections++;retailRenderAudit.hiddenTriangles+=part.count/30;}continue;
    }
-   draw(b.privateHouse?privateInteriorBuffer(part):(b.centralRetail||b.station)?retailInteriorBuffer(part):part.buffer,part.count);
-   renderStats.roomsDrawn++;renderStats.triangles+=part.count/30;
+   meshes.push({b,part,shell:false,count:null,blocks:null,distance:edgeDist});
+   renderStats.roomsDrawn++;
   }
  }
+}
+// Nearest first, so that hidden surfaces fail the depth test before shading.
+meshes.sort((a,b)=>a.distance-b.distance);
+renderStats.depthPrepass=!!rigidProgram&&staticDepthPrepass&&drawStaticDepth(streets,meshes,m,planes);
+renderStats.depthWalls=renderStats.depthPrepass?0:drawOccluderDepth(occluders,m,streets);
+for(const chunk of streets){
+ drawVisible(chunk.buffer,chunk.count,chunk.blocks,planes);
+ renderStats.chunks++;renderStats.triangles+=chunk.count/30;
+}
+for(const mesh of meshes){
+ interiorLight(mesh.b);
+ drawWorldMesh(mesh,planes);
+ if(mesh.count===null)renderStats.triangles+=mesh.part.count/30;
 }
 renderStats.triangles-=renderStats.skippedTriangles;
 }finally{
