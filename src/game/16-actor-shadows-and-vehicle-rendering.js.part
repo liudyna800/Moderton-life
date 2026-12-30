@@ -266,17 +266,31 @@ function getVehicle(c,lod){
  return cache[lod]=variant;
 }
 let vehicleVisible=[],vehicleStats={visible:0,triangles:0,particles:0};
-function carVisible(p,m){let x=p.x,y=1,z=p.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];return w>-4&&Math.abs(cx)<w+5&&Math.abs(cy)<w+5;}
-function renderVehicles(m,planes,hidden){
+function vehicleBounds(p){
+ // A car can intersect the edge of the view while its center is off screen.
+ const sin=Math.abs(Math.sin(p.yaw)),cos=Math.abs(Math.cos(p.yaw));
+ const x=1.16*cos+2.4*sin,z=1.16*sin+2.4*cos;
+ return {a:[p.x-x,roadY-.18,p.z-z],b:[p.x+x,roadY+1.93,p.z+z]};
+}
+function vehicleEffectsInFrustum(c,p,d,planes,night){
+ if(!fastMode&&c.smoke.some(v=>boxInFrustum(planes,v.x-.33,v.y-.33,v.z-.33,v.x+.33,v.y+.33,v.z+.33)))return true;
+ if(c.mode==='parked'||night<=.15||d>=(fastMode?20:45))return false;
+ const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw);
+ const x=p.x+5*sin,z=p.z+5*cos,w=1.67*Math.abs(cos)+3*Math.abs(sin),h=1.67*Math.abs(sin)+3*Math.abs(cos);
+ return boxInFrustum(planes,x-w,roadY,z-h,x+w,roadY+.02,z+h);
+}
+function renderVehicles(planes,hidden,night){
  vehicleVisible=[];vehicleStats={visible:0,triangles:0,particles:0,occluded:0};
+ const range=renderRange(graphics.cars,38);
  gl.uniform1f(loc.uVehicle,1);
  for(const c of cars){
   const p=carPosition(c),d=dist(p,player);
-  if(d>renderRange(graphics.cars,38)||!carVisible(p,m))continue;
-  const bounds={a:[p.x-2.65,roadY-.18,p.z-2.65],b:[p.x+2.65,roadY+1.93,p.z+2.65]};
+  if(d>range)continue;
+  const bounds=vehicleBounds(p);
   if(!inFrustum(bounds,planes)||hidden(bounds)){
    // The body and windows can be hidden while the light beams reach the street.
-   vehicleVisible.push({c,p,d,a:null});vehicleStats.occluded++;continue;
+   if(vehicleEffectsInFrustum(c,p,d,planes,night))vehicleVisible.push({c,p,d,a:null});
+   vehicleStats.occluded++;continue;
   }
   const lod=!fastMode&&d<(megaMode?62:maxMode?49:highMode?40:20)?0:1;
   const a=tabletGeometry&&fastMode&&d>11?distantVehicle(c):getVehicle(c,lod);

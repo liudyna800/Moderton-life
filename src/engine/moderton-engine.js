@@ -180,9 +180,12 @@ const ModertonEngine = (() => {
   };
  }
 
- function createGridRouter(width,min,blocked){
+ function createGridRouter(width,min,blocked,canJoin=null,canStep=null){
   const parent=new Int32Array(blocked.length),cost=new Int32Array(blocked.length);
   const seen=new Uint32Array(blocked.length);
+  // 0 unknown, 1 clear, 2 blocked. Static unit edges are shared in both directions.
+  const edgeState=canStep?new Uint8Array(blocked.length*2):null;
+  const edgeKey=(i,j)=>Math.min(i,j)*2+Number(Math.abs(i-j)===width);
   let nodes=new Int32Array(1024),priorities=new Int32Array(nodes.length);
   let generation=0,heapLength=0,poppedPriority=0;
   const column=i=>i%width;
@@ -191,15 +194,19 @@ const ModertonEngine = (() => {
   const index=(x,z)=>clampCoord(Math.round(z-min))*width+clampCoord(Math.round(x-min));
   const point=i=>({x:column(i)+min,z:row(i)+min});
   function snap(p){
+   if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)||p.x<min-.5||p.z<min-.5||p.x>min+width-.5||p.z>min+width-.5)return -1;
    const origin=index(p.x,p.z);
-   if(!blocked[origin])return origin;
+   if(!blocked[origin]&&(!canJoin||canJoin(p,point(origin))))return origin;
    const {x,z}=point(origin);
    let best=-1,score=Infinity;
    for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
-    const candidate=index(x+i,z+j);
+    const cx=x+i,cz=z+j;
+    if(cx<min||cz<min||cx>=min+width||cz>=min+width)continue;
+    const candidate=index(cx,cz);
     if(blocked[candidate])continue;
-    const distance=Math.hypot(x+i-p.x,z+j-p.z);
-    if(distance<score){best=candidate;score=distance;}
+    const distance=Math.hypot(cx-p.x,cz-p.z);
+    // The nearest free cell can still be on the other side of a fence or road.
+    if(distance<score&&(!canJoin||canJoin(p,{x:cx,z:cz}))){best=candidate;score=distance;}
    }
    return best;
   }
@@ -237,35 +244,49 @@ const ModertonEngine = (() => {
   return (a,b)=>{
    const start=snap(a),end=snap(b);
    if(start<0||end<0)return [];
-   if(++generation===0xffffffff){seen.fill(0);generation=1;}
-   heapLength=0;
-   const gx=column(end),gz=row(end);
-   const estimate=i=>Math.abs(column(i)-gx)+Math.abs(row(i)-gz);
-   seen[start]=generation;cost[start]=0;push(start,estimate(start));
-   while(heapLength){
-    const i=pop();
-    if(poppedPriority>cost[i]+estimate(i))continue;
-    if(i===end)break;
-    const x=column(i),z=row(i),nextCost=cost[i]+1;
-    for(let d=0;d<4;d++){
-     const j=d===0?(x>0?i-1:-1):d===1?(x<width-1?i+1:-1):d===2?(z>0?i-width:-1):(z<width-1?i+width:-1);
-     if(j<0||blocked[j]||(seen[j]===generation&&nextCost>=cost[j]))continue;
-     seen[j]=generation;cost[j]=nextCost;parent[j]=i;
-     push(j,nextCost+estimate(j));
+   // Check only edges on a proposed path, not every neighbor explored by A*.
+   // Reject all invalid links on it and try another path without cutting through them.
+   for(let attempt=0;attempt<12;attempt++){
+    if(++generation===0xffffffff){seen.fill(0);generation=1;}
+    heapLength=0;
+    const gx=column(end),gz=row(end);
+    const estimate=i=>Math.abs(column(i)-gx)+Math.abs(row(i)-gz);
+    seen[start]=generation;cost[start]=0;push(start,estimate(start));
+    while(heapLength){
+     const i=pop();
+     if(poppedPriority>cost[i]+estimate(i))continue;
+     if(i===end)break;
+     const x=column(i),z=row(i),nextCost=cost[i]+1;
+     for(let d=0;d<4;d++){
+      const j=d===0?(x>0?i-1:-1):d===1?(x<width-1?i+1:-1):d===2?(z>0?i-width:-1):(z<width-1?i+width:-1);
+      if(j<0||blocked[j]||edgeState?.[edgeKey(i,j)]===2||(seen[j]===generation&&nextCost>=cost[j]))continue;
+      seen[j]=generation;cost[j]=nextCost;parent[j]=i;
+      push(j,nextCost+estimate(j));
+     }
     }
+    if(seen[end]!==generation)return [];
+    if(edgeState){
+     let good=true;
+     for(let i=end;i!==start;i=parent[i]){
+      const j=parent[i],k=edgeKey(i,j);
+      if(!edgeState[k])edgeState[k]=canStep(point(i),point(j))?1:2;
+      if(edgeState[k]===2)good=false;
+     }
+     if(!good)continue;
+    }
+    const points=[];
+    let previousDelta=0;
+    for(let i=end;i!==start;){
+     const previous=parent[i],delta=i-previous;
+     if(!points.length||delta!==previousDelta)points.push(point(i));
+     previousDelta=delta;i=previous;
+    }
+    points.push(point(start));points.reverse();
+    const last=points[points.length-1];
+    if(Math.hypot(last.x-b.x,last.z-b.z)>.03)points.push({x:b.x,z:b.z});
+    return points;
    }
-   if(seen[end]!==generation)return [];
-   const points=[];
-   let previousDelta=0;
-   for(let i=end;i!==start;){
-    const previous=parent[i],delta=i-previous;
-    if(!points.length||delta!==previousDelta)points.push(point(i));
-    previousDelta=delta;i=previous;
-   }
-   points.push(point(start));points.reverse();
-   const last=points[points.length-1];
-   if(Math.hypot(last.x-b.x,last.z-b.z)>.03)points.push({x:b.x,z:b.z});
-   return points;
+   return [];
   };
  }
 
@@ -664,7 +685,7 @@ const ModertonEngine = (() => {
   const attributes=[['aPos',3,0],['aNormal',3,12],['aColor',3,24],['aGlow',1,36]];
   const audit={originalVertices:0,uniqueVertices:0,indexedMeshes:0,bytesSaved:0,drawCalls:0,submittedVertices:0};
   const compactLayout=[['aPos',3,0,gl.FLOAT],['aNormal',3,12,gl.BYTE],['aColor',3,16,gl.UNSIGNED_BYTE],['aGlow',1,20,gl.FLOAT]];
-  let dynamicVertices=new Float32Array(0);
+  let dynamicVertices=new Float32Array(0),elementOffsets=new Int32Array(0);
 
   function uploadDynamic(buffer,vertices){
    if(!hasContext)return;
@@ -730,22 +751,23 @@ const ModertonEngine = (() => {
    }
    if(ranges){
     const {starts,counts,length}=ranges;
-    // Scratch starts are overwritten on each call. Element offsets are bytes.
-    if(index){
-     const bytes=index.type===gl.UNSIGNED_SHORT?2:4;
-     for(let i=0;i<length;i++)starts[i]*=bytes;
-    }
+    // A range may be cached by a stationary view. Do not mutate
+    // vertex offsets; only indexed draws need byte offsets.
+    const bytes=index?.type===gl.UNSIGNED_SHORT?2:4;
     if(multi&&length>1){
-     if(index)multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,index.type,starts,0,length);
-     else multi.multiDrawArraysWEBGL(gl.TRIANGLES,starts,0,counts,0,length);
+     if(index){
+      if(elementOffsets.length<length)elementOffsets=new Int32Array(Math.max(length,elementOffsets.length*2));
+      for(let i=0;i<length;i++)elementOffsets[i]=starts[i]*bytes;
+      multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,index.type,elementOffsets,0,length);
+     }else multi.multiDrawArraysWEBGL(gl.TRIANGLES,starts,0,counts,0,length);
     }else{
      for(let i=0;i<length;i++){
-      if(index)gl.drawElements(gl.TRIANGLES,counts[i],index.type,starts[i]);
+      if(index)gl.drawElements(gl.TRIANGLES,counts[i],index.type,starts[i]*bytes);
       else gl.drawArrays(gl.TRIANGLES,starts[i],counts[i]);
      }
      audit.drawCalls+=length-1;
     }
-   }else if(index)gl.drawElements(gl.TRIANGLES,index.n,index.type,0);
+   }else if(index)gl.drawElements(gl.TRIANGLES,Math.min(index.n,count/10),index.type,0);
    else gl.drawArrays(gl.TRIANGLES,0,count/10);
    if(vaoExtension)vaoExtension.bindVertexArrayOES(null);
    if(index&&!vaos.has(buffer))gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,null);

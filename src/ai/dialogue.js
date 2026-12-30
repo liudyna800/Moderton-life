@@ -89,7 +89,12 @@ function modertonDialogueAI(request=fetch){
   if(choice==='off'||background&&!ambient)return {cached:null,pending:null};
   const id=context.conversationMemory?null:cacheKey(context),answer=id?cache.get(id):null;
   if(answer){cache.delete(id);cache.set(id,answer);return {cached:answer,pending:null};}
-  return {cached:null,pending:send(context,id,background)};
+  const pending=send(context,id,background);
+  const active=pending?controller:null;
+  return {cached:null,pending,cancel:active?()=>{
+   if(controller!==active)return;
+   controller=null;activeBackground=false;active.abort();
+  }:null};
  }
  function send(context,id,background=false,checking=false){
   const p=providers[choice],now=Date.now();
@@ -122,17 +127,20 @@ function modertonDialogueAI(request=fetch){
    try{
     // Serialize the context outside the simulation step that asked for it.
     await new Promise(resolve=>setTimeout(resolve,0));
+    if(active.signal.aborted)return null;
     const response=await request(p.url,{method:'POST',headers,credentials:'omit',cache:'no-store',signal:active.signal,body:JSON.stringify(requestBody())});
+    if(active.signal.aborted||controller!==active)return null;
     if(!response.ok){
      let detail='',message='';try{const error=await response.json();detail=neat(error?.error?.status||'').slice(0,70);message=neat(error?.error?.message||'').split(secret).join('[ключ скрыт]').replace(/AIza[\w-]{20,}/g,'[ключ скрыт]').replace(/https?:\/\/\S+/g,'[ссылка]').slice(0,240);}catch{}
      if(revision===generation&&controller===active){const code=response.status;status=lastError='HTTP '+code+(detail?' · '+detail:'')+' — '+(code===401||code===403?'Нет доступа к модели или ключ отклонён.':code===429?'Лимит запросов провайдера.':code===404?'Модель недоступна.':code===400?'Некорректный запрос API.':code>=500?'Временная ошибка сервиса.':'Ошибка провайдера.')+(message?' '+message:'');if(code===429)backoff=Date.now()+30000;else if(background)ambientBackoff=Date.now()+12000;}
      return null;
     }
     const json=await response.json();
-    const raw=provider==='gemini'?json.candidates?.[0]?.content?.parts?.filter(part=>!part.thought).map(part=>part.text||'').join(' '):json.choices?.[0]?.message?.content;
+    const parts=json?.candidates?.[0]?.content?.parts;
+    const raw=provider==='gemini'?(Array.isArray(parts)?parts.filter(part=>part&&!part.thought&&typeof part.text==='string').map(part=>part.text).join(' '):''):json?.choices?.[0]?.message?.content;
     const line=validLine(raw);
-    if(revision!==generation||active.signal.aborted)return null;
-    if(!line){const reason=json.promptFeedback?.blockReason||json.candidates?.[0]?.finishReason||json.choices?.[0]?.finish_reason||'EMPTY_RESPONSE';status=lastError='Нет текстового ответа: '+neat(reason).slice(0,60);if(background)ambientBackoff=Date.now()+8000;return null;}
+    if(revision!==generation||controller!==active||active.signal.aborted)return null;
+    if(!line){const reason=json?.promptFeedback?.blockReason||json?.candidates?.[0]?.finishReason||json?.choices?.[0]?.finish_reason||'EMPTY_RESPONSE';status=lastError='Нет текстового ответа: '+neat(reason).slice(0,60);if(background)ambientBackoff=Date.now()+8000;return null;}
     status='Провайдер ответил.';lastError='';
     if(id){cache.set(id,line);while(cache.size>limit)cache.delete(cache.keys().next().value);}
     return line;

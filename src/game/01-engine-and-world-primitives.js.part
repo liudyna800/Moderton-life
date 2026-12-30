@@ -12,6 +12,10 @@ function useDesktopCanvasAntialiasing(mobile,navigator){
  return !chrome;
 }
 const $=id=>document.getElementById(id),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0,cv=$('world'),realGL=cv.getContext('webgl',{antialias:useDesktopCanvasAntialiasing(mobile,navigator),alpha:false, powerPreference:'high-performance'}),fallback=!realGL,ctx=fallback?cv.getContext('2d'):null,gl=realGL||new Proxy({}, {get:(o,k)=>k==='getShaderParameter'||k==='getProgramParameter'?()=>true:k==='createShader'||k==='createProgram'||k==='createBuffer'?()=>({}):()=>{}});
+// Context loss can happen while generating the city, before normal recovery
+// listeners exist. Never leave a black loading overlay or overwrite a save.
+function earlyGraphicsLoss(event){event.preventDefault();window.modertonBoot?.fail('Графика отключилась во время загрузки. Перезапустите игру; сохранение не изменено.');}
+cv.addEventListener('webglcontextlost',earlyGraphicsLoss);
 // Optional Balance variant. Keep native resolution, actor budgets and full city assets.
 const turboBalance=new URLSearchParams(location.search).get('turbo')==='1';
 const safeBoot=new URLSearchParams(location.search).get('safe')==='1';

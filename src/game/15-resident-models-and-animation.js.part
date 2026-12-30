@@ -604,7 +604,6 @@ function gpuHuman(n,lod){syncUniform(n);let caches=gpuCitizens.get(n);if(!caches
  residentGpuBytes+=bytes;residentGpuMeshes.add(entry);
  return cache[lod]=entry;
 }
-function actorVisible(n,m){const x=n.pose.rx??n.x,y=n.pose.ground+.9,z=n.pose.rz??n.z,w=m[3]*x+m[7]*y+m[11]*z+m[15],cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13];const pad=2.8;if(w< -1.1)return false;return Math.abs(cx)<w+pad&&Math.abs(cy)<w+pad;}
 function citizenGait(phase,side,walk,stride){
  const cycle=((phase/(Math.PI*2)+(side===1?.5:0))%1+1)%1;
  const support=.61,strike=-.23*walk,push=.33*walk;
@@ -762,7 +761,7 @@ function actorBones(n,p,nearDetail=true){const a=n.appearance,H=a.height,W=a.bui
  let swing=-swingPhase*walk*(.60+(n.id%11)*.045)*(bagArm?.35:1),elbowFlex=(.075+(n.id%7)*.035+.23*Math.max(0,swing))*walk*(bagArm?.3:1)+idle.arm;
  let shoulder=[side*.19+(p.pelvisX||0)*.35,1.337+bob,-side*turn*.19],
  elbow=[side*.208,shoulder[1]-.278*Math.cos(swing*.40),shoulder[2]+.278*Math.sin(swing*.40)],
- wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.42,2.05);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=paused?0:Math.sin(performance.now()*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}if(crouch){
+ wrist=[side*.212,elbow[1]-.245*Math.cos(swing*.40+elbowFlex),elbow[2]+.245*Math.sin(swing*.40+elbowFlex)];shoulder[1]-=drop;const active=!n.path.length&&n.arrived&&!p.lying&&['eat','wash','tidy','dress','shop','shower','dishes','plants','breakfast','tea','read','study','coffee','browse','exercise','cleanroom','laundry','mealprep','checklist','journal','stretch','unpack','selectgoods'].includes(n.task?.mode)||(!n.path.length&&!!n.conversation);if(active){const w=Math.sin(n.activity*3.8+side*1.1+n.id);elbow=[side*.22,1.02,.19];wrist=[side*.15,.96+w*.065,.33+w*.045];}if(action==='trash'&&side===1){const q=gesture(.75,1.65,2.65),release=smooth((t-1.12)/.53);elbow=[.225,1.065+q*.025,q*.14];wrist=[.232-q*.12,.825+q*(.32-.12*release),.035+q*(.22+.13*release)];}if(action==='spit'){const q=gesture(.75,1.42,2.05);elbow=[side*.225,1.065,q*.04];wrist=[side*.232,.825,q*.12];}const tap=Math.sin(citizenRenderTime*.015+side*1.8+n.id)*.012;for(let i=0;i<3;i++){elbow[i]=mix(elbow[i],[side*.18,.77/H,.18/W][i]);wrist[i]=mix(wrist[i],p.seat?.relax?[side*.16,.66/H,.29/W+Math.sin((n.activity||0)*1.7+side)*.008][i]:[side*.12,(.86+tap)/H,.49/W][i]);}if(crouch){
   const height=1.337-pivot;
   shoulder[1]=by+pivot-crouchDrop+height*lc;shoulder[2]=hipZ+height*ls;
  }
@@ -831,22 +830,44 @@ function citizenLOD(distance,rank,fast,high=false){
  if(!fast&&distance<=(high?13:5.5)&&(distance<=3.8||rank<(high?13:8)))return 0;
  return distance<(fast?4:high?29:18)&&rank<(fast?6:high?28:18)?1:2;
 }
-function renderHumans(dt,m,planes,hidden){citizenRenderTime=performance.now();citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player),range=renderRange(graphics.actors,24),range2=range*range;
+function updateHumanPoseForFrame(n,dt,ground){
+ const p=n.pose;
+ if(p.displayFrame===residentFrame)return p;
+ // Menu frames can redraw while game time is stopped; never blend a walking
+ // or sitting actor forward without a simulation tick.
+ if(!paused||p.displayFrame===undefined)humanPose(n,paused?0:dt,ground);
+ p.displayFrame=residentFrame;
+ return p;
+}
+function snapHiddenHuman(n){
+ if(paused||n.pose.displayFrame===residentFrame)return;
+ n.pose.motionX=n.pose.x=n.pose.rx=n.x;
+ n.pose.motionZ=n.pose.z=n.pose.rz=n.z;
+}
+function renderHumans(dt,planes,hidden){citizenShadowActors.length=0;streetProps.length=0;actorStats={visible:0,triangles:0,high:0,medium:0,low:0};const visible=[],playerY=actorGround(player),range=renderRange(graphics.actors,24),range2=range*range;
 for(let i=0;i<npcs.length+trafficVisitors.length;i++){
  const n=i<npcs.length?npcs[i]:trafficVisitors[i-npcs.length];
  if(n.liftRide)continue;
  const dx=n.x-player.x,dz=n.z-player.z,flat2=dx*dx+dz*dz;
- if(flat2>range2){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}const gy=actorGround(n),distance=Math.sqrt(flat2+(gy-playerY)**2);if(distance>range){n.pose.motionX=n.pose.x=n.x;n.pose.motionZ=n.pose.z=n.z;continue;}// Reject clearly off-camera actors before animation work.
-// Conservative world-space bounds include limbs and the previous smoothed position.
-const px=n.pose.rx??n.x,pz=n.pose.rz??n.z;
-if(!boxInFrustum(planes,Math.min(n.x,px)-1.4,gy-.4,Math.min(n.z,pz)-1.4,Math.max(n.x,px)+1.4,gy+2.8,Math.max(n.z,pz)+1.4)){
- n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;
-}
-// Cull residents fully hidden inside opaque walls before animation/mesh work.
- // Include seated/lying offsets and shadow extent in the conservative bounds.
- if((mobile||fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
-  const bounds={a:[Math.min(n.x,px)-1.65,gy-.4,Math.min(n.z,pz)-1.65],b:[Math.max(n.x,px)+1.65,gy+2.8,Math.max(n.z,pz)+1.65]};
-  if(hidden(bounds)){n.pose.motionX=n.pose.x=n.pose.rx=n.x;n.pose.motionZ=n.pose.z=n.pose.rz=n.z;continue;}
+ if(flat2>range2){snapHiddenHuman(n);continue;}
+ const gy=actorGround(n),distance=Math.sqrt(flat2+(gy-playerY)**2);
+ if(distance>range){snapHiddenHuman(n);continue;}
+ // Conservative bounds include limbs and the previous smoothed position.
+ const px=n.pose.rx??n.x,pz=n.pose.rz??n.z,py=Number.isFinite(n.pose.ground)?n.pose.ground:gy;
+ const x=Math.min(n.x,px),z=Math.min(n.z,pz),y=Math.min(gy,py);
+ const X=Math.max(n.x,px),Z=Math.max(n.z,pz),Y=Math.max(gy,py);
+ if(!boxInFrustum(planes,x-1.4,y-.4,z-1.4,X+1.4,Y+2.8,Z+1.4)){
+  snapHiddenHuman(n);continue;
  }
- humanPose(n,dt,gy);if(actorVisible(n,m))visible.push({n,distance});}visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
+ // Cull residents fully hidden inside opaque walls before animation/mesh work.
+ if((mobile||fastMode||buildingAt(n))&&!n.stairActive&&!n.stairWalk){
+  const bounds={a:[x-1.65,y-.4,z-1.65],b:[X+1.65,Y+2.8,Z+1.65]};
+  if(hidden(bounds)){snapHiddenHuman(n);continue;}
+ }
+ const pose=updateHumanPoseForFrame(n,dt,gy),rx=pose.rx??n.x,rz=pose.rz??n.z;
+ // Use posed bounds rather than a center-point heuristic that can drop a
+ // seated or lying character before their limbs leave the view.
+ if(boxInFrustum(planes,rx-1.4,pose.ground-.4,rz-1.4,rx+1.4,pose.ground+2.8,rz+1.4))visible.push({n,distance});
+}
+visible.sort((a,b)=>a.distance-b.distance);gl.uniform1f(loc.uActor,1);for(let i=0;i<visible.length;i++){const {n,distance}=visible[i],lod=citizenLOD(distance,i,fastMode,highMode);humanDraw(n,lod,distance);}interiorLight(null);gl.uniform1f(loc.uActor,0);}
 

@@ -31,7 +31,7 @@ function restoreResidentProgress(n,old){
  n.life.nextShop=safeCitizenNumber(old?.nextShop,now+15+(n.id*13)%105,0,now+1440);
  n.life.lastMeal=safeCitizenNumber(old?.lastMeal,now-n.id%90,0,now);
  n.life.memory=Array.isArray(old?.memory)?old.memory.filter(m=>typeof m?.text==='string'&&Number.isFinite(m.at)).slice(-24).map(m=>({text:m.text.slice(0,110),at:m.at})):[];
- for(const g of groceryCatalog)n.groceries[g.id]=Math.floor(safeCitizenNumber(old?.groceries?.[g.id],initial.groceries[g.id]||0,0,99));
+ for(const g of groceryCatalog)n.groceries[g.id]=Math.floor(safeCitizenNumber(old?.groceries?.[g.id],initial.groceries[g.id]||0,0,999));
 }
 // Office desks are shared by three non-overlapping shifts; each worker has a fixed seat.
 for(const b of buildings.filter(b=>b.type==='work')){const staff=npcs.filter(n=>n.work.building===b),lists=b.floors.map(f=>f.workstations.filter(s=>s.approaches.length)),seats=[];for(let k=0;k<Math.max(...lists.map(l=>l.length));k++)for(const l of lists)if(l[k])seats.push(l[k]);for(let i=0;i<staff.length;i++){const n=staff[i],shift=Math.floor(i/Math.ceil(staff.length/3)),seat=seats[(i%Math.ceil(staff.length/3))%seats.length];if(!seat)continue;n.desk=seat;n.workFloor=lists.findIndex(l=>l.includes(seat));const cohort=Math.floor(i/Math.ceil(staff.length/3));n.shiftStart=450+cohort*290;n.shiftEnd=n.shiftStart+265;}}

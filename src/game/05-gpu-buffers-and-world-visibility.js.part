@@ -103,48 +103,99 @@ function businessPlan(b,n){if(!b?.business||publicHours(b))return true;const h=b
 const LIGHT_SIZE=512,LIGHT_WORLD=280,LIGHT_MIN=-110;
 const lightAudit={lamps:lampRecords.length,windows:0,litWindows:0,windowQuads:0,textureSize:LIGHT_SIZE};
 function windowPower(b,f,i){const v=((Math.imul(b.id+11,73)^Math.imul(f.f+3,137)^Math.imul(i+5,193))>>>0)%100;if(b.kiosk||b.bank||b.mcd||b.aurora||b.station)return .94;if(b.privateHouse)return v<68?(.68+(v%7)*.045):(.30+(v%5)*.025);return v<(b.type==='residence'||b.type==='home'?68:83)?(.68+(v%7)*.045):0;}
-let cachedStreetLight=null,cachedLampCores=null;
-function buildCityLightAtlas(initial=true){
- const street=cachedStreetLight||new Float32Array(LIGHT_SIZE*LIGHT_SIZE);
- const cores=cachedLampCores||new Float32Array(street.length);
- const windows=new Float32Array(street.length),windowSpill=new Float32Array(street.length),step=LIGHT_WORLD/LIGHT_SIZE;
- function splat(arr,x,z,r,power,dx=0,dz=0){
-  const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step));
-  const j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));
-  const radiusSquared=r*r,directional=dx!==0||dz!==0;
-  for(let j=j0;j<=j1;j++){
-   const c=LIGHT_MIN+(j+.5)*step-z,depthSquared=c*c,row=j*LIGHT_SIZE;
-   for(let i=i0;i<=i1;i++){
-    const a=LIGHT_MIN+(i+.5)*step-x,distanceSquared=a*a+depthSquared;
-    if(distanceSquared>=radiusSquared)continue;
-    const dir=directional?clamp((a*dx+c*dz+.8)/1.6,0,1):1;
-    const fall=1-distanceSquared/radiusSquared;
-    arr[row+i]+=power*fall*fall*dir;
-   }
+// Static street lighting is baked once. Only business windows can change
+// afterwards, so update their contributions and the affected texture rectangle.
+const cityLightData=new Uint8Array(LIGHT_SIZE*LIGHT_SIZE*4);
+const liveWindowLight=new Float64Array(LIGHT_SIZE*LIGHT_SIZE),liveWindowSpill=new Float64Array(LIGHT_SIZE*LIGHT_SIZE);
+const businessLightState=new WeakMap();
+const lightByte=v=>Math.round(clamp(v/2,0,1)*255);
+function splatCityLight(arr,x,z,r,power,dx=0,dz=0,dirty=null){
+ const step=LIGHT_WORLD/LIGHT_SIZE;
+ const i0=Math.max(0,Math.floor((x-r-LIGHT_MIN)/step)),i1=Math.min(LIGHT_SIZE-1,Math.ceil((x+r-LIGHT_MIN)/step));
+ const j0=Math.max(0,Math.floor((z-r-LIGHT_MIN)/step)),j1=Math.min(LIGHT_SIZE-1,Math.ceil((z+r-LIGHT_MIN)/step));
+ if(i0>i1||j0>j1)return;
+ if(dirty){dirty.x0=Math.min(dirty.x0,i0);dirty.x1=Math.max(dirty.x1,i1);dirty.z0=Math.min(dirty.z0,j0);dirty.z1=Math.max(dirty.z1,j1);}
+ const radiusSquared=r*r,directional=dx!==0||dz!==0;
+ for(let j=j0;j<=j1;j++){
+  const c=LIGHT_MIN+(j+.5)*step-z,depthSquared=c*c,row=j*LIGHT_SIZE;
+  for(let i=i0;i<=i1;i++){
+   const a=LIGHT_MIN+(i+.5)*step-x,distanceSquared=a*a+depthSquared;
+   if(distanceSquared>=radiusSquared)continue;
+   const dir=directional?clamp((a*dx+c*dz+.8)/1.6,0,1):1;
+   const fall=1-distanceSquared/radiusSquared;
+   arr[row+i]+=power*fall*fall*dir;
   }
  }
- if(!cachedStreetLight){
-  for(const l of lampRecords){
-   const park=l.model==='park',dx=l.dx||0,dz=l.dz||0;
-   splat(street,l.headX,l.headZ,park?7.8:13,park?1.05:1.42);
-   splat(cores,l.headX+dx*.95,l.headZ+dz*.95,park?3.6:5.8,park?.96:1.20);
-  }
-  cachedStreetLight=street;
-  cachedLampCores=cores;
- }
- for(const b of buildings)for(const f of b.floors){for(let i=0;i<f.windows.length;i++){const w=f.windows[i];if(initial){w.light=windowPower(b,f,i);lightAudit.windows++;if(w.light)lightAudit.litWindows++;}if(!w.light||b.business?.lights===false)continue;const dx=w.axis==='z'?w.side:0,dz=w.axis==='x'?w.side:0;const y=w.y-base;const power=w.light*(b.kiosk?.83:.62)/(1+y*.35);splat(windows,w.x+dx*.22,w.z+dz*.22,4.8+Math.min(y,8)*.35,power,dx,dz);
-  if(y<4) splat(windowSpill,w.x+dx*.72,w.z+dz*.72,2.8,power*1.2,dx,dz);
- }
- // Each pane gets the same light as its own window, including distant opaque LOD.
- if(initial)for(const w of f.windows){for(let j=w.glassStart+9;j<w.glassEnd;j+=10)f.glassMesh[j]=(b.privateHouse?14:b.mcd||b.aurora?12:10)+w.light;lightAudit.windowQuads+=(w.glassEnd-w.glassStart)/60;}}
-
- const bytes=new Uint8Array(street.length*4);for(let k=0;k<street.length;k++){bytes[k*4]=Math.round(clamp(street[k]/2,0,1)*255);bytes[k*4+1]=Math.round(clamp(windows[k]/2,0,1)*255);bytes[k*4+2]=Math.round(clamp(cores[k]/2,0,1)*255);bytes[k*4+3]=Math.round(clamp(windowSpill[k]/2,0,1)*255);}
- return bytes;
 }
-const cityLightData=buildCityLightAtlas();let cityLightTexture=null;
+function addBuildingWindowLight(b,sign,dirty=null){
+ for(const f of b.floors)for(const w of f.windows){
+  if(!w.light)continue;
+  const dx=w.axis==='z'?w.side:0,dz=w.axis==='x'?w.side:0;
+  const y=w.y-base,power=sign*w.light*(b.kiosk?.83:.62)/(1+y*.35);
+  splatCityLight(liveWindowLight,w.x+dx*.22,w.z+dz*.22,4.8+Math.min(y,8)*.35,power,dx,dz,dirty);
+  if(y<4)splatCityLight(liveWindowSpill,w.x+dx*.72,w.z+dz*.72,2.8,power*1.2,dx,dz,dirty);
+ }
+}
+function writeWindowLight(x0,z0,x1,z1){
+ for(let z=z0;z<=z1;z++)for(let x=x0,k=z*LIGHT_SIZE+x0;x<=x1;x++,k++){
+  cityLightData[k*4+1]=lightByte(liveWindowLight[k]);
+  cityLightData[k*4+3]=lightByte(liveWindowSpill[k]);
+ }
+}
+function buildCityLightAtlas(){
+ const street=new Float32Array(LIGHT_SIZE*LIGHT_SIZE),cores=new Float32Array(street.length);
+ for(const l of lampRecords){
+  const park=l.model==='park',dx=l.dx||0,dz=l.dz||0;
+  splatCityLight(street,l.headX,l.headZ,park?7.8:13,park?1.05:1.42);
+  splatCityLight(cores,l.headX+dx*.95,l.headZ+dz*.95,park?3.6:5.8,park?.96:1.20);
+ }
+ for(let k=0;k<street.length;k++){cityLightData[k*4]=lightByte(street[k]);cityLightData[k*4+2]=lightByte(cores[k]);}
+ for(const b of buildings){
+  const enabled=b.business?.lights!==false;
+  if(b.business)businessLightState.set(b,enabled);
+  // Each pane gets the same light as its own window, including opaque LOD.
+  for(const f of b.floors)for(let i=0;i<f.windows.length;i++){
+   const w=f.windows[i];w.light=windowPower(b,f,i);lightAudit.windows++;if(w.light)lightAudit.litWindows++;
+   for(let j=w.glassStart+9;j<w.glassEnd;j+=10)f.glassMesh[j]=(b.privateHouse?14:b.mcd||b.aurora?12:10)+w.light;
+   lightAudit.windowQuads+=(w.glassEnd-w.glassStart)/60;
+  }
+  if(enabled)addBuildingWindowLight(b,1);
+ }
+ writeWindowLight(0,0,LIGHT_SIZE-1,LIGHT_SIZE-1);
+}
+buildCityLightAtlas();let cityLightTexture=null;
 if(realGL){cityLightTexture=gl.createTexture();gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,LIGHT_SIZE,LIGHT_SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,cityLightData);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.activeTexture(gl.TEXTURE0);}
 function sampleCityLight(x,z){const i=clamp(Math.floor((x-LIGHT_MIN)/LIGHT_WORLD*LIGHT_SIZE),0,LIGHT_SIZE-1),j=clamp(Math.floor((z-LIGHT_MIN)/LIGHT_WORLD*LIGHT_SIZE),0,LIGHT_SIZE-1),k=(j*LIGHT_SIZE+i)*4;return [cityLightData[k]*2/255,cityLightData[k+1]*2/255];}
-function refreshBusinessLighting(){cityLightData.set(buildCityLightAtlas(false));businessAudit.atlasUpdates++;if(realGL){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,LIGHT_SIZE,LIGHT_SIZE,gl.RGBA,gl.UNSIGNED_BYTE,cityLightData);gl.activeTexture(gl.TEXTURE0);}}
+let lightUploadScratch=new Uint8Array(0);
+function refreshBusinessLighting(){
+ const dirty={x0:LIGHT_SIZE,z0:LIGHT_SIZE,x1:-1,z1:-1};
+ for(const b of businessBuildings){
+  const enabled=b.business.lights!==false;
+  if(businessLightState.get(b)===enabled)continue;
+  businessLightState.set(b,enabled);
+  addBuildingWindowLight(b,enabled?1:-1,dirty);
+ }
+ const {x0,z0,x1,z1}=dirty;
+ if(x1<x0||z1<z0)return;
+ writeWindowLight(x0,z0,x1,z1);
+ const w=x1-x0+1,h=z1-z0+1,size=w*h*4;
+ businessAudit.atlasUpdates++;
+ lightAudit.updatedPixels=(lightAudit.updatedPixels||0)+w*h;
+ if(realGL){
+  let upload=cityLightData;
+  if(w!==LIGHT_SIZE||h!==LIGHT_SIZE){
+   if(lightUploadScratch.length<size)lightUploadScratch=new Uint8Array(Math.max(size,Math.min(LIGHT_SIZE*LIGHT_SIZE*4,lightUploadScratch.length*2)));
+   for(let z=z0,offset=0;z<=z1;z++,offset+=w*4){
+    const begin=(z*LIGHT_SIZE+x0)*4;
+    lightUploadScratch.set(cityLightData.subarray(begin,begin+w*4),offset);
+   }
+   upload=lightUploadScratch.subarray(0,size);
+  }
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,cityLightTexture);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,x0,z0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,upload);
+  gl.activeTexture(gl.TEXTURE0);
+ }
+}
 let lastLightBuilding=undefined,lastLightPower=-1;function interiorLight(b){const power=b?.business?.lights===false?0:1;if(lastLightBuilding!==b){gl.uniform4f(loc.uInteriorBox,b?.x||0,b?.z||0,b?b.w/2:0,b?b.d/2:0);lastLightBuilding=b;}if(lastLightPower!==power){gl.uniform1f(loc.uBuildingPower,power);lastLightPower=power;}}
 // Signal infrastructure: every regulated incoming road has a facing motor signal
 // and a pair of pedestrian heads at the actual crossing. All model parts share a local frame.
@@ -257,8 +308,23 @@ function meshBlocks(data){
  return boxes;
 }
 const ranges={starts:new Int32Array(64),counts:new Int32Array(64),length:0};
+let blockRangeScene=null,blockRangeCache=null;
+function beginWorldBlockRanges(scene){
+ if(scene===blockRangeScene)blockRangeCache??=new WeakMap();
+ else{blockRangeScene=scene;blockRangeCache=null;}
+}
+function submitVisibleRanges(buf,count,submitted,plan){
+ if(submitted===count/10)return draw(buf,count);
+ renderStats.skippedTriangles+=(count/10-submitted)/3;
+ if(plan?.length)worldMeshStore.draw(resolveWorldStatic(buf),submitted*10,plan);
+}
 function drawVisible(buf,count,boxes,planes){
  if(!boxes||!count)return draw(buf,count);
+ const cached=blockRangeCache?.get(boxes);
+ if(cached?.count===count){
+  renderStats.rangeCacheHits=(renderStats.rangeCacheHits||0)+1;
+  return submitVisibleRanges(buf,count,cached.submitted,cached.plan);
+ }
  const total=count/10;
  if(ranges.starts.length<boxes.length/6){
   ranges.starts=new Int32Array(boxes.length/6);
@@ -266,7 +332,7 @@ function drawVisible(buf,count,boxes,planes){
  }
  const {starts,counts}=ranges;
  let end=-1,n=0,submitted=0;
- for(let k=0,start=0;k<boxes.length;k+=6,start+=blockVertices){
+ for(let k=0,start=0;k<boxes.length&&start<total;k+=6,start+=blockVertices){
   // Expand slightly to cover rounding during the GPU transform.
   if(!boxInFrustum(planes,boxes[k]-.02,boxes[k+1]-.02,boxes[k+2]-.02,
       boxes[k+3]+.02,boxes[k+4]+.02,boxes[k+5]+.02))continue;
@@ -276,11 +342,14 @@ function drawVisible(buf,count,boxes,planes){
   else{starts[n]=start;counts[n++]=size;}
   submitted+=size;end=start+size;
  }
- if(submitted===total)return draw(buf,count);
- renderStats.skippedTriangles+=(total-submitted)/3;
- if(!n)return;
  ranges.length=n;
- worldMeshStore.draw(resolveWorldStatic(buf),submitted*10,ranges);
+ // These draw spans depend only on the exact camera and immutable boxes.
+ // Store the numbers, never the potentially evicted GPU buffer.
+ if(blockRangeCache){
+  const plan=n&&submitted!==total?{starts:starts.slice(0,n),counts:counts.slice(0,n),length:n}:null;
+  blockRangeCache.set(boxes,{count,submitted,plan});
+ }
+ return submitVisibleRanges(buf,count,submitted,ranges);
 }
 function streetChunk(ar){
  const chunk={blocks:meshBlocks(ar),buffer:worldStaticBuffer(ar,true),count:ar.length,bounds:meshBounds(ar)};
@@ -458,7 +527,9 @@ if(b.privateHouse&&!fallback){f.privateInteriorData??=packHouseVertices(common);
  const shellTail=!(f.packedHouse||f.bootPacked)&&(b.centralRetail||b.station)?null:slice(f.shellTail);
  const extras=[];
  if(!f.exteriorFaces)appendShellGlass(extras,(b.centralRetail||b.station)?f.glassMesh.slice(0,f.exteriorGlassEnd):f.glassMesh);
- for(const d of f.doors)if(d.entry)emitDoor(d,extras);
+ f.shellDoors=f.doors.filter(d=>d.entry);
+ f.shellNoDoors=shellHead.length+(shellTail?.length||0)+extras.length;
+ for(const d of f.shellDoors)emitDoor(d,extras);
  const shell=new Float32Array(shellHead.length+(shellTail?.length||0)+extras.length);
  shell.set(shellHead);
  if(shellTail)shell.set(shellTail,shellHead.length);
@@ -598,10 +669,28 @@ function worldMeshBuffer({b,part,shell}){
  if(b.privateHouse)return privateInteriorBuffer(part);
  return retailInteriorBuffer(part);
 }
+const shellDoorMesh=[],shellDoorBuffer=gl.createBuffer();
+function shellHasMovingDoor(f){
+ return f.shellDoors.some(d=>d.open>0);
+}
+function drawShellDoors(f,track=true){
+ shellDoorMesh.length=0;
+ for(const d of f.shellDoors)emitDoor(d,shellDoorMesh);
+ if(shellDoorMesh.length){
+  uploadDynamic(shellDoorBuffer,shellDoorMesh);
+  draw(shellDoorBuffer,shellDoorMesh.length);
+  if(track)renderStats.doorUploads++;
+ }
+ return shellDoorMesh.length/30;
+}
 function drawWorldMesh(mesh,planes){
  // Furniture is generated on first use and has no vertex count before that.
  const buffer=worldMeshBuffer(mesh);
- drawVisible(buffer,mesh.count??mesh.part.count,mesh.blocks,planes);
+ const f=mesh.part;
+ if(mesh.shell&&shellHasMovingDoor(f)){
+  drawVisible(buffer,f.shellNoDoors,mesh.blocks,planes);
+  renderStats.triangles+=(f.shellNoDoors-f.shellCount)/30+drawShellDoors(f);
+ }else drawVisible(buffer,mesh.count??f.count,mesh.blocks,planes);
 }
 // The full-distance residential shell already writes opaque depth in
 // every window. The near model has transparent glass, so only use this
@@ -690,8 +779,9 @@ function cameraOccluders(eye,m,planes,inside=null){
 }
 let cameraViewCache=null;
 function sceneVisibility(eye,m,planes,inside){
- const previous=cameraViewCache,floor=player.floor||0;
- if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===cityViewDistance()&&
+ const previous=cameraViewCache,floor=player.floor||0,radius=cityViewDistance();
+ if(previous&&previous.inside===inside&&previous.floor===floor&&previous.radius===radius&&
+    previous.quality===qualityMode&&previous.adaptive===adaptiveGraphics&&
     eye.every((v,i)=>v===previous.eye[i])&&m.every((v,i)=>v===previous.matrix[i])&&
     previous.doors.every(({door,threshold,closed})=>(door.open<=threshold&&door.target===0)===closed)){
   return previous;
@@ -713,11 +803,10 @@ function sceneVisibility(eye,m,planes,inside){
   answers.set(bounds,blocked);
   return blocked;
  }
- const radius=cityViewDistance();
  const accept=chunk=>{if(!hidden(chunk.bounds))streets.push(chunk);};
  if(rustStreets)rustStreets(planes,player.x,player.z,radius*radius,accept);
  else queryStreetChunks(bounds=>visibleStreetBounds(bounds,planes,radius*radius),accept);
- cameraViewCache={inside,floor,radius,eye,matrix:m,doors,occluders,hidden,streets};
+ cameraViewCache={inside,floor,radius,quality:qualityMode,adaptive:adaptiveGraphics,eye,matrix:m,doors,occluders,hidden,streets};
  return cameraViewCache;
 }
 function projectedIntervalFits(min,max,origin,near,far,wallMin,wallMax){

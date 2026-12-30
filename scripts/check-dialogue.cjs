@@ -1,0 +1,35 @@
+// No provider calls: the request and local storage are fakes.
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const rows=new Map();
+const storage={getItem:key=>rows.get(key)||null,setItem:(key,value)=>rows.set(key,value),removeItem:key=>rows.delete(key)};
+const sandbox={setTimeout,clearTimeout,AbortController,localStorage:storage};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync('src/ai/dialogue.js','utf8'),sandbox);
+const started=[];
+const api=sandbox.modertonDialogueAI((url,request)=>new Promise(resolve=>started.push({url,request,resolve})));
+(async()=>{
+ api.configure('gemini','fake-local-test-credential',true);
+ const question={id:1,question:'Проверка диалога'};
+ const beforeSend=api.reply(question);
+ beforeSend.cancel();
+ assert.equal(await beforeSend.pending,null);
+ assert.equal(started.length,0);
+ const cancelled=api.reply(question);
+ while(!started[0])await new Promise(r=>setTimeout(r,2));
+ cancelled.cancel();
+ assert.equal(started[0].request.signal.aborted,true);
+ assert.equal(api.info().busy,false);
+ const replacement=api.reply(question);
+ cancelled.cancel();
+ while(!started[1])await new Promise(r=>setTimeout(r,2));
+ started[0].resolve({ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Устаревший ответ'}]}}]})});
+ assert.equal(await cancelled.pending,null);
+ assert.equal(api.info().busy,true);
+ started[1].resolve({ok:true,json:async()=>({candidates:[{content:{parts:[null,{thought:true,text:'Не показывать'},{text:'Готово'}]}}]})});
+ assert.equal(await replacement.pending,'Готово');
+ assert.equal(api.reply(question).cached,'Готово');
+ assert.equal(JSON.stringify(api.snapshot()).includes('fake-local-test-credential'),false);
+ console.log('Mocked dialogue regressions passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

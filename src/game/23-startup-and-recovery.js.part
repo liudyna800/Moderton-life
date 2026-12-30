@@ -1,13 +1,15 @@
 $('weatherBtn').onclick=()=>forecastPanel(false);
+cv.removeEventListener('webglcontextlost',earlyGraphicsLoss);
 let graphicsCheckpoint=false;
 function showGraphicsRecovery(saved,message){
  const recovery=$('error');recovery.style.display='grid';
- recovery.innerHTML='<div><h2>'+message+'</h2><p>'+(saved?'Прогресс сохранён.':'Автосохранение недоступно.')+'</p><button type="button" id="resumeGraphics">Перезапустить игру</button></div>';
+ recovery.innerHTML='<div><h2>'+message+'</h2><p>'+(!started?'Сохранение не изменено.':saved?'Прогресс сохранён.':'Автосохранение недоступно. Можно скачать резервную копию.')+'</p>'+(!saved&&started?'<button type="button" id="rescueGraphicsSave">Скачать сохранение</button> ':'')+'<button type="button" id="resumeGraphics">Перезапустить игру</button></div>';
  $('resumeGraphics').onclick=()=>location.reload();
+ const rescue=$('rescueGraphicsSave');if(rescue)rescue.onclick=()=>{try{exportSave();}catch{notify('Не удалось экспортировать сохранение.');}};
 }
 cv.addEventListener('webglcontextlost',event=>{
  event.preventDefault();contextLost=true;paused=true;clearPlayerInput();
- graphicsCheckpoint=save();
+ graphicsCheckpoint=!started||save();
  if(lastRender)showGraphicsRecovery(graphicsCheckpoint,'Восстановление графики');
  else window.modertonBoot?.fail('Графика отключилась во время запуска. Перезапустите игру.');
 });

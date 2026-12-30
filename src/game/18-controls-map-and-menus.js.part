@@ -60,7 +60,9 @@ const moveCodes=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','Arro
 const wantsToRun=()=>keys.ShiftLeft||keys.ShiftRight||runToggle;
 function clearPlayerInput(){
  for(const key of moveCodes)keys[key]=false;
- dragging=null;resetTouchMovement();
+ const look=dragging;dragging=null;
+ if(look)releaseControlPointer(cv,look.id);
+ resetTouchMovement();
 }
 addEventListener('keydown',e=>{
  const code=e.code;
@@ -68,7 +70,7 @@ addEventListener('keydown',e=>{
  if(e.target instanceof Element&&e.target.closest('input,select,textarea,[contenteditable]:not([contenteditable="false"])')&&code!=='Escape')return;
  if(paused){
   if(e.repeat)return;
-  if(code==='KeyP'&&document.body.classList.contains('phone-mode')){e.preventDefault();hidePanel();}
+  if(document.body.classList.contains('phone-mode')&&(code==='KeyP'||code==='Escape')){e.preventDefault();cityLife?.dismissPhone();return;}
   if(code==='Escape'){
    const close=$('inventoryClose')||$('navClose');
    if(close)close.click();
@@ -106,8 +108,55 @@ addEventListener('blur',clearPlayerInput);
 document.addEventListener('pointerlockchange',()=>{
  if(document.pointerLockElement!==cv)clearPlayerInput();
 });
-cv.addEventListener('pointerdown',e=>{if(paused||dragging)return;if(e.pointerType==='mouse'&&cv.requestPointerLock){try{const p=cv.requestPointerLock();if(p&&p.catch)p.catch(()=>{});}catch{}}dragging={id:e.pointerId,x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch{}});cv.addEventListener('pointermove',e=>{if(paused)return;if(document.pointerLockElement===cv)return;if(dragging&&e.pointerId===dragging.id){player.yaw-=(e.clientX-dragging.x)*.004;player.pitch=clamp(player.pitch-(e.clientY-dragging.y)*.003,-1.05,1.05);dragging.x=e.clientX;dragging.y=e.clientY}});cv.addEventListener('pointerup',e=>{if(dragging?.id===e.pointerId)dragging=null;});cv.addEventListener('pointercancel',e=>{if(dragging?.id===e.pointerId)dragging=null;});document.addEventListener('mousemove',e=>{if(!paused&&document.pointerLockElement===cv){player.yaw-=e.movementX*.0024;player.pitch=clamp(player.pitch-e.movementY*.0024,-1.05,1.05)}});let jid=null;function resetTouchMovement(){jid=null;joy.x=joy.y=0;$('stick').style.transform='none';$('joystick').classList.remove('engaged');}
-function jmove(e){let r=$('joystick').getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.hypot(x,y),max=r.width*.30,travel=Math.min(l/max,1),power=travel<.12?0:(travel-.12)/.88;joy.x=l?x/l*power:0;joy.y=l?y/l*power:0;$('stick').style.transform=`translate(${joy.x*max}px,${joy.y*max}px)`}$('joystick').onpointerdown=e=>{if(paused||jid!==null)return;jid=e.pointerId;$('joystick').classList.add('engaged');$('joystick').setPointerCapture(jid);jmove(e)};$('joystick').onpointermove=e=>{if(e.pointerId===jid)jmove(e)};$('joystick').onpointerup=$('joystick').onpointercancel=e=>{if(e.pointerId!==jid)return;resetTouchMovement()};$('joystick').addEventListener('lostpointercapture',e=>{if(e.pointerId===jid)resetTouchMovement();});cv.addEventListener('lostpointercapture',e=>{if(dragging?.id===e.pointerId)dragging=null;});// Secondary fingers do not reliably generate click during joystick capture.
+function captureControlPointer(el,id){try{el.setPointerCapture(id);}catch{/* Window listeners still finish this gesture. */}}
+function releaseControlPointer(el,id){try{if(el.hasPointerCapture(id))el.releasePointerCapture(id);}catch{}}
+function rotatePlayerView(dx,dy, yawScale, pitchScale){
+ if(!Number.isFinite(dx)||!Number.isFinite(dy))return;
+ player.yaw=(player.yaw-dx*yawScale)%(2*Math.PI);
+ player.pitch=clamp(player.pitch-dy*pitchScale,-1.05,1.05);
+}
+cv.addEventListener('pointerdown',e=>{
+ if(paused||dragging||e.button!==0||document.pointerLockElement===cv)return;
+ if(e.pointerType==='mouse'&&cv.requestPointerLock){try{cv.requestPointerLock()?.catch?.(()=>{});}catch{}}
+ dragging={id:e.pointerId,x:e.clientX,y:e.clientY};
+ captureControlPointer(cv,e.pointerId);
+});
+addEventListener('pointermove',e=>{
+ if(paused||document.pointerLockElement===cv||e.pointerId!==dragging?.id)return;
+ rotatePlayerView(e.clientX-dragging.x,e.clientY-dragging.y,.004,.003);
+ dragging.x=e.clientX;dragging.y=e.clientY;
+});
+document.addEventListener('mousemove',e=>{
+ if(!paused&&document.pointerLockElement===cv)rotatePlayerView(e.movementX,e.movementY,.0024,.0024);
+});
+const joystick=$('joystick'),stick=$('stick');
+let jid=null;
+function resetTouchMovement(){
+ const id=jid;jid=null;joy.x=joy.y=0;stick.style.transform='none';
+ joystick.classList.remove('engaged');
+ if(id!==null)releaseControlPointer(joystick,id);
+}
+function jmove(e){
+ const r=joystick.getBoundingClientRect(),max=r.width*.3;
+ if(!max)return;
+ const x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.hypot(x,y),travel=Math.min(l/max,1),power=Math.max(0,(travel-.12)/.88);
+ joy.x=l?x/l*power:0;joy.y=l?y/l*power:0;
+ stick.style.transform=`translate(${joy.x*max}px,${joy.y*max}px)`;
+}
+joystick.addEventListener('pointerdown',e=>{
+ if(paused||jid!==null||e.button!==0)return;
+ jid=e.pointerId;joystick.classList.add('engaged');
+ captureControlPointer(joystick,jid);jmove(e);
+});
+addEventListener('pointermove',e=>{if(!paused&&e.pointerId===jid)jmove(e);});
+function endControlPointer(e){
+ if(e.pointerId===jid)resetTouchMovement();
+ if(e.pointerId===dragging?.id)dragging=null;
+}
+for(const event of ['pointerup','pointercancel'])addEventListener(event,endControlPointer,true);
+joystick.addEventListener('lostpointercapture',endControlPointer);
+cv.addEventListener('lostpointercapture',endControlPointer);
+// Secondary fingers do not reliably generate click during joystick capture.
 function bindActionControl(id,activate){
  const button=$(id);
  let touchTime=-Infinity;
@@ -615,7 +664,7 @@ function cityMapPanel(){
  }
  canvas.onpointerdown=e=>{
   if(pointers.size>=2)return;
-  const p=canvasPosition(e);pointers.set(e.pointerId,p);canvas.setPointerCapture(e.pointerId);
+  const p=canvasPosition(e);pointers.set(e.pointerId,p);captureControlPointer(canvas,e.pointerId);
   gesture=pointers.size===2?{pinch:pinchState(),dragging:true}:{id:e.pointerId,x:p.px,y:p.py,initialX:p.px,initialY:p.py,dragging:false};
  };
  canvas.onpointermove=e=>{
