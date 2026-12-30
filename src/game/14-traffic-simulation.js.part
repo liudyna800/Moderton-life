@@ -13,7 +13,7 @@ function trafficSample(curve,s){const a=curve.pts;let lo=0,hi=a.length-1;while(h
 const trafficTurns=new Map();for(const e of trafficEdges)for(const next of e.b.out){const reverse=next.b===e.a;if(reverse&&e.b.out.length>1)continue;const a=e.p1,d=next.p0,handle=reverse?13.1:Math.abs(e.dx*next.dx+e.dz*next.dz)>.9?6.5:8.8;trafficTurns.set(e.id+':'+next.id,trafficCurve(a,{x:a.x+e.dx*handle,z:a.z+e.dz*handle},{x:d.x-next.dx*handle,z:d.z-next.dz*handle},d));}
 // All heads and admission decisions share this one controller. Long pedestrian window,
 // followed by clearance; an occupied crossing extends all-red rather than displaying false green.
-function trafficScheduledSignal(n){const t=(trafficClock+n.offset)%48;if(t<7)return {axis:'z',color:'green',left:7-t};if(t<9)return {axis:'z',color:'yellow',left:9-t};if(t<10)return {axis:null,color:'red',left:10-t};if(t<17)return {axis:'x',color:'green',left:17-t};if(t<19)return {axis:'x',color:'yellow',left:19-t};if(t<20)return {axis:null,color:'red',left:20-t};if(t<44)return {axis:'ped',color:'green',left:44-t};return {axis:null,color:'red',left:48-t};}
+function trafficScheduledSignal(n){const t=((trafficClock+n.offset)%48+48)%48;if(t<7)return {axis:'z',color:'green',left:7-t};if(t<9)return {axis:'z',color:'yellow',left:9-t};if(t<10)return {axis:null,color:'red',left:10-t};if(t<17)return {axis:'x',color:'green',left:17-t};if(t<19)return {axis:'x',color:'yellow',left:19-t};if(t<20)return {axis:null,color:'red',left:20-t};if(t<44)return {axis:'ped',color:'green',left:44-t};return {axis:null,color:'red',left:48-t};}
 function trafficSignal(n){
  const sig=trafficScheduledSignal(n);
  if(n.out.length<3)return sig;
@@ -32,15 +32,15 @@ function trafficNearNode(p){let best=null,d=11;for(const n of trafficNodes){cons
 function trafficLanePose(e,s){return {x:e.p0.x+e.dx*s,z:e.p0.z+e.dz*s,yaw:e.yaw};}
 const trafficPoseMemo=new WeakMap();
 function trafficCarPose(c){const a=trafficPoseMemo.get(c);if(a&&a.mode===c.mode&&a.s===c.s&&a.curve===c.curve&&a.edge===c.edge&&a.slot===c.slot)return a.pose;const pose=c.mode==='parked'?{x:c.slot.x,z:c.slot.z,yaw:-Math.PI/2}:c.curve?trafficSample(c.curve,c.s):trafficLanePose(c.edge,c.s);trafficPoseMemo.set(c,{mode:c.mode,s:c.s,curve:c.curve,edge:c.edge,slot:c.slot,pose});return pose;}
-function trafficPlan(c,goal){
+function trafficPlan(c,goal,goalEdge=null){
  // Snapshot congestion once, rather than scanning 100 vehicles at every graph edge.
  const counts=new Map();for(const car of cars){const e=car.mode==='lane'?car.edge:car.mode==='turn'?car.next:null;if(e)counts.set(e,(counts.get(e)||0)+1);}
- const first=c.edge,heap=[],best=new Map([[first.id,0]]);
+ const first=c.edge,heap=[],best=new Map();
  function push(a){let i=heap.length;heap.push(a);while(i){const p=(i-1)>>1;if(heap[p].cost<=a.cost)break;heap[i]=heap[p];i=p;}heap[i]=a;}
  function pop(){const root=heap[0],tail=heap.pop();if(heap.length){let i=0;while(i*2+1<heap.length){let j=i*2+1;if(j+1<heap.length&&heap[j+1].cost<heap[j].cost)j++;if(heap[j].cost>=tail.cost)break;heap[i]=heap[j];i=j;}heap[i]=tail;}return root;}
  push({node:first.b,prev:first,cost:0,parent:null});
- while(heap.length){const a=pop();if(a.cost!==best.get(a.prev.id))continue;
-  if(a.node===goal&&a.parent){const path=[];for(let p=a;p.parent;p=p.parent)path.push(p.prev);return path.reverse();}
+ while(heap.length){const a=pop();if(a.parent&&a.cost!==best.get(a.prev.id))continue;
+  if(a.parent&&(goalEdge?a.prev===goalEdge:a.node===goal)){const path=[];for(let p=a;p.parent;p=p.parent)path.push(p.prev);return path.reverse();}
   for(const e of a.node.out){if(!trafficTurns.has(a.prev.id+':'+e.id))continue;
    const cost=a.cost+e.len+13+(counts.get(e)||0)*9;if(cost>=(best.get(e.id)??Infinity))continue;
    best.set(e.id,cost);push({node:e.b,prev:e,cost,parent:a});
@@ -48,7 +48,21 @@ function trafficPlan(c,goal){
  }return [];
 }
 function trafficLaneCount(e){return cars.reduce((n,c)=>n+Number(c.edge===e&&c.mode==='lane'||c.next===e&&c.mode==='turn'),0);}
-function trafficChoose(c){if(c.slot&&c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}let goal=c.slot?parkingEdge.a:null;if(!goal){const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);const local=(c.id>=50&&c.id<66||c.id>=66&&c.id%3===0)?choices.filter(n=>Math.abs(n.z)>90||n.x< -90||n.x>180):[];const pool=local.length&&trafficRandom(c)<.8?local:choices;goal=pool[Math.floor(trafficRandom(c)*pool.length)]||trafficNodes[0];}let plan=trafficPlan(c,goal);if(c.slot&&goal===parkingEdge.a)plan.push(parkingEdge);c.plan=plan;trafficAudit.routeChoices++;}
+function trafficChoose(c){
+ if(c.slot){
+  if(c.edge===parkingEdge&&parkingEdge.p0.x-(c.slot.x+10)>=c.s-.03){c.plan=[];return;}
+  // Reaching the node isn't enough: arriving from the west would then require
+  // a prohibited U-turn. Plan all the way onto the westbound parking lane.
+  c.plan=trafficPlan(c,parkingEdge.b,parkingEdge);
+ }else{
+  const choices=trafficNodes.filter(n=>n.out.length>1&&dist(n,c.edge.b)>65);
+  const local=(c.id>=50&&c.id<66||c.id>=66&&c.id%3===0)?choices.filter(n=>Math.abs(n.z)>90||n.x< -90||n.x>180):[];
+  const pool=local.length&&trafficRandom(c)<.8?local:choices;
+  const goal=pool[Math.floor(trafficRandom(c)*pool.length)]||trafficNodes[0];
+  c.plan=trafficPlan(c,goal);
+ }
+ trafficAudit.routeChoices++;
+}
 function trafficNext(c){let e=c.plan[0];if(!e||e.a!==c.edge.b||!trafficTurns.has(c.edge.id+':'+e.id)){trafficChoose(c);e=c.plan[0];}return e&&e.a===c.edge.b&&trafficTurns.has(c.edge.id+':'+e.id)?e:c.edge.b.out.filter(n=>trafficTurns.has(c.edge.id+':'+n.id)).sort((a,b)=>trafficLaneCount(a)-trafficLaneCount(b)||a.id-b.id)[0];}
 const suburbanTrafficEdges=trafficEdges.filter(e=>Math.abs(e.a.z)>90||Math.abs(e.b.z)>90||e.a.x< -90||e.b.x< -90||e.a.x>180||e.b.x>180);
 const cityTrafficEdges=trafficEdges.filter(e=>!suburbanTrafficEdges.includes(e));
@@ -158,8 +172,19 @@ function trafficMove(c,ds){if(!ds){c.actualSpeed=0;c.brake=true;return;}const ol
   depthB<=depthA+.00001&&dist(b,q)>dist(a,q)+.00001;
  return !separating(previous,before,mid,half)||after>0&&!separating(mid,half,pose,after);})){c.actualSpeed=0;c.brake=true;trafficAudit.bodyStops=(trafficAudit.bodyStops||0)+1;return;}const walkers=c.mode==='parkIn'||c.mode==='parkOut'?nearbyActors(pose.x,pose.z,0,4).concat(player.floor===0?[player]:[]):trafficPedestrians(pose,4);if(walkers.some(p=>!p.liftRide&&(trafficPointInCar(p,pose)||trafficPointInCar(p,mid)))){c.actualSpeed=0;c.brake=true;trafficAudit.pedBodyStops=(trafficAudit.pedBodyStops||0)+1;return;}c.s+=ds;c.roll=(c.roll+ds/.345)%(2*Math.PI);}
 
-function trafficReserveParking(c){if(c.slot||trafficClock<c.nextMeal||!publicHours(mcdonalds)||minutes>mcdonalds.business.close-25)return;const slot=trafficParking.find(p=>!p.owner);if(!slot)return;slot.owner=c;c.slot=slot;trafficChoose(c);}
-function trafficParkCurve(c,leaving){const p=c.slot,z=47.4;return leaving?trafficCurve(p,{x:p.x-3.1,z:p.z},{x:p.x-5.9,z},{x:p.x-10,z}):trafficCurve({x:p.x+10,z},{x:p.x+6.2,z},{x:p.x+3.4,z:p.z},p);}
+const maxParkingReservationTime=270;
+function trafficReserveParking(c){
+ if(c.slot||trafficClock<c.nextMeal||!publicHours(mcdonalds)||minutes>mcdonalds.business.close-25)return;
+ const slot=trafficParking.find(p=>!p.owner);if(!slot)return;
+ slot.owner=c;c.slot=slot;c.parkingDeadline=trafficClock+maxParkingReservationTime;trafficChoose(c);
+}
+function trafficParkCurve(c,leaving){
+ const p=c.slot,z=47.4,handle=2.3;
+ // Stay inside the paved opening before moving laterally; the old curve put
+ // the front wheels up on the two raised ends of the parking bay.
+ return leaving?trafficCurve(p,{x:p.x-handle,z:p.z},{x:p.x-handle,z},{x:p.x-10,z}):
+  trafficCurve({x:p.x+10,z},{x:p.x+handle,z},{x:p.x+handle,z:p.z},p);
+}
 function trafficParkingClear(c,leaving){
  const x=c.slot.x+(leaving?-5:5);
  if(trafficParking.some(p=>p.owner!==c&&['parkIn','parkOut'].includes(p.owner?.mode)))return false;
@@ -167,7 +192,7 @@ function trafficParkingClear(c,leaving){
 }
 function cancelParkingReservation(c){
  if(c.slot?.owner===c)c.slot.owner=null;
- c.slot=null;c.parkingWait=0;c.nextMeal=trafficClock+28+c.id%13;
+ c.slot=null;c.parkingWait=0;c.parkingDeadline=0;c.nextMeal=trafficClock+28+c.id%13;
  trafficChoose(c);trafficAudit.parkingRetries=(trafficAudit.parkingRetries||0)+1;
 }
 function parkingFootprintDepth(p,car,margin=.24){
@@ -282,6 +307,9 @@ function retreatTurn(c,dt){
  }
 }
 function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if(!c.visitor&&c.parkWait>0){c.parkWait-=dt;return;}if(!c.visitor&&c.returnReady&&trafficParkingClear(c,true)){c.mode='parkOut';c.curve=trafficParkCurve(c,true);c.s=0;c.mergeS=parkingEdge.p0.x-(c.slot.x-10);c.returnReady=false;trafficAudit.departures++;}return;}
+ // Never cancel a maneuver in progress: clear the physically occupied bay
+ // in the normal way. Only a remote reservation is eligible to expire.
+ if(c.mode==='lane'&&c.slot&&(!publicHours(mcdonalds)||c.parkingDeadline>0&&trafficClock>=c.parkingDeadline))cancelParkingReservation(c);
  if(backOffForRetreat(c,dt))return;
  if(c.mode==='turn'){
   const n=c.edge.b,pedestrianPhase=n.out.length>=3&&trafficScheduledSignal(n).axis==='ped';
@@ -324,7 +352,7 @@ function advanceCar(c,dt){if(c.mode==='parked'){c.actualSpeed=0;c.brake=false;if
    if(canRetreatTurn(c))c.retreating=true;else makeRoomForRetreat(c);
   }
  }
- if(c.curve&&c.s>=c.curve.len-.001){if(c.mode==='turn'){const n=c.edge.b;if(n.owner===c)n.owner=null;c.edge=c.next;c.next=null;c.curve=null;c.s=0;c.mode='lane';}else if(c.mode==='parkIn'){c.curve=null;c.mode='parked';c.s=0;c.actualSpeed=0;c.parkWait=1.1;trafficAudit.parking++;beginTrafficVisit(c);}else if(c.mode==='parkOut'){c.edge=parkingEdge;c.s=c.mergeS;c.mode='lane';c.curve=null;c.slot.owner=null;c.slot=null;c.plan=[];c.nextMeal=trafficClock+95+c.id%55;trafficAudit.merges++;}}}
+ if(c.curve&&c.s>=c.curve.len-.001){if(c.mode==='turn'){const n=c.edge.b;if(n.owner===c)n.owner=null;c.edge=c.next;c.next=null;c.curve=null;c.s=0;c.mode='lane';}else if(c.mode==='parkIn'){c.curve=null;c.mode='parked';c.s=0;c.actualSpeed=0;c.parkWait=1.1;trafficAudit.parking++;beginTrafficVisit(c);}else if(c.mode==='parkOut'){c.edge=parkingEdge;c.s=c.mergeS;c.mode='lane';c.curve=null;c.slot.owner=null;c.slot=null;c.parkingDeadline=0;c.plan=[];c.nextMeal=trafficClock+95+c.id%55;trafficAudit.merges++;}}}
 function trafficWalkBlocked(x,z,a){const q={x,z};for(const c of nearbyTrafficCars(q,3.1)){const p=trafficCarPose(c);if(!trafficPointInCar(q,p,.20))continue;if(a&&trafficPointInCar(a,p,.20)&&dist(q,p)>dist(a,p)+.001)continue;return true;}return false;}
 function trafficPedestrianBlock(n,p){
  if(n.floor||n.liftRide||onRoad(n.x,n.z)||!onRoad(p.x,p.z))return null;
@@ -994,8 +1022,29 @@ function trafficFinishCrossing(n,dt){
  return true;
 }
 function trafficGuest(c){const n={id:10000+c.id,name:'Гость · водитель '+(c.id+1),color:rgb(['657e8e','765f52','65745c','3e4c66'][c.id%4]),skin:rgb(['bf9473','936b51','d1a88d','b67e59'][c.id%4]),x:c.slot.x,z:c.slot.z+2.0,floor:0,angle:Math.PI/2,speed:1.35+c.id%4*.09,phase:0,life:{returnHome:false},work:{building:null},path:[],task:null,seated:null,arrived:false,stage:'order',wait:0,retry:0,stuck:0,state:'Приехал из другого города',car:c,paid:false,ate:false};n.appearance=citizenProfile(n,c.id+401);n.appearance.hair=rgb(['3b302b','604b37','342b29','6e5039'][c.id%4]);n.pose={x:n.x,z:n.z,heading:n.angle,walk:0,phase:n.appearance.phase,ground:actorGround(n)};n.civilianAppearance=n.appearance;citizenModels.set(n,[[],[]]);return n;}
-function trafficGuestPlan(n,stage){const b=mcdonalds;let task=null;if(stage==='order'||stage==='pickup'){if(!publicHours(b))return false;const pts=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i}));const p=pts.find(p=>mcdServer(p.service)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p));if(!p)return false;task={b,f:0,point:p,mode:'mcdOrder',state:stage==='order'?'Заказывает еду':'Забирает заказ'};}else if(stage==='wait'){const pts=servicePoints(b,'mcdPickup').filter(p=>stationFree(n,{b,f:0},p)).sort((a,c)=>dist(n,a)-dist(n,c));if(!pts.length)return false;task={b,f:0,point:pts[0],mode:'mcdOrder',state:'Ждёт приготовления заказа'};}else if(stage==='meal'){if(!publicHours(b))return false;const seat=b.tables.filter(t=>t.f===0).flatMap(t=>t.seats).find(s=>stationFree(n,{b,f:0},s.point));if(!seat)return false;task={b,f:0,point:{...seat.point,diningSeat:seat},mode:'mcdMeal',state:'Ест в McDonald’s'};}else{task={b:null,f:0,point:{x:n.car.slot.x,z:n.car.slot.z+2.0},mode:'return',state:'Возвращается к автомобилю'};}
- const p=planCitizen(n,task);if(!p)return false;n.task=task;n.path=p.length?p:[{x:task.point.x,z:task.point.z}];n.stage=stage;n.arrived=false;n.wait=0;n.nextSeatTry=0;n.stuck=0;n.retry=0;n.state=task.state;return true;}
+function trafficGuestPlan(n,stage){
+ const b=mcdonalds;let tasks=[];
+ if(stage==='order'||stage==='pickup'){
+  if(!publicHours(b))return false;
+  const points=[-4.6,-1.6,1.6,4.6].map((x,i)=>({x:b.x+x,z:b.z+.78,service:i}));
+  tasks=points.filter(p=>mcdServer(p.service)&&!blocked(p.x,p.z,{...p,floor:0},true)&&stationFree(n,{b,f:0},p))
+   .map(point=>({b,f:0,point,mode:'mcdOrder',state:stage==='order'?'Заказывает еду':'Забирает заказ'}));
+ }else if(stage==='wait'){
+  const points=servicePoints(b,'mcdPickup').filter(p=>stationFree(n,{b,f:0},p)).sort((a,c)=>dist(n,a)-dist(n,c));
+  tasks=points.slice(0,6).map(point=>({b,f:0,point,mode:'mcdOrder',state:'Ждёт приготовления заказа'}));
+ }else if(stage==='meal'){
+  if(!publicHours(b))return false;
+  const seats=b.tables.filter(t=>t.f===0).flatMap(t=>t.seats).filter(s=>stationFree(n,{b,f:0},s.point));
+  tasks=seats.sort((a,c)=>dist(n,a.point)-dist(n,c.point)).slice(0,8)
+   .map(seat=>({b,f:0,point:{...seat.point,diningSeat:seat},mode:'mcdMeal',state:'Ест в McDonald’s'}));
+ }else tasks=[{b:null,f:0,point:{x:n.car.slot.x,z:n.car.slot.z+2.0},mode:'return',state:'Возвращается к автомобилю'}];
+ for(const task of tasks){
+  const p=planCitizen(n,task);if(!p)continue;
+  n.task=task;n.path=p.length?p:[{x:task.point.x,z:task.point.z}];
+  n.stage=stage;n.arrived=false;n.wait=0;n.nextSeatTry=0;n.stuck=0;n.retry=0;n.state=task.state;return true;
+ }
+ return false;
+}
 function beginTrafficVisit(c){if(!publicHours(mcdonalds)){c.returnReady=true;return;}const n=trafficGuest(c);c.visitor=n;trafficVisitors.push(n);updateCrowdCell(n);trafficGuestPlan(n,'order');}
 function endTrafficVisit(n){const c=n.car;if(n.paid&&!n.ate)c.driverWallet+=citizenMenu[n.dish]?.price||0;releaseGates(n);const idx=trafficVisitors.indexOf(n);if(idx>=0)trafficVisitors.splice(idx,1);n.liftRide=true;updateCrowdCell(n);const cache=gpuCitizens.get(n);if(cache)for(const models of cache)for(const m of models)if(m)releaseCitizenMesh(m);gpuCitizens.delete(n);citizenModels.delete(n);c.visitor=null;c.returnReady=true;c.parkWait=1;}
 function trafficVisitorTick(n,dt){
@@ -1005,7 +1054,7 @@ function trafficVisitorTick(n,dt){
   if(!last||dist(n,last)>.75)n.returnProgress={x:n.x,z:n.z,at:trafficClock};
   else if(trafficClock-last.at>80&&!onRoad(n.x,n.z)){endTrafficVisit(n);return;}
  }if(!publicHours(mcdonalds)&&n.stage!=='return'){n.seated=null;releaseGates(n);n.path=[];n.task=null;n.arrived=false;n.stage='return';}if(n.arrived){n.wait+=dt;
- if(n.stage==='order'&&n.wait>4){if(!n.paid){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}const choices=citizenMenu.map((dish,i)=>({dish,i})).filter(v=>v.dish.price<=n.car.driverWallet).sort((a,b)=>Math.abs(a.dish.food-(90-n.car.driverFood))-Math.abs(b.dish.food-(90-n.car.driverFood)));const item=choices[0];if(!item){n.arrived=false;n.task=null;n.stage='return';return;}n.car.driverWallet-=item.dish.price;n.dish=item.i;n.paid=true;n.readyAt=trafficClock+10+n.car.id%9;trafficAudit.orders++;venueAudit.orders++;cityAudio?.event('register',n,'people',.7,10);}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'wait'))return;if(trafficClock>=(n.readyAt||0)&&trafficGuestPlan(n,'pickup'))return;}}
+ if(n.stage==='order'&&n.wait>4){if(!n.paid){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}const choices=citizenMenu.map((dish,i)=>({dish,i})).filter(v=>v.dish.price<=n.car.driverWallet).sort((a,b)=>Math.abs(a.dish.food-(90-n.car.driverFood))-Math.abs(b.dish.food-(90-n.car.driverFood)));const item=choices[0];if(!item){n.arrived=false;n.task=null;n.stage='return';return;}n.car.driverWallet-=item.dish.price;n.dish=item.i;n.paid=true;n.readyAt=trafficClock+10+n.car.id%9;trafficAudit.orders++;venueAudit.orders++;cityAudio?.event('register',n,'people',.7,10);}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficClock>=(n.readyAt||0)&&trafficGuestPlan(n,'pickup'))return;if(trafficGuestPlan(n,'wait'))return;}}
  else if(n.stage==='wait'&&trafficClock>=(n.readyAt||0)){if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'pickup'))return;}}
  else if(n.stage==='pickup'&&n.wait>2){if(!n.collected){if(!mcdServer(n.task?.point?.service)){n.arrived=false;n.task=null;n.retry=1;return;}n.collected=true;serviceAudit.pickups++;}if(n.wait>=(n.nextSeatTry||0)){n.nextSeatTry=n.wait+1.5;if(trafficGuestPlan(n,'meal'))return;}}
  else if(n.stage==='meal'&&n.wait>20+n.car.id%9){if(!n.ate){n.car.driverFood=clamp(n.car.driverFood+(citizenMenu[n.dish]?.food||25),0,100);n.ate=true;trafficAudit.meals++;venueAudit.meals++;cityAudio?.event('dish',n,'people',.65,9);}n.seated=null;if(trafficGuestPlan(n,'return'))return;n.arrived=false;n.task=null;n.stage='return';}
@@ -1026,7 +1075,7 @@ function trafficSnapshot(){
  return {clock:trafficClock,cars:cars.map(c=>({
   id:c.id,edge:c.edge.id,next:c.next?.id??null,s:c.s,mode:c.mode,slot:c.slot?.id??null,
   actualSpeed:c.actualSpeed,roll:c.roll,rng:c.rng,nextMeal:c.nextMeal,wallet:c.driverWallet,food:c.driverFood,
-  returnReady:c.returnReady,parkWait:c.parkWait,parkingWait:c.parkingWait,plan:c.plan.map(e=>e.id),
+  returnReady:c.returnReady,parkWait:c.parkWait,parkingWait:c.parkingWait,parkingDeadline:c.parkingDeadline,plan:c.plan.map(e=>e.id),
   retreating:c.retreating,turnStopped:c.turnStopped,reentryAt:c.reentryAt,retryRetreatAt:c.retryRetreatAt,
   holdingForWalkers:c.holdingForWalkers,backoff:c.turnBackoff?{owner:c.turnBackoff.owner.id,target:c.turnBackoff.target}:null,
   guest:c.visitor?{
@@ -1073,7 +1122,11 @@ function restoreTraffic(data){
    plan:(Array.isArray(v.plan)?v.plan.slice(0,trafficEdges.length):[]).filter(Number.isInteger).map(i=>trafficEdges[i]).filter(Boolean)
   });
   c.smoke.length=0;c.emit=0;
-  if(slot&&!slot.owner){c.slot=slot;slot.owner=c;}
+  c.parkingDeadline=0;
+  if(slot&&!slot.owner){
+   c.slot=slot;slot.owner=c;
+   c.parkingDeadline=safeCitizenNumber(v.parkingDeadline,trafficClock+maxParkingReservationTime,0,trafficClock+maxParkingReservationTime);
+  }
   if(v.mode==='turn'&&Number.isInteger(v.next)&&!edge.b.owner){
    const curve=trafficTurns.get(edge.id+':'+v.next);
    if(curve){

@@ -467,11 +467,11 @@ function puddleVP(view,waterHeight){
 }
 // Draw dynamic objects into the reflected scene without advancing animation or
 // overwriting the visibility lists used by the main render pass.
-function drawPuddleActors(reflected,planes){
+function drawPuddleActors(planes,dt){
  gl.uniform1f(loc.uVehicle,1);
  for(const c of cars){
   const p=carPosition(c),distance=dist(p,player);
-  if(distance>66||!carVisible(p,reflected))continue;
+  if(distance>66||!inFrustum(vehicleBounds(p),planes))continue;
   const mesh=getVehicle(c,distance<30?0:1);
   gl.uniform4f(loc.uCarPose,p.x,roadY,p.z,p.yaw);
   draw(mesh.body.buf,mesh.body.count);
@@ -485,21 +485,23 @@ function drawPuddleActors(reflected,planes){
  citizenFaceUniform.fill(0);
  gl.uniform4fv(loc.uFace,citizenFaceUniform);
  gl.uniform2f(loc.uEyeMotion,0,0);
- for(const n of npcs.concat(trafficVisitors)){
+ for(let i=0;i<npcs.length+trafficVisitors.length;i++){
+  const n=i<npcs.length?npcs[i]:trafficVisitors[i-npcs.length];
   if(n.liftRide)continue;
   const distance=dist(n,player);
   if(distance>66||buildingAt(n))continue;
-  const x=n.pose.rx??n.x,z=n.pose.rz??n.z,y=n.pose.ground;
-  if(!Number.isFinite(y)||!boxInFrustum(planes,x-1.4,y-.4,z-1.4,x+1.4,y+2.8,z+1.4))continue;
+  const y=actorGround(n),x=n.x,z=n.z;
+  if(!boxInFrustum(planes,x-1.9,y-.4,z-1.9,x+1.9,y+2.8,z+1.9))continue;
+  updateHumanPoseForFrame(n,dt,y);
   const lod=distance<18?1:2;
-  const mesh=gpuHuman(n,lod),bones=actorBones(n,n.pose,distance<26);
+  const mesh=gpuHuman(n,lod),bones=actorBones(n,n.pose,false);
   gl.uniform4fv(loc['uBones[0]'],bones);
   draw(mesh.buf,mesh.count);
  }
  gl.uniform1f(loc.uActor,0);
  interiorLight(null);
 }
-function drawPuddlePlane(target,height,atm,view,eye){
+function drawPuddlePlane(target,height,atm,view,eye,dt){
  const reflected=puddleVP(view,height),planes=frustum(reflected);
  gl.bindFramebuffer(gl.FRAMEBUFFER,target.frame);gl.viewport(0,0,target.w,target.h);
  gl.clearColor(...atm.fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -512,10 +514,12 @@ function drawPuddlePlane(target,height,atm,view,eye){
  for(const b of buildings){
   if(dist(b,player)>84||(b.floors.length>1&&!inFrustum(renderBoundsFor(b),planes)))continue;
   for(const f of b.floors)if(inFrustum(f.bounds,planes)){
-   interiorLight(b);draw(f.shellBuffer,f.shellCount);
+   interiorLight(b);
+   if(shellHasMovingDoor(f)){draw(f.shellBuffer,f.shellNoDoors);drawShellDoors(f,false);}
+   else draw(f.shellBuffer,f.shellCount);
   }
  }
- interiorLight(null);drawPuddleActors(reflected,planes);drawSky(atm,true);
+ interiorLight(null);drawPuddleActors(planes,dt);drawSky(atm,true);
 }
 let streetContactTexture=null;
 function buildStreetContactMap(size){
@@ -559,7 +563,7 @@ function bindRainMirrorUniforms(){
  gl.uniform2f(loc.uMirrorTexel,rainMirror.texelX,rainMirror.texelY);
  gl.uniform4f(loc.uRainMirror,rainMirror.mode,rainMirror.x,rainMirror.y,weather.rain);
 }
-function renderPuddleMirror(atm,view,eye,inside,now,planes){
+function renderPuddleMirror(atm,view,eye,inside,now,planes,dt){
  if(!supportsRainMirror)return;
  rainMirror.mode=rainMirror.x=rainMirror.y=0;
  bindRainMirrorUniforms();
@@ -606,8 +610,8 @@ function renderPuddleMirror(atm,view,eye,inside,now,planes){
   setWorldFrameUniforms(atm,view,eye,inside);
   bindSunShadowUniforms(atm,now);
   gl.uniform1i(loc.uPuddleScene,6);gl.uniform1i(loc.uWalkMirror,7);
-  if(road)drawPuddlePlane(road,roadY,atm,view,eye);
-  if(walk)drawPuddlePlane(walk,paveY,atm,view,eye);
+  if(road)drawPuddlePlane(road,roadY,atm,view,eye,dt);
+  if(walk)drawPuddlePlane(walk,paveY,atm,view,eye,dt);
  }finally{
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,cv.width,cv.height);
   bindWorldProgram(normalProgram);

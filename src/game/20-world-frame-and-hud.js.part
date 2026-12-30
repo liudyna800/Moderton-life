@@ -146,6 +146,9 @@ function frame(now){
     gl.useProgram(prog);
     gl.viewport(0,0,cv.width,cv.height);
     gl.depthMask(true);
+    gl.colorMask(true,true,true,true);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.disable(gl.BLEND);
     gl.activeTexture(gl.TEXTURE0);
     lastLightBuilding=undefined;lastLightPower=-1;
@@ -209,6 +212,7 @@ function runFrame(now){
   else if(adaptiveResolution.sample(now))resize();
  }
  residentFrame++;
+ if(!paused)citizenRenderTime=now;
  if(paused)resetFrameMeter();
  else if(frameMeter&&measureStart&&now>last)frameIntervals.push(now-last);
  const elapsedFrame=clamp((now-last)/1000,0,.25);
@@ -233,10 +237,11 @@ advanceResidents(mobile?elapsedFrame:dt,false);
 const trafficStart=performance.now();trafficUpdate(dt);trafficCpuMs=trafficCpuMs*.9+(performance.now()-trafficStart)*.1;animateDoors(dt);cityAudio?.tick(dt);churchConcertAudio.tick(dt);cityLife?.tick(dt);if(!saveT)saveT=now;if(now-saveT>=12000){saveT=now;queueAutosave()}}const visualMinutes=updateVisualClock(minutes,now);let atm=atmosphere(visualMinutes);atm.clock=visualMinutes;atm.direct*=1-.73*weather.cloud;atm.fog=atm.fog.map((c,i)=>c*(1-.45*weather.cloud)+[.37,.44,.50][i]*(.14+.86*atm.daylight)*.45*weather.cloud);let sunlight=atm.daylight,fog=atm.fog;updateSunShadow(atm,now);let inside=buildingAt(player),eye=[player.x,actorGround(player)+1.67+jumpHeight+Math.sin(bob)*.025,player.z],m=vp(eye,player.yaw,player.pitch);setWorldFrameUniforms(atm,m,eye,inside);
 const planes=frustum(m);
 renderPassStats.skippedMirrors=0;renderPassStats.waterCopyPixels=0;renderPassStats.skySkipped=false;
-const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,planes);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
+const mirrorStart=performance.now();renderPuddleMirror(atm,m,eye,inside,now,planes,dt);mirrorCpuMs=mirrorCpuMs*.9+(performance.now()-mirrorStart)*.1;
 const bloomActive=beginBloom();gl.clearColor(...fog,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const worldStart=performance.now();retailRenderAudit.shellDraws=retailRenderAudit.fullDraws=retailRenderAudit.hiddenSections=retailRenderAudit.hiddenTriangles=0;renderStats={skippedTriangles:0,chunks:0,floors:0,triangles:0,doorUploads:0,occludedFloors:0,occludedTriangles:0,roomsDrawn:0,roomsCulled:0,roomTrianglesSkipped:0};if(!fallback){
-const visibleFloors=[],{occluders,hidden,streets}=sceneVisibility(eye,m,planes,inside);
+const visibleFloors=[],visibility=sceneVisibility(eye,m,planes,inside),{occluders,hidden,streets}=visibility;
+beginWorldBlockRanges(visibility);
 const rigidProgram=fastMode&&fixedWorldProgram||rigidWorldProgram;
 const animatedProgram=rigidProgram?prog:null;
 if(animatedProgram){
@@ -307,7 +312,7 @@ renderStats.triangles-=renderStats.skippedTriangles;
   lastLightBuilding=undefined;lastLightPower=-1;
  }
 }
-interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(m,planes,hidden);renderTrafficSignals(planes);worldCpuMs=worldCpuMs*.9+(performance.now()-worldStart)*.1;const actorStart=performance.now();renderHumans(dt,m,planes,hidden);actorCpuMs=actorCpuMs*.9+(performance.now()-actorStart)*.1;interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();renderPassStats.skySkipped=mobile&&cameraDepthMask.fullyCovered();
+interiorLight(null);if(!fastMode){drawGraffiti(planes,m,atm,eye);dynamic(dt);}renderDoors(visibleFloors);interiorLight(null);renderVehicles(planes,hidden,1-atm.daylight);renderTrafficSignals(planes);worldCpuMs=worldCpuMs*.9+(performance.now()-worldStart)*.1;const actorStart=performance.now();renderHumans(dt,planes,hidden);actorCpuMs=actorCpuMs*.9+(performance.now()-actorStart)*.1;interiorLight(null);renderStreetActions(planes);renderCityDetails(planes);cityLife?.renderLitter();renderPassStats.skySkipped=mobile&&cameraDepthMask.fullyCovered();
 if(!renderPassStats.skySkipped)drawSky(atm);
 renderFountainSurface(atm,m,eye,bloomActive,planes,hidden);
 // Only nearby contact shadows, blended after opaque objects.

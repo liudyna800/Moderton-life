@@ -20,7 +20,12 @@ function gateClearIn(b){return entryPoint(b,-1.85);}
 function gateClearOut(b){return entryPoint(b,1.95);}
 function gateAcquire(n,p){const b=p.gate;if(p.direction==='in'&&!businessEntry(b,n))return false;if(p.direction==='in'&&b.business?.phase==='closed'&&n===b.business.keeper){setBusinessPhase(b,'staff',n);refreshBusinessLighting();}let owner=gateOwners.get(b);if(owner&&(!owner.path.some(q=>q.gate===b&&q.kind==='gateEnd')||owner.liftRide||dist(owner,entryPoint(b))>4.5)){gateOwners.delete(b);owner=null;stabilityAudit.gateExpirations++;}if(owner&&owner!==n)return false;
  if(n.gateRequest?.b!==b||n.gateRequest?.direction!==p.direction)n.gateRequest={b,direction:p.direction,at:speechClock};
- const ready=[...gateTrips(b,'out',n),...gateTrips(b,'in',n)].filter(a=>a.path[0]?.kind==='gateStart'&&dist(a,a.path[0])<.28);
+ // A walker near a slot is not necessarily ready: furniture or a person may still block its approach.
+ // Match the gateStart arrival radius used by the movement loop; a denied entrant cannot hold up exits.
+ const ready=[...gateTrips(b,'out',n),...gateTrips(b,'in',n)].filter(a=>{
+  const first=a.path[0];return first?.kind==='gateStart'&&first.gate===b&&dist(a,first)<.065&&
+   (first.direction!=='in'||businessEntry(b,a));
+ });
  const outranks=a=>{const other=a.path[0],at=a.gateRequest?.b===b?a.gateRequest.at:speechClock,age=speechClock-n.gateRequest.at,otherAge=speechClock-at;const own=age+(p.direction==='out'?4:0),theirs=otherAge+(other.direction==='out'?4:0);return theirs>own+.001||Math.abs(theirs-own)<=.001&&a.id<n.id;};
  if(ready.some(outranks))return false;
  // Never initiate an inward crossing while another person is in the doorway.

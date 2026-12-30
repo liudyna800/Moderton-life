@@ -790,11 +790,26 @@ for(const [x,z,w,d] of [[112.5,-82,25,4],[157.5,-67.5,25,25],[157.5,-22.5,25,25]
  }
 }
 for(const p of suburbRoadRects){roadRect(p.x,p.z,p.w,p.d);suburbLanes.push(p);}
+// The street mesh is emitted before suburban shops. Reserve their plots now;
+// otherwise the north curb lamp winds up through the rear shelf and roof.
+const suburbGrocerySites=[[-157.5,-22.5],[202.5,22.5],[-22.5,-157.5],[22.5,157.5]]
+ .filter(([x,z])=>suburbBlocks.some(p=>p.x===x&&p.z===z))
+ .map(([x,z])=>({x,z:z-12.5}));
+function suburbanLampClear(x,z){
+ return suburbAt(x,z)&&!suburbRoadAt(x,z)&&!mainRoadAt(x,z)&&!civicRoadAt(x,z)&&
+  !buildings.some(b=>Math.abs(x-b.x)<b.w/2+1&&Math.abs(z-b.z)<b.d/2+1)&&
+  !suburbGrocerySites.some(b=>Math.abs(x-b.x)<6.60&&Math.abs(z-b.z)<5.40);
+}
 for(const e of suburbEdges){
  const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),len=Math.hypot(e.X-e.x,e.Z-e.z);
  for(let k=11;k<len-10;k+=5)streetDecalQuad(e.x+dx*k,e.z+dz*k,dx?2.5:.11,dx?.11:2.5,col.yellow,roadY+.013);
  for(const side of [-1,1]){const x=(e.x+e.X)/2-dz*side*6.5,z=(e.z+e.Z)/2+dx*side*6.5;
- if(suburbAt(x,z)&&!suburbRoadAt(x,z)&&!mainRoadAt(x,z)&&!civicRoadAt(x,z)&&!buildings.some(b=>Math.abs(x-b.x)<b.w/2+1&&Math.abs(z-b.z)<b.d/2+1))lamp(x,z,dz*side,-dx*side,dx?e.z:e.x,dx?'x':'z');}
+  // Keep the same road, lens orientation and original pose everywhere except
+  // at the supermarket conflicts; do not restore intentionally skipped poles.
+  const offsets=suburbGrocerySites.some(b=>Math.abs(x-b.x)<6.60&&Math.abs(z-b.z)<5.40)?[0,-7,7]:[0];
+  const t=offsets.find(t=>suburbanLampClear(x+dx*t,z+dz*t));
+  if(t!==undefined)lamp(x+dx*t,z+dz*t,dz*side,-dx*side,dx?e.z:e.x,dx?'x':'z');
+ }
 }
 for(const c of cityCrossings)if(!mainRoadAt(c.x,c.z))drawCityCrossing(c);
 function buildPrivateHouse(x,z,index,region){
@@ -851,18 +866,32 @@ function buildPrivateHouse(x,z,index,region){
  q(0,-.105,0,w,.21,d,rgb('8a8880'));
  q(0,.022,0,w-.18,.044,d-.18,wood);
  q(0,2.765,0,w-.16,.10,d-.16,white);
- // Solid gable roof with overhangs, fascia and individual standing seams.
- const e=hw+.36,l=hd+.38,low=2.85,ridge=3.78+(index%3)*.25;
+ // Closed roof assembly: a matched underside and both rake ends. The wall
+ // abuts the underside at the real slope, rather than ending in an open slit.
+ const e=hw+.36,l=hd+.38,low=2.85,ridge=3.78+(index%3)*.25,roofTh=.12;
  const P=(a,h,c)=>[x+a,y+h,z+c],normal=norm([ridge-low,e,0]);
- quad(P(-e,low,-l),P(-e,low,l),P(0,ridge,l),P(0,ridge,-l),[-normal[0],normal[1],0],roof,0,mesh);
- quad(P(0,ridge,-l),P(0,ridge,l),P(e,low,l),P(e,low,-l),normal,roof,0,mesh);
+ const lowerRoof=a=>ridge-roofTh-(ridge-low)*Math.abs(a)/e;
+ const under=rgb('615e56');
  for(const s of [-1,1]){
-  tri(P(-hw,wallH,s*hd),P(hw,wallH,s*hd),P(0,ridge,s*hd),[0,0,s],wall,0,mesh);
-  q(s*e,low-.035,0,.085,.14,2*l,white);
-  q(s*(hw+.23),low-.13,0,.13,.12,2*l,steel);
-  q(s*(hw-.22),1.30,s*(hd+.13),.105,2.60,.105,steel);
+  const n=[s*normal[0],normal[1],0],a=s*e;
+  quad(P(0,ridge,-l),P(0,ridge,l),P(a,low,l),P(a,low,-l),n,roof,0,mesh);
+  quad(P(0,ridge-roofTh,l),P(0,ridge-roofTh,-l),P(a,low-roofTh,-l),P(a,low-roofTh,l),n.map(v=>-v),under,0,mesh);
+  for(const k of [-1,1])quad(P(0,ridge-roofTh,k*l),P(a,low-roofTh,k*l),P(a,low,k*l),P(0,ridge,k*l),[0,0,k],white,0,mesh);
+  q(s*e,low-roofTh/2,0,.085,roofTh,2*l-.003,white);
+  // Cover the longitudinal wall top up to the same underside. Match the
+  // original wall face instead of stacking a raised slab on the facade.
+  const u=s*(hw+th/2),v=s*(hw-th/2);
+  for(const [xx,side,len] of [[u,s,hd+th/2],[v,-s,hd-th/2]]){
+   quad(P(xx,wallH,-len),P(xx,wallH,len),P(xx,lowerRoof(xx),len),P(xx,lowerRoof(xx),-len),[side,0,0],wall,0,mesh);
+  }
+  const zFace=s*(hd+th/2),gabledWidth=hw+th/2,gableEave=lowerRoof(gabledWidth),peak=lowerRoof(0);
+  quad(P(-gabledWidth,wallH,zFace),P(gabledWidth,wallH,zFace),P(gabledWidth,gableEave,zFace),P(-gabledWidth,gableEave,zFace),[0,0,s],wall,0,mesh);
+  tri(P(-gabledWidth,gableEave,zFace),P(gabledWidth,gableEave,zFace),P(0,peak,zFace),[0,0,s],wall,0,mesh);
+  q(s*(e+.094),low-.13,0,.13,.12,2*l,steel);
+  q(s*(e+.094),1.35,s*(hd+.29),.105,2.70,.105,steel);
+  streetSolids.push({x:x+s*(e+.094),z:z+s*(hd+.29),w:.0525,d:.0525});
  }
- for(let j=0;j<=12;j++){const zz=-l+j*2*l/12;for(const s of [-1,1]){
+ for(let j=0;j<=12;j++){const zz=Math.min(l-.035,-l+j*2*l/12);for(const s of [-1,1]){
   const A=P(0,ridge+.017,zz),B=P(s*e,low+.017,zz),C=P(s*e,low+.017,zz+.035),D=P(0,ridge+.017,zz+.035);
   quad(A,B,C,D,[s*normal[0],normal[1],0],roof.map(v=>v*.76),0,mesh);
  }}
@@ -870,7 +899,10 @@ function buildPrivateHouse(x,z,index,region){
  // Entry step, porch and rain canopy.
  q(0,-.025,hd+.52,2.15,.14,1.04,tile);
  q(0,2.35,hd+.46,2.35,.12,1.03,roof);
- for(const s of [-1,1])q(s*.98,1.20,hd+.85,.10,2.28,.10,white);
+ for(const s of [-1,1]){
+  q(s*.98,1.19,hd+.85,.10,2.30,.10,white);
+  streetSolids.push({x:x+s*.98,z:z+hd+.85,w:.05,d:.05});
+ }
  q(.99,1.55,hd+.11,.13,.24,.08,dark,false,'detail',.7);
  level.shellEnd=mesh.length;
  // Four real rooms opening into a continuous central hall.
@@ -1054,7 +1086,10 @@ function buildPrivateHouse(x,z,index,region){
  }
  for(const s of [-1,1]){fence(s*7.50,0,.13,15.6);fence(s*5.35,7.8,4.30,.13);}
  fence(0,-7.8,15,.13);
- for(const a of [-7.50,-3.19,3.19,7.50]){box(x+a,paveY+.62,z+7.8,.28,1.24,.28,wall);box(x+a,paveY+1.27,z+7.8,.36,.06,.36,white);}
+ for(const a of [-7.50,-3.19,3.19,7.50]){
+  box(x+a,paveY+.62,z+7.8,.28,1.24,.28,wall);box(x+a,paveY+1.27,z+7.8,.36,.06,.36,white);
+  streetSolids.push({x:x+a,z:z+7.8,w:.18,d:.18});
+ }
  box(x+3.23,paveY+1.01,z+7.63,.32,.24,.19,dark);box(x+3.23,paveY+1.06,z+7.52,.21,.028,.013,steel);
  // Low garden beds, stepping stones and a small lawn tree outside the main walking aisle.
  for(const s of [-1,1]){
@@ -1132,11 +1167,9 @@ for(const slot of [-1,1])for(const block of suburbBlocks){
 if(lowMemoryBoot){window.modertonBoot?.stage(11.36,'Дома готовы','Создание районных магазинов и улиц');await bootYield();}
 // 210: working suburban services, using the same city systems and existing house IDs.
 const suburbShops=[],suburbWalkNodes=[];
-const suburbServiceBlocks=[[-157.5,-22.5],[202.5,22.5],[-22.5,-157.5],[22.5,157.5]];
-for(const [x,z] of suburbServiceBlocks){
- const block=suburbBlocks.find(p=>p.x===x&&p.z===z);if(!block)continue;
+for(const {x,z} of suburbGrocerySites){
  // Northern strip: preserves both fenced plots and their existing entrance paths.
- const b=grocery(x,z-12.5);b.suburbShop=true;suburbShops.push(b);
+ const b=grocery(x,z);b.suburbShop=true;suburbShops.push(b);
 }
 for(const e of suburbEdges){
  const dx=Math.sign(e.X-e.x),dz=Math.sign(e.Z-e.z),x=(e.x+e.X)/2,z=(e.z+e.Z)/2;
